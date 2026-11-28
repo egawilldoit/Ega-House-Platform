@@ -46,6 +46,7 @@ const VISIT_1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const PERIOD_A = "99999999-9999-4999-8999-999999999991";
 const PERIOD_JAN = "99999999-9999-4999-8999-999999999992";
 const PERIOD_OWNER_B = "99999999-9999-4999-8999-999999999993";
+const PERIOD_FEB = "99999999-9999-4999-8999-999999999994";
 
 const READ_PERMISSIONS = ["today.read", "timer.read", "personal_ops.read"];
 const WRITE_PERMISSIONS = [...READ_PERMISSIONS, "personal_ops.write"];
@@ -276,6 +277,12 @@ async function main() {
       profile: "personal_operations_writer",
       permissions: WRITE_PERMISSIONS,
     });
+    await seedGrant(sql, {
+      owner: OWNER_B,
+      clientId: "reader-client-b",
+      profile: "personal_operations",
+      permissions: READ_PERMISSIONS,
+    });
 
     // CATEGORY ---------------------------------------------------------------
     await asUser(sql, OWNER_A).run(async (tx) => {
@@ -369,6 +376,13 @@ async function main() {
         end: "2026-11-30",
       }),
     );
+    const ownerBPlan = await sql.unsafe(
+      `INSERT INTO public.money_budget_plans
+         (owner_user_id, period_id, allocations)
+       VALUES ($1::uuid, $2::uuid, '{"coffee": 500}'::jsonb)
+       RETURNING id`,
+      [OWNER_B, PERIOD_OWNER_B],
+    );
 
     const budget = await asUser(sql, OWNER_A).run((tx) =>
       tx.unsafe(
@@ -398,12 +412,20 @@ async function main() {
         ),
       "23505",
     );
-    await expectConstraint("invalid allocation category", () =>
+    await expectConstraint("ended period rejects a plan", () =>
       sql.unsafe(
         `INSERT INTO public.money_budget_plans
-           (owner_user_id, period_id, allocations)
-         VALUES ($1::uuid, $2::uuid, '{"pet_supplies": 100}'::jsonb)`,
+           (owner_user_id, period_id)
+         VALUES ($1::uuid, $2::uuid)`,
         [OWNER_A, PERIOD_JAN],
+      ),
+    );
+    await expectConstraint("invalid allocation category", () =>
+      sql.unsafe(
+        `UPDATE public.money_budget_plans
+           SET allocations = '{"pet_supplies": 100}'::jsonb, version = version + 1
+         WHERE id = $1::uuid`,
+        [budget[0].id],
       ),
     );
     await expectConstraint("negative allocation", () =>
@@ -422,12 +444,12 @@ async function main() {
         [OWNER_A, PERIOD_OWNER_B],
       ),
     );
-    await expectConstraint("immutable plan period", () =>
+    await expectConstraint("immutable plan currency", () =>
       sql.unsafe(
         `UPDATE public.money_budget_plans
-           SET period_id = $2::uuid, version = version + 1
+           SET currency = 'USD', version = version + 1
          WHERE id = $1::uuid`,
-        [budget[0].id, PERIOD_JAN],
+        [budget[0].id],
       ),
     );
     await expectConstraint("plan version jump", () =>
@@ -448,7 +470,63 @@ async function main() {
     );
     assert(updated[0].version === 2, "valid update increments version once");
     assert(updated[0].allocations.coffee === 8000, "updated allocation persisted");
+
+    // The authenticated column grants must allow a real budget edit. Sending
+    // immutable period/currency columns would fail even when values are equal.
+    const writerUpdate = await asUser(sql, OWNER_A, {
+      clientId: "writer-client",
+    }).run((tx) =>
+      tx.unsafe(
+        `UPDATE public.money_budget_plans
+            SET allocations = '{"coffee": 8500}'::jsonb, version = version + 1,
+                updated_at = now()
+          WHERE id = $1::uuid AND version = 2
+          RETURNING version`,
+        [budget[0].id],
+      ),
+    );
+    assert(writerUpdate.length === 1, "writer grant can update a plan");
+    assert(writerUpdate[0].version === 3, "authenticated update bumps the version");
     log("BUDGET", "one versioned plan per owner/period; invalid values rejected");
+
+    // Finishing the tracking period keeps its plan readable but prevents new or
+    // edited plans. A fresh tracking period is needed for the writer grant proof.
+    await sql.unsafe(
+      `UPDATE public.money_periods
+          SET lifecycle = 'ended', version = version + 1, updated_at = now()
+        WHERE id = $1::uuid`,
+      [PERIOD_A],
+    );
+    await asUser(sql, OWNER_A).run((tx) =>
+      insertPeriod(tx, {
+        id: PERIOD_FEB,
+        owner: OWNER_A,
+        start: "2027-02-01",
+        end: "2027-02-28",
+      }),
+    );
+    await expectConstraint("ended period rejects a new plan", () =>
+      sql.unsafe(
+        `INSERT INTO public.money_budget_plans
+           (owner_user_id, period_id)
+         VALUES ($1::uuid, $2::uuid)`,
+        [OWNER_A, PERIOD_A],
+      ),
+    );
+    await expectConstraint("ended period rejects a plan edit", () =>
+      sql.unsafe(
+        `UPDATE public.money_budget_plans
+           SET allocations = '{"coffee": 9000}'::jsonb, version = version + 1
+         WHERE id = $1::uuid`,
+        [budget[0].id],
+      ),
+    );
+    const endedPlan = await sql.unsafe(
+      `SELECT id, version FROM public.money_budget_plans WHERE id = $1::uuid`,
+      [budget[0].id],
+    );
+    assert(endedPlan.length === 1, "ended period plan stays readable");
+    assert(endedPlan[0].version === 3, "rejected edit leaves the version unchanged");
 
     // RLS -------------------------------------------------------------------
     await expectDenied("reader cannot insert a budget plan", () =>
@@ -457,7 +535,7 @@ async function main() {
           `INSERT INTO public.money_budget_plans
              (period_id)
            VALUES ($1::uuid)`,
-          [PERIOD_A],
+          [PERIOD_FEB],
         ),
       ),
     );
@@ -469,16 +547,21 @@ async function main() {
            (period_id, allocations)
          VALUES ($1::uuid, '{"coffee": 100}'::jsonb)
          RETURNING id`,
-        [PERIOD_JAN],
+        [PERIOD_FEB],
       ),
     );
     assert(writerInsert.length === 1, "writer grant can create a plan");
     const crossOwner = await asUser(sql, OWNER_B, {
-      clientId: "reader-client",
+      clientId: "reader-client-b",
     }).run((tx) =>
-      tx.unsafe(`SELECT id FROM public.money_budget_plans`),
+      tx.unsafe(`SELECT id, period_id FROM public.money_budget_plans`),
     );
-    assert(crossOwner.length === 0, "cross-owner plans are invisible");
+    assert(
+      crossOwner.length === 1 &&
+        crossOwner[0].id === ownerBPlan[0].id &&
+        crossOwner[0].period_id === PERIOD_OWNER_B,
+      "owner B reads its own plan and cannot see owner A's plans",
+    );
     log("RLS", "reader denied writes; writer allowed; cross-owner hidden");
 
     // COFFEE ----------------------------------------------------------------
@@ -591,6 +674,47 @@ async function main() {
     assert(afterDelete[0].lines === 0, "visit lines cascade with the visit");
     assert(afterDelete[0].expense === 1, "canonical expense survives visit deletion");
     log("COFFEE", "unique/replayable visit, multi-line count, delete keeps spending");
+
+    // Atomic visit identity + lines through one authenticated function.
+    const rpcVisit = await asUser(sql, OWNER_A, {
+      clientId: "writer-client",
+    }).run((tx) =>
+      tx.unsafe(
+        `SELECT public.money_record_coffee_visit(
+           'visit-atomic', $1, '2026-11-11'::date, 'Africa/Casablanca', NULL,
+           ARRAY[$2::uuid, $3::uuid]
+         ) AS id`,
+        [
+          receiptFingerprint("visit-atomic"),
+          EXPENSE_COFFEE,
+          EXPENSE_COFFEE_2,
+        ],
+      ),
+    );
+    assert(rpcVisit.length === 1, "atomic visit function returns the visit id");
+    const atomicLines = await sql.unsafe(
+      `SELECT count(*)::int AS lines FROM public.money_coffee_visit_lines
+        WHERE visit_id = $1::uuid`,
+      [rpcVisit[0].id],
+    );
+    assert(atomicLines[0].lines === 2, "atomic visit commits both lines");
+    await expectConstraint("atomic visit rejects repeated expense ids", () =>
+      asUser(sql, OWNER_A, { clientId: "writer-client" }).run((tx) =>
+        tx.unsafe(
+          `SELECT public.money_record_coffee_visit(
+             'visit-repeated', $1, '2026-11-11'::date, 'Africa/Casablanca', NULL,
+             ARRAY[$2::uuid, $2::uuid]
+           )`,
+          [receiptFingerprint("visit-repeated"), EXPENSE_COFFEE],
+        ),
+      ),
+    );
+    await asUser(sql, OWNER_A, { clientId: "writer-client" }).run((tx) =>
+      tx.unsafe(`DELETE FROM public.money_coffee_visits WHERE id = $1::uuid`, [
+        rpcVisit[0].id,
+      ]),
+    );
+    log("COFFEE", "atomic visit function commits identity and lines together");
 
     log("DONE", "MONEY-05 database proof passed");
   } finally {

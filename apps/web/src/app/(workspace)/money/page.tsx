@@ -2,13 +2,17 @@ import { redirect } from "next/navigation";
 import {
   createAuthenticatedActor,
   getMoneyBudgetPlan,
-  getMoneyCoffeeWindow,
+  getMoneyCoffeeVisitUsage,
+  getMoneyCoffeeWindowForPlan,
   getMoneyMovementTotals,
+  getMoneyPeriodSpending,
   getMoneyState,
   listExpenses,
   listMovements,
   movementEffect,
   type MoneyMovementTotals,
+  type MoneyCoffeeUsage,
+  type MoneyPeriodSpending,
   type MoneyState,
 } from "@ega/application";
 import {
@@ -85,6 +89,8 @@ export default async function MoneyPage({ searchParams }: Props) {
   let moneyState: MoneyState | null = null;
   let budgetResult: Awaited<ReturnType<typeof getMoneyBudgetPlan>> | null = null;
   let coffeeWindow: CoffeeWindowSummary | null = null;
+  let coffeeUsage: MoneyCoffeeUsage | null = null;
+  let periodSpending: MoneyPeriodSpending | null = null;
   let movements: MoneyLedgerRow[] | null = null;
   let movementTotals: MoneyMovementTotals | null = null;
   let movementsHasMore = false;
@@ -106,7 +112,6 @@ export default async function MoneyPage({ searchParams }: Props) {
 
     // MONEY-05 period plan and counted coffee. A plan belongs to the canonical
     // period; both reads fail closed instead of inventing zero values.
-    const period = moneyState?.period ?? null;
     if (moneyState?.period) {
       const period = moneyState.period;
       budgetResult = await getMoneyBudgetPlan(
@@ -118,22 +123,47 @@ export default async function MoneyPage({ searchParams }: Props) {
         { periodStartDate: period.startDate, periodEndDate: period.endDate },
       ).catch(() => null);
       const plan = budgetResult?.ok ? budgetResult.data : null;
-      const coffeeResult = await getMoneyCoffeeWindow(
+      // Budget consumption is period-scoped. The month-to-date summary below
+      // remains the advisory monthly cap projection and is never reused here.
+      const spendingResult = await getMoneyPeriodSpending(
         actor,
+        new SupabaseExpenseRepository(client),
         {
-          expenses: new SupabaseExpenseRepository(client),
-          coffee: new SupabaseMoneyCoffeeRepository(client),
-        },
-        {
-          localDate: moneyState.localToday,
-          timezone,
           periodStartDate: period.startDate,
           periodEndDate: period.endDate,
-          spendLimitMinor: plan?.coffeeWeeklySpendLimitMinor ?? null,
-          visitLimitMinor: plan?.coffeeWeeklyVisitLimit ?? null,
+          timezone: period.timezone,
         },
       ).catch(() => null);
-      coffeeWindow = coffeeResult?.ok ? coffeeResult.data : null;
+      periodSpending = spendingResult?.ok ? spendingResult.data : null;
+      // Only a successful plan read can supply limits. A failed read is not
+      // "no limit" and must render as unavailable.
+      if (budgetResult?.ok) {
+        const windowDate =
+          period.lifecycle === "tracking" ? moneyState.localToday : period.activeDate;
+        const coffeeResult = await getMoneyCoffeeWindowForPlan(
+          actor,
+          {
+            expenses: new SupabaseExpenseRepository(client),
+            coffee: new SupabaseMoneyCoffeeRepository(client),
+          },
+          {
+            localDate: windowDate,
+            timezone,
+            periodStartDate: period.startDate,
+            periodEndDate: period.endDate,
+            plan,
+          },
+        ).catch(() => null);
+        coffeeWindow = coffeeResult?.ok ? coffeeResult.data : null;
+      }
+      // The period allocation consumes counted visits across the whole period;
+      // the weekly card above intentionally clips to the current week.
+      const usageResult = await getMoneyCoffeeVisitUsage(
+        actor,
+        new SupabaseMoneyCoffeeRepository(client),
+        { from: period.startDate, to: period.endDate },
+      ).catch(() => null);
+      coffeeUsage = usageResult?.ok ? usageResult.data : null;
     }
 
     // MONEY-04 movement ledger: the same canonical rows and totals as HTTP/MCP.
@@ -175,6 +205,8 @@ export default async function MoneyPage({ searchParams }: Props) {
     moneyState = null;
     budgetResult = null;
     coffeeWindow = null;
+    coffeeUsage = null;
+    periodSpending = null;
     movements = null;
     movementTotals = null;
     timeContextFailed = true;
@@ -316,33 +348,62 @@ export default async function MoneyPage({ searchParams }: Props) {
               plan={budgetResult?.ok ? budgetResult.data : null}
               periodStartDate={moneyState.period.startDate}
               periodEndDate={moneyState.period.endDate}
+              readOnly={moneyState.period.lifecycle !== "tracking"}
+              loadFailed={budgetResult !== null && !budgetResult.ok}
               action={saveBudgetPlanAction}
             />
           </div>
           {budgetResult?.ok && budgetResult.data && Object.keys(budgetResult.data.allocations).length > 0 ? (
-            <ul className="mt-4 flex flex-col gap-1.5">
-              {(Object.entries(budgetResult.data.allocations) as Array<[ExpenseCategory, number]>)
-                .sort((a, b) => b[1] - a[1])
-                .map(([category, allocation]) => {
-                  // Coffee consumption follows counted-visit amounts; other
-                  // categories use the canonical category total. The difference
-                  // between counted and category coffee is stated, not erased.
-                  const spent =
-                    category === "coffee"
-                      ? coffeeWindow?.countedVisitSpendMinor ?? spentByCategory.coffee ?? 0
-                      : spentByCategory[category] ?? 0;
-                  return (
-                    <li key={category} className="flex flex-wrap items-baseline gap-x-3 text-[length:var(--text-body)]">
-                      <span className="font-medium">{describeExpenseCategory(category).label}</span>
-                      <span>
-                        {formatMad(spent)}
-                        {" / "}
-                        {formatMad(allocation)}
-                      </span>
-                    </li>
-                  );
-                })}
-            </ul>
+            <>
+              {periodSpending === null ? (
+                <p className="mt-4 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                  Period spending is unavailable right now; allocation progress is not shown as zero.
+                </p>
+              ) : null}
+              <ul className="mt-4 flex flex-col gap-1.5">
+                {(Object.entries(budgetResult.data.allocations) as Array<[ExpenseCategory, number]>)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([category, allocation]) => {
+                    // Consumption uses this period's booking dates. Coffee
+                    // follows counted-visit amounts for the whole period;
+                    // category coffee remains a separate projection. Unknown
+                    // values stay unavailable.
+                    const categoryTotal = periodSpending?.totalsByCategory[category];
+                    const completePeriodSummary =
+                      periodSpending !== null && !periodSpending.truncated;
+                    const spent =
+                      category === "coffee"
+                        ? coffeeUsage?.countedVisitSpendMinor ?? null
+                        : categoryTotal ?? (completePeriodSummary ? 0 : null);
+                    const truncated =
+                      category === "coffee"
+                        ? coffeeUsage?.truncated ?? false
+                        : periodSpending?.truncated ?? false;
+                    return (
+                      <li key={category} className="flex flex-wrap items-baseline gap-x-3 text-[length:var(--text-body)]">
+                        <span className="font-medium">{describeExpenseCategory(category).label}</span>
+                        {spent === null ? (
+                          <span className="text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                            Spending unavailable
+                          </span>
+                        ) : (
+                          <span>
+                            {formatMad(spent)}
+                            {truncated ? "+" : ""}
+                            {" / "}
+                            {formatMad(allocation)}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+              </ul>
+            </>
+          ) : null}
+          {periodSpending?.truncated ? (
+            <p className="mt-2 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+              Period spending is a lower bound: the bounded summary limit was reached.
+            </p>
           ) : null}
           <p className="mt-3 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
             Plan consumption compares spending with the period allocation; an allocation
@@ -415,6 +476,29 @@ export default async function MoneyPage({ searchParams }: Props) {
             {coffeeWindow.clippedToPeriod ? " (clipped to the selected period)" : ""}.{" "}
             {coffeeWindow.projectionNote}
             {coffeeWindow.truncated ? " This week hit the bounded scan cap; counts are a lower bound." : ""}
+          </p>
+          <p className="mt-2 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+            {periodSpending ? (
+              <>
+                Period category coffee (separate from counted visits):{" "}
+                {formatMad(periodSpending.totalsByCategory.coffee ?? 0)}.
+                {" "}Period counted visit spend:{" "}
+                {coffeeUsage ? formatMad(coffeeUsage.countedVisitSpendMinor) : "unavailable"}.
+                {" "}Uncounted period category coffee:{" "}
+                {coffeeUsage
+                  ? formatMad(
+                      Math.max(
+                        0,
+                        (periodSpending.totalsByCategory.coffee ?? 0) -
+                          coffeeUsage.countedVisitSpendMinor,
+                      ),
+                    )
+                  : "unavailable"}
+                .
+              </>
+            ) : (
+              "Period category coffee is unavailable right now."
+            )}
           </p>
         </>
       ) : (
@@ -522,7 +606,7 @@ export default async function MoneyPage({ searchParams }: Props) {
     </section> : result.data.expenses.length === 0 ? <section className="mt-6 rounded-lg border border-ega-border p-5"><p className="text-ega-text-secondary">{offset === 0 ? "No expenses yet." : "No expenses on this page."}</p>{offset > 0 && <a className="underline" href={`/money?offset=${Math.max(0, offset - 25)}`}>Previous page</a>}</section> : <>
       <div className="mt-6 overflow-x-auto rounded-lg border border-ega-border">
         <table className="w-full min-w-[50rem] text-left text-sm"><caption className="sr-only">Expenses</caption><thead><tr><th scope="col" className="p-3">Date</th><th scope="col" className="p-3">Merchant</th><th scope="col" className="p-3">Category</th><th scope="col" className="p-3">Need or want</th><th scope="col" className="p-3 text-right">Amount</th><th scope="col" className="p-3 text-right">Actions</th></tr></thead>
-          <tbody>{result.data.expenses.map((expense) => <tr key={expense.id} className="border-t border-ega-border"><td className="p-3">{expense.occurredAt ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: timezone }).format(new Date(expense.occurredAt)) : `${expense.bookingDate} (time unknown)`}</td><td className="p-3">{expense.merchant ?? "Expense"}{expense.note && <p className="mt-1 text-xs text-ega-text-secondary">{expense.note}</p>}</td><td className="p-3">{expense.category.replaceAll("_", " ")}</td><td className="p-3">{expense.needVsWant}</td><td className="p-3 text-right tabular-nums">{new Intl.NumberFormat("fr-MA", { style: "currency", currency: "MAD", minimumFractionDigits: 2 }).format(expense.amountMinor / 100)}</td><td className="p-3"><MoneyRowActions ownerKey={user.id} expense={expense} /></td></tr>)}</tbody>
+          <tbody>{result.data.expenses.map((expense) => <tr key={expense.id} className="border-t border-ega-border"><td className="p-3">{expense.occurredAt ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: timezone }).format(new Date(expense.occurredAt)) : `${expense.bookingDate} (time unknown)`}</td><td className="p-3">{expense.merchant ?? "Expense"}{expense.note && <p className="mt-1 text-xs text-ega-text-secondary">{expense.note}</p>}</td><td className="p-3">{expense.category.replaceAll("_", " ")}</td><td className="p-3">{expense.needVsWant}</td><td className="p-3 text-right tabular-nums">{new Intl.NumberFormat("fr-MA", { style: "currency", currency: "MAD", minimumFractionDigits: 2 }).format(expense.amountMinor / 100)}</td><td className="p-3"><div className="flex flex-col items-end gap-2"><MoneyRowActions ownerKey={user.id} expense={expense} />{expense.category === "coffee" ? <CoffeeVisitControls expenseId={expense.id} version={expense.version} recordVisit={recordCoffeeVisitAction} classifyAsGroceries={classifyExpenseCategoryAction} /> : null}</div></td></tr>)}</tbody>
         </table>
       </div>
       <nav aria-label="Expense pages" className="mt-4 flex justify-between"><span>{offset > 0 && <a className="underline" href={`/money?offset=${Math.max(0, offset - 25)}`}>Previous</a>}</span><span>{result.data.pagination.hasMore && <a className="underline" href={`/money?offset=${offset + 25}`}>Next</a>}</span></nav>
@@ -603,17 +687,7 @@ export default async function MoneyPage({ searchParams }: Props) {
                       {formatMad(effect.cashDeltaMinor)}
                     </td>
                     <td className="p-3 text-right">
-                      <div className="flex flex-col items-end gap-2">
-                        <MoneyMovementActions movement={movement} />
-                        {movement.kind === "expense" && movement.category === "coffee" ? (
-                          <CoffeeVisitControls
-                            expenseId={movement.id}
-                            version={movement.version}
-                            recordVisit={recordCoffeeVisitAction}
-                            classifyAsGroceries={classifyExpenseCategoryAction}
-                          />
-                        ) : null}
-                      </div>
+                      <MoneyMovementActions movement={movement} />
                     </td>
                   </tr>
                 );

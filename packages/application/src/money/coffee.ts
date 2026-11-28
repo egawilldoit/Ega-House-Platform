@@ -16,6 +16,7 @@ import {
   type ExpenseCategory,
   type PersonalExpense,
 } from "@ega/domain/expenses";
+import { addDaysToIsoDate } from "@ega/domain/time-context";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import { updateExpense } from "../expenses/service";
@@ -80,6 +81,27 @@ export async function recordMoneyCoffeeVisit(
   if (!parsed.ok) return applicationFailure(parsed.message, "validation");
   const values = parsed.value;
 
+  // Resolve an existing visit before re-validating current expense state. A
+  // retry with the same stable key and payload must replay the original result
+  // even if the purchase was re-dated or reclassified after the original write.
+  const visitFingerprint = sha256Hex(canonicalCoffeeVisitPayload(values));
+  const existing = await dependencies.coffee.findByVisitKey(actor, values.visitKey);
+  if (!existing.ok) {
+    return mapFailure(
+      existing.error.code,
+      "Unable to check the coffee visit right now.",
+    );
+  }
+  if (existing.value) {
+    if (existing.value.visitFingerprint !== visitFingerprint) {
+      return applicationFailure(
+        "That visit key was already used for a different coffee visit.",
+        "conflict",
+      );
+    }
+    return applicationSuccess({ visit: existing.value, replayed: true });
+  }
+
   for (const expenseId of values.expenseIds) {
     const expense = await dependencies.expenses.get(actor, expenseId);
     if (!expense.ok) {
@@ -100,24 +122,12 @@ export async function recordMoneyCoffeeVisit(
         "validation",
       );
     }
-  }
-
-  const visitFingerprint = sha256Hex(canonicalCoffeeVisitPayload(values));
-  const existing = await dependencies.coffee.findByVisitKey(actor, values.visitKey);
-  if (!existing.ok) {
-    return mapFailure(
-      existing.error.code,
-      "Unable to check the coffee visit right now.",
-    );
-  }
-  if (existing.value) {
-    if (existing.value.visitFingerprint !== visitFingerprint) {
+    if (expense.value.bookingDate !== values.localDate) {
       return applicationFailure(
-        "That visit key was already used for a different coffee visit.",
-        "conflict",
+        `The visit date must match every linked coffee purchase's booking date (${expense.value.bookingDate}).`,
+        "validation",
       );
     }
-    return applicationSuccess({ visit: existing.value, replayed: true });
   }
 
   const nowIso = (options.now ?? new Date()).toISOString();
@@ -188,6 +198,11 @@ export async function deleteMoneyCoffeeVisit(
     nowIso,
   );
   if (!result.ok) {
+    // DELETE is idempotent: a retry after a successful delete sees no row and
+    // reports it as already deleted instead of a spurious failure.
+    if (result.error.code === "notFound") {
+      return applicationSuccess({ id: input.id.trim(), alreadyDeleted: true });
+    }
     return mapFailure(result.error.code, "Unable to delete the coffee visit right now.");
   }
   return applicationSuccess(result.value);
@@ -202,7 +217,11 @@ function countedVisitTotals(visits: readonly MoneyCoffeeVisitRecord[]): Readonly
   for (const visit of visits) {
     let countedInVisit = 0;
     for (const line of visit.lines) {
-      if (line.deletedAt === null && line.category === "coffee") {
+      if (
+        line.deletedAt === null &&
+        line.category === "coffee" &&
+        line.bookingDate === visit.localDate
+      ) {
         countedInVisit += line.amountMinor;
       }
     }
@@ -220,6 +239,73 @@ function countedVisitTotals(visits: readonly MoneyCoffeeVisitRecord[]): Readonly
  * distinct. Category-coffee spending not linked to a visit stays visible as
  * `uncountedCategoryCoffeeSpendMinor`.
  */
+/**
+ * Counted coffee usage over any inclusive owner-local date range. Budget
+ * allocation consumption uses the whole period; the weekly card keeps its own
+ * clipped week. Both read the same canonical visit lines.
+ */
+export type MoneyCoffeeUsage = Readonly<{
+  countedVisitCount: number;
+  countedVisitSpendMinor: number;
+  truncated: boolean;
+}>;
+
+const COFFEE_VISIT_PAGE_SIZE = 200;
+const MAX_COFFEE_VISITS = 5_000;
+
+async function loadCountedVisits(
+  actor: AuthenticatedActor,
+  coffee: MoneyCoffeeVisitRepository,
+  from: string,
+  to: string,
+): Promise<
+  ApplicationResult<Readonly<{ visits: MoneyCoffeeVisitRecord[]; truncated: boolean }>>
+> {
+  const visits: MoneyCoffeeVisitRecord[] = [];
+  let truncated = false;
+  for (let offset = 0; offset < MAX_COFFEE_VISITS; offset += COFFEE_VISIT_PAGE_SIZE) {
+    const page = await coffee.listVisits(actor, {
+      from,
+      to,
+      limit: COFFEE_VISIT_PAGE_SIZE,
+      offset,
+    });
+    if (!page.ok) {
+      return mapFailure(page.error.code, "Unable to load coffee visits right now.");
+    }
+    visits.push(...page.value);
+    if (page.value.length < COFFEE_VISIT_PAGE_SIZE) break;
+    if (visits.length >= MAX_COFFEE_VISITS) {
+      truncated = true;
+      break;
+    }
+  }
+  return applicationSuccess({ visits, truncated });
+}
+
+export async function getMoneyCoffeeVisitUsage(
+  actor: AuthenticatedActor,
+  repository: MoneyCoffeeVisitRepository,
+  input: unknown,
+): Promise<ApplicationResult<MoneyCoffeeUsage>> {
+  const parsed = parseMoneyCoffeeVisitListInput(input);
+  if (!parsed.ok) return applicationFailure(parsed.message, "validation");
+  const loaded = await loadCountedVisits(
+    actor,
+    repository,
+    parsed.value.from,
+    parsed.value.to,
+  );
+  if (!loaded.ok) return loaded;
+  const totals = countedVisitTotals(loaded.data.visits);
+  return applicationSuccess({
+    ...totals,
+    truncated:
+      loaded.data.truncated ||
+      loaded.data.visits.length >= MAX_COFFEE_VISITS,
+  });
+}
+
 export async function getMoneyCoffeeWindow(
   actor: AuthenticatedActor,
   dependencies: Readonly<{
@@ -241,31 +327,22 @@ export async function getMoneyCoffeeWindow(
     );
   }
 
-  const PAGE_SIZE = 200;
-  const MAX_VISITS = 5_000;
-  const visits: MoneyCoffeeVisitRecord[] = [];
-  let truncated = false;
-  for (let offset = 0; offset < MAX_VISITS; offset += PAGE_SIZE) {
-    const page = await dependencies.coffee.listVisits(actor, {
-      from: window.weekStart,
-      to: window.weekEnd,
-      limit: PAGE_SIZE,
-      offset,
-    });
-    if (!page.ok) {
-      return mapFailure(page.error.code, "Unable to load coffee visits right now.");
-    }
-    visits.push(...page.value);
-    if (page.value.length < PAGE_SIZE) break;
-    if (visits.length >= MAX_VISITS) {
-      truncated = true;
-      break;
-    }
-  }
+  const loaded = await loadCountedVisits(
+    actor,
+    dependencies.coffee,
+    window.weekStart,
+    window.weekEnd,
+  );
+  if (!loaded.ok) return loaded;
+  const totals = countedVisitTotals(loaded.data.visits);
 
+  // Booking-date bounds are authoritative: they include date-only coffee rows
+  // and stay stable across the owner timezone and DST boundaries.
   const category = await dependencies.expenses.summarize(actor, {
     startUtcIso: window.startUtcIso,
     endUtcExclusiveIso: window.endUtcExclusiveIso,
+    startBookingDate: window.weekStart,
+    endBookingDateExclusive: addDaysToIsoDate(window.weekEnd, 1),
   });
   if (!category.ok) {
     return mapFailure(
@@ -273,19 +350,54 @@ export async function getMoneyCoffeeWindow(
       "Unable to load coffee spending right now.",
     );
   }
-  const totals = countedVisitTotals(visits);
 
   return applicationSuccess(
     summarizeCoffeeWindow({
       window,
-      truncated: truncated || category.value.truncated,
+      truncated: loaded.data.truncated || category.value.truncated,
       countedVisitCount: totals.countedVisitCount,
       countedVisitSpendMinor: totals.countedVisitSpendMinor,
       categoryCoffeeSpendMinor: category.value.totalsByCategory.coffee ?? 0,
       spendLimitMinor: parsed.value.spendLimitMinor,
-      visitLimit: parsed.value.visitLimitMinor,
+      visitLimit: parsed.value.visitLimit,
     }),
   );
+}
+
+/**
+ * Coffee window with limits resolved from the one canonical period plan.
+ *
+ * External surfaces (web, Hono, MCP) must not accept caller-supplied limits:
+ * the plan is the single editable owner. An absent plan means "no limit", never
+ * an invented zero.
+ */
+export async function getMoneyCoffeeWindowForPlan(
+  actor: AuthenticatedActor,
+  dependencies: Readonly<{
+    expenses: ExpenseRepository;
+    coffee: MoneyCoffeeVisitRepository;
+  }>,
+  input: Readonly<{
+    localDate: string;
+    timezone: string;
+    periodStartDate: string;
+    periodEndDate: string;
+    plan:
+      | Readonly<{
+          coffeeWeeklySpendLimitMinor: number | null;
+          coffeeWeeklyVisitLimit: number | null;
+        }>
+      | null;
+  }>,
+): Promise<ApplicationResult<CoffeeWindowSummary>> {
+  return getMoneyCoffeeWindow(actor, dependencies, {
+    localDate: input.localDate,
+    timezone: input.timezone,
+    periodStartDate: input.periodStartDate,
+    periodEndDate: input.periodEndDate,
+    spendLimitMinor: input.plan?.coffeeWeeklySpendLimitMinor ?? null,
+    visitLimit: input.plan?.coffeeWeeklyVisitLimit ?? null,
+  });
 }
 
 export type ClassifyMoneyExpenseOutcome = Readonly<{
@@ -365,8 +477,11 @@ export async function classifyMoneyExpense(
     expense: updated.data,
     previousCategory: current.value.category,
     countedCoffeeVisitIds: visits.value,
+    // Only a linked visit can change counted usage, and only when the
+    // before/after category changes coffee eligibility (both directions).
     countedCoffeeUsageChanged:
-      current.value.category === "coffee" && values.category !== "coffee",
+      visits.value.length > 0 &&
+      (current.value.category === "coffee") !== (values.category === "coffee"),
   });
 }
 
