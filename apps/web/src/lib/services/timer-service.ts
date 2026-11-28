@@ -5,7 +5,12 @@ import {
   getTaskSessionDurationSeconds,
   getTaskTotalDurationMap,
 } from "@/lib/task-session";
-import { getCurrentLocalDayWindow, getLocalDayWindow } from "@ega/domain/time-context";
+import {
+  addDaysToIsoDate,
+  getCurrentLocalDayWindow,
+  getCurrentWeekWindow,
+  getLocalDayWindow,
+} from "@ega/domain/time-context";
 import { isTaskCanceledStatus, isTaskCompletedStatus } from "@/lib/task-domain";
 import {
   calculateExecutionEvidenceForWindow,
@@ -113,6 +118,10 @@ export type TimerWorkspaceData = {
     durationSeconds: number;
   }>;
   todayTotalDurationSeconds: number;
+  /** Server-side tracked seconds for the current local week (week start → now). */
+  weekTotalSeconds: number;
+  /** Mean tracked seconds per local day across the last 7 local days (today + 6 prior). */
+  sevenDayAvgSeconds: number;
   taskTotalDurations: Record<string, number>;
 };
 
@@ -747,6 +756,47 @@ export async function resolveOpenTimerSessionConflict(options?: {
   return { errorMessage: null, resolvedCount: resolution.sessionsToClose.length };
 }
 
+const TIMER_WINDOW_SESSION_PAGE_SIZE = 500;
+
+/**
+ * Sessions overlapping `[window.startIso, window.endIso)`.
+ *
+ * The lower bound is on `ended_at` (or an open session), not `started_at`, so a
+ * session that started before the window and ended inside it still contributes
+ * its clipped overlap. Paging is cursor-based on the immutable id so a window
+ * wider than the 50-row display history is never silently truncated.
+ */
+async function loadSessionsOverlappingWindow(
+  supabase: SupabaseServerClient,
+  window: { startIso: string; endIso: string },
+) {
+  const rows: TimerAggregateSessionRow[] = [];
+  let afterId: string | null = null;
+
+  for (;;) {
+    let query = supabase
+      .from("task_sessions")
+      .select("id, task_id, started_at, ended_at, duration_seconds")
+      .lt("started_at", window.endIso)
+      .or(`ended_at.gte.${window.startIso},ended_at.is.null`)
+      .order("id", { ascending: true })
+      .limit(TIMER_WINDOW_SESSION_PAGE_SIZE);
+    if (afterId !== null) query = query.gt("id", afterId);
+
+    const { data, error } = await query;
+    if (error) {
+      return { data: null, errorMessage: "Failed to load timer window sessions." };
+    }
+
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < TIMER_WINDOW_SESSION_PAGE_SIZE) break;
+    afterId = page[page.length - 1].id;
+  }
+
+  return { data: rows, errorMessage: null };
+}
+
 export async function getTimerWorkspaceData(options?: {
   supabase?: SupabaseServerClient;
   now?: Date;
@@ -761,8 +811,34 @@ export async function getTimerWorkspaceData(options?: {
     ? getCurrentLocalDayWindow(options.timezone, now).endUtcIso
     : new Date(new Date(todayWindow.startIso).getTime() + 24 * 60 * 60 * 1000).toISOString();
 
-  const [tasksResult, openSessionsResult, completedSessionsResult, todaySessionsResult] =
-    await Promise.all([
+  // Current local week (week start → now) and the last 7 local days including
+  // today. The 7-day window is derived from the local calendar rather than
+  // getRollingLocalWindow(7), which starts 7 full local days back and therefore
+  // spans 8 local dates — dividing that by 7 would overstate a daily average.
+  const weekWindow = getCurrentWeekWindow(options?.timezone, now);
+  const currentLocalDay = getCurrentLocalDayWindow(options?.timezone, now);
+  const sevenDayWindow = {
+    startIso: getLocalDayWindow(
+      currentLocalDay.timezone,
+      addDaysToIsoDate(currentLocalDay.date, -6),
+    ).startUtcIso,
+    endIso: nowIso,
+  };
+  const weeklySessionsWindow = {
+    startIso:
+      Date.parse(weekWindow.weekStartUtcIso) <= Date.parse(sevenDayWindow.startIso)
+        ? weekWindow.weekStartUtcIso
+        : sevenDayWindow.startIso,
+    endIso: nowIso,
+  };
+
+  const [
+    tasksResult,
+    openSessionsResult,
+    completedSessionsResult,
+    todaySessionsResult,
+    weeklySessionsResult,
+  ] = await Promise.all([
       supabase
         .from("tasks")
         .select("id, title, status, projects(name, slug)")
@@ -804,6 +880,7 @@ export async function getTimerWorkspaceData(options?: {
         }
         return { data: sessions, error: null };
       })(),
+      loadSessionsOverlappingWindow(supabase, weeklySessionsWindow),
     ]);
 
   if (tasksResult.error) {
@@ -818,6 +895,13 @@ export async function getTimerWorkspaceData(options?: {
   if (todaySessionsResult.error) {
     throw new Error(`Failed to load today's sessions: ${todaySessionsResult.error.message}`);
   }
+  if (weeklySessionsResult.errorMessage || !weeklySessionsResult.data) {
+    throw new Error(
+      `Failed to load weekly sessions: ${
+        weeklySessionsResult.errorMessage ?? "unknown error"
+      }`,
+    );
+  }
 
   const taskIds = [
     ...new Set([
@@ -825,6 +909,7 @@ export async function getTimerWorkspaceData(options?: {
       ...openSessionsResult.data.map((session) => session.task_id),
       ...completedSessionsResult.data.map((session) => session.tasks?.id).filter(Boolean),
       ...todaySessionsResult.data.map((session) => session.task_id),
+      ...weeklySessionsResult.data.map((session) => session.task_id),
     ]),
   ] as string[];
   const taskTotalDurations = await getTaskTotalDurationMap(supabase, taskIds, nowIso);
@@ -836,6 +921,23 @@ export async function getTimerWorkspaceData(options?: {
   });
   const todayTaskBreakdown = aggregateSummary.todayTaskBreakdown;
   const todayTotalDurationSeconds = aggregateSummary.todayTotalDurationSeconds;
+
+  // Window sums are clipped per session by the canonical evidence rule, so a
+  // session crossing a boundary contributes only its in-window seconds and is
+  // never double-counted inside either KPI.
+  const weeklySessionRows = weeklySessionsResult.data;
+  const weekEvidence = calculateExecutionEvidenceForWindow(
+    weeklySessionRows,
+    { startIso: weekWindow.weekStartUtcIso, endIso: nowIso },
+    { nowIso },
+  );
+  const sevenDayEvidence = calculateExecutionEvidenceForWindow(
+    weeklySessionRows,
+    sevenDayWindow,
+    { nowIso },
+  );
+  const weekTotalSeconds = weekEvidence.totalTrackedSeconds;
+  const sevenDayAvgSeconds = Math.round(sevenDayEvidence.totalTrackedSeconds / 7);
 
   const sessionHistory = completedSessionsResult.data
     .map((session) => ({
@@ -857,6 +959,8 @@ export async function getTimerWorkspaceData(options?: {
     todayWindow,
     todayTaskBreakdown,
     todayTotalDurationSeconds,
+    weekTotalSeconds,
+    sevenDayAvgSeconds,
     sessionHistory,
     taskTotalDurations,
   } satisfies TimerWorkspaceData;

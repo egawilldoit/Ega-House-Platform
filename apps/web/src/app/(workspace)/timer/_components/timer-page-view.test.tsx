@@ -59,7 +59,8 @@ const activeSession = {
   },
 };
 
-const trackedTotalSeconds = 189 * 3600 + 9 * 60 + 25;
+const weekTotalSeconds = 189 * 3600 + 9 * 60 + 25;
+const sevenDayAvgSeconds = 2 * 3600 + 30 * 60;
 
 function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
   return {
@@ -84,10 +85,11 @@ function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
       },
     ],
     todayTotalDurationSeconds: 11 * 3600,
+    weekTotalSeconds,
+    sevenDayAvgSeconds,
     sessionHistory: [completedSession],
-    taskTotalDurations: { "task-1": trackedTotalSeconds },
+    taskTotalDurations: { "task-1": weekTotalSeconds },
     activeSession: null,
-    trackedTotalSeconds,
     ...overrides,
   } as unknown as TimerPageModel;
 }
@@ -99,7 +101,22 @@ test("TimerPageView renders totals at minute precision and session rows at secon
   assert.ok(!markup.includes("189h 9m 25s"), "KPI total leaked second precision");
   assert.match(markup, />11h</);
   assert.ok(!markup.includes("11h 0m 0s"), "Today total leaked empty units");
+  assert.match(markup, />2h 30m</);
   assert.match(markup, />1h 20m 23s</);
+});
+
+test("TimerPageView replaces capped history KPIs with server-side week and daily-average cards", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.match(markup, />Today total</);
+  assert.match(markup, />This Week</);
+  assert.match(markup, />7-Day Daily Avg</);
+  assert.match(markup, /Current week · server total/);
+  assert.match(markup, /Rolling 7 days/);
+  assert.doesNotMatch(markup, /All loaded sessions/);
+  assert.doesNotMatch(markup, /completed sessions?<\/div>/);
+  assert.doesNotMatch(markup, /Longest session/);
+  assert.doesNotMatch(markup, /Single session/);
 });
 
 test("TimerPageView renders the dense recent-session evidence table", () => {
@@ -183,8 +200,9 @@ test("TimerPageView compacts the empty Today's focus state", () => {
       model={buildModel({
         todayTaskBreakdown: [],
         todayTotalDurationSeconds: 0,
+        weekTotalSeconds: 0,
+        sevenDayAvgSeconds: 0,
         sessionHistory: [],
-        trackedTotalSeconds: 0,
       })}
     />,
   );
@@ -241,12 +259,13 @@ test("TimerPageView scopes the active hero total to the active task", () => {
   assert.match(markup, />1h 36m</);
   assert.equal(
     (markup.match(/>Tracked total</g) ?? []).length,
-    1,
-    "the global total must stay in the summary row only",
+    0,
+    "the removed global tracked-total card must not return",
   );
+  assert.match(markup, />189h 9m</);
 });
 
-test("TimerPageView never relabels the global tracked total as task-scoped", () => {
+test("TimerPageView never relabels week tracked time as task-scoped", () => {
   const markup = renderToStaticMarkup(
     <TimerPageView
       model={buildModel({
@@ -258,7 +277,7 @@ test("TimerPageView never relabels the global tracked total as task-scoped", () 
   );
 
   assert.doesNotMatch(markup, /Task tracked total/);
-  assert.equal((markup.match(/>Tracked total</g) ?? []).length, 1);
+  assert.equal((markup.match(/>Tracked total</g) ?? []).length, 0);
   assert.match(markup, />189h 9m</);
 });
 

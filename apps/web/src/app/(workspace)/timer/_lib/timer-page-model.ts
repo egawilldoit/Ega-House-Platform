@@ -19,9 +19,17 @@ export async function getTimerPageModel(searchParams: TimerSearchParams) {
     getTimerWorkspaceData(timeContext ? { timezone: timeContext.timezone } : undefined),
     getCurrentUser(),
   ]);
-  const { tasks, openSessions, todayTaskBreakdown, todayTotalDurationSeconds, sessionHistory, taskTotalDurations } = workspaceData;
+  const {
+    tasks,
+    openSessions,
+    todayTaskBreakdown,
+    todayTotalDurationSeconds,
+    weekTotalSeconds,
+    sevenDayAvgSeconds,
+    sessionHistory,
+    taskTotalDurations,
+  } = workspaceData;
   const activeSession = openSessions[0] ?? null;
-  const trackedTotalSeconds = Object.values(taskTotalDurations).reduce((sum, v) => sum + v, 0);
   const seenSessionIds = new Set<string>();
   const deduplicatedSessionHistory = (sessionHistory ?? []).filter((session) => {
     if (!session?.id) {
@@ -44,10 +52,11 @@ export async function getTimerPageModel(searchParams: TimerSearchParams) {
     openSessions,
     todayTaskBreakdown,
     todayTotalDurationSeconds,
+    weekTotalSeconds,
+    sevenDayAvgSeconds,
     sessionHistory: boundedSessionHistory,
     taskTotalDurations,
     activeSession,
-    trackedTotalSeconds,
   };
 }
 
