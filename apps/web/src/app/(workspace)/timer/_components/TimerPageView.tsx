@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { DashboardSection } from "@/components/ui/dashboard-section";
 import { EmptyState } from "@/components/ui/empty-state";
-import { DataLegend, Metric } from "@/components/ui/metric";
+import { Metric } from "@/components/ui/metric";
 import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 import {
   DISPLAY_EMPTY,
@@ -289,39 +289,39 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
             </CardContent>
           ) : (
             <CardContent>
-              <div className="workspace-split-grid">
-                <div className="flex flex-col gap-3">
-                  {topBreakdown.map((row) => {
-                    return (
-                      <div key={row.taskId} className="flex flex-col gap-1.5">
-                        <div className="flex items-baseline justify-between gap-3">
+              <div className="flex flex-col gap-3">
+                {topBreakdown.map((row, index) => {
+                  const color = DISTRIBUTION_COLORS[index % DISTRIBUTION_COLORS.length];
+                  return (
+                    <div key={row.taskId} className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                            style={{ background: color }}
+                          />
                           <span className="min-w-0 truncate text-[length:var(--text-body)]">
                             {row.taskTitle}
                           </span>
-                          <span className="shrink-0 tabular-nums text-[length:var(--text-meta-lg)] font-medium">
-                            {formatDisplayDuration(row.durationSeconds)}
-                          </span>
-                        </div>
-                        <div className="progress-track" aria-hidden="true">
-                          <div
-                            className="progress-fill"
-                            style={{
-                              width: `${Math.round(row.sharePercent)}%`,
-                              background: "var(--ega-data-blue)",
-                            }}
-                          />
-                        </div>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[length:var(--text-meta-lg)] font-medium">
+                          {formatDisplayDuration(row.durationSeconds)} ·{" "}
+                          {formatDisplayPercent(row.sharePercent)}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
-                <DataLegend
-                  items={topBreakdown.map((row, index) => ({
-                    label: row.taskTitle,
-                    value: formatDisplayPercent(row.sharePercent),
-                    color: DISTRIBUTION_COLORS[index % DISTRIBUTION_COLORS.length],
-                  }))}
-                />
+                      <div className="progress-track" aria-hidden="true">
+                        <div
+                          className="progress-fill"
+                          style={{
+                            width: `${Math.round(row.sharePercent)}%`,
+                            background: color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </CardContent>
           )}
