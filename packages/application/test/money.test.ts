@@ -665,7 +665,11 @@ test("a created timestamp must resolve to the supplied booking day in the period
       category: "coffee",
       needVsWant: "want",
       bookingDate: "2026-11-11",
-      occurredAt: "2026-11-10T23:30:00.000Z",
+      // Just after local midnight in the period timezone, so the booking day
+      // comes from the period calendar and not the raw UTC date. Casablanca
+      // moved to permanent UTC+0 on 2026-09-20; 00:30Z resolves to 2026-11-11
+      // under both that rule and the earlier UTC+1 rule.
+      occurredAt: "2026-11-11T00:30:00.000Z",
       idempotencyKey: "midnight-match",
     },
     { periods: casablanca.periodRepository },
@@ -681,7 +685,7 @@ test("a created timestamp must resolve to the supplied booking day in the period
       category: "coffee",
       needVsWant: "want",
       bookingDate: "2026-11-10",
-      occurredAt: "2026-11-10T23:30:00.000Z",
+      occurredAt: "2026-11-11T00:30:00.000Z",
       idempotencyKey: "midnight-conflict",
     },
     { periods: casablanca.periodRepository },

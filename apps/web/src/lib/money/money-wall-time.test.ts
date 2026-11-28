@@ -52,15 +52,18 @@ describe("moneyDefaultBookingDate", () => {
 
 describe("moneyWallTimeToOccurredAt", () => {
   it("interprets a datetime-local wall time in the verified owner timezone", () => {
+    // January 2026 is before Morocco's permanent UTC+0 switch (2026-09-20), so
+    // Casablanca's UTC+1 offset here is frozen history and identical across
+    // ICU/tzdata generations. 00:30 wall time maps to 23:30Z the day before.
     expect(
       moneyWallTimeToOccurredAt({
-        wallTime: "2026-11-23T00:30",
+        wallTime: "2026-01-23T00:30",
         timezone: "Africa/Casablanca",
       }),
     ).toEqual({
       ok: true,
-      occurredAt: "2026-11-22T23:30:00.000Z",
-      bookingDate: "2026-11-23",
+      occurredAt: "2026-01-22T23:30:00.000Z",
+      bookingDate: "2026-01-23",
     });
     expect(
       moneyWallTimeToOccurredAt({

@@ -526,7 +526,11 @@ test("continuity keeps the superseded range writable and adopts it explicitly", 
   // has no opening, so the owner initializes exactly that missing evidence
   // first; active dates and settings stay closed.
   await page.goto(`/money?periodId=${encodeURIComponent(sourceId)}`);
-  await openMoney(page);
+  // Stay on the source-period URL: openMoney() would navigate to the active
+  // period and drop the superseded selection this section is about.
+  await expect(
+    page.getByRole("heading", { name: "Money", exact: true }).first(),
+  ).toBeVisible();
   const periodPanelAfterContinuation = page.locator("#money-period");
   await expect(
     periodPanelAfterContinuation.getByText("Initialize the historical opening", {

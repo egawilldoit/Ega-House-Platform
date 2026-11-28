@@ -249,6 +249,14 @@ class QueryBuilder {
     this.filters.push({ column, op: "gte", value });
     return this;
   }
+  gt(column, value) {
+    this.filters.push({ column, op: "gt", value });
+    return this;
+  }
+  lte(column, value) {
+    this.filters.push({ column, op: "lte", value });
+    return this;
+  }
   lt(column, value) {
     this.filters.push({ column, op: "lt", value });
     return this;
@@ -286,7 +294,15 @@ class QueryBuilder {
           : `${column} is not null`;
       }
       const operator =
-        filter.op === "eq" ? "=" : filter.op === "gte" ? ">=" : "<";
+        filter.op === "eq"
+          ? "="
+          : filter.op === "gte"
+            ? ">="
+            : filter.op === "gt"
+              ? ">"
+              : filter.op === "lte"
+                ? "<="
+                : "<";
       params.push(filter.value);
       return `${column} ${operator} $${params.length}`;
     });
