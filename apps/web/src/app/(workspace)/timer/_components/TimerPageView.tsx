@@ -13,7 +13,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Metric } from "@/components/ui/metric";
 import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 import {
-  DISPLAY_EMPTY,
   formatDisplayCount,
   formatDisplayDate,
   formatDisplayDuration,
@@ -53,9 +52,10 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
     openSessions,
     todayTaskBreakdown,
     todayTotalDurationSeconds,
+    weekTotalSeconds,
+    sevenDayAvgSeconds,
     sessionHistory,
     activeSession,
-    trackedTotalSeconds,
     taskTotalDurations,
   } = model;
 
@@ -64,11 +64,6 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
   const activeTaskContextHref = getTaskContextHref(
     activeSession?.task_id,
     activeSession?.tasks?.projects?.slug,
-  );
-  const longestSession = sessionHistory.reduce(
-    (longest, session) =>
-      session.durationSeconds > (longest?.durationSeconds ?? 0) ? session : longest,
-    sessionHistory[0] ?? null,
   );
   const topBreakdown = todayTaskBreakdown.slice(0, 6).map((row) => ({
     ...row,
@@ -239,17 +234,6 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
       )}
 
       <div className="kpi-grid">
-        <Card label="Tracked total">
-          <CardContent>
-            <Metric
-              label="All loaded sessions"
-              value={formatDisplayDuration(trackedTotalSeconds)}
-              caption={`${sessionHistory.length} completed session${
-                sessionHistory.length === 1 ? "" : "s"
-              }`}
-            />
-          </CardContent>
-        </Card>
         <Card label="Today total">
           <CardContent>
             <Metric
@@ -265,12 +249,21 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
             />
           </CardContent>
         </Card>
-        <Card label="Longest session">
+        <Card label="This Week">
           <CardContent>
             <Metric
-              label="Single session"
-              value={longestSession ? formatDisplayDuration(longestSession.durationSeconds) : DISPLAY_EMPTY}
-              caption={longestSession ? longestSession.taskTitle : "No completed sessions yet"}
+              label="Tracked this week"
+              value={formatDisplayDuration(weekTotalSeconds)}
+              caption="Current week · server total"
+            />
+          </CardContent>
+        </Card>
+        <Card label="7-Day Daily Avg">
+          <CardContent>
+            <Metric
+              label="Daily average"
+              value={formatDisplayDuration(sevenDayAvgSeconds)}
+              caption="Rolling 7 days"
             />
           </CardContent>
         </Card>
