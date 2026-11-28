@@ -88,6 +88,9 @@ function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
     weekTotalSeconds,
     sevenDayAvgSeconds,
     sessionHistory: [completedSession],
+    sessionHistoryTotal: 1,
+    sessionFilters: { project: null, range: "all" },
+    sessionProjectOptions: ["LIFE"],
     taskTotalDurations: { "task-1": weekTotalSeconds },
     activeSession: null,
     ...overrides,
@@ -134,6 +137,90 @@ test("TimerPageView renders the dense recent-session evidence table", () => {
   assert.match(markup, /Sep 22/);
   assert.match(markup, /3:52 PM – 5:55 PM/);
   assert.match(markup, /Review recent sessions or correct their timing\./);
+});
+
+test("TimerPageView renders one sticky header with calendar-day subtotal dividers", () => {
+  const olderSession = {
+    ...completedSession,
+    id: "session-2",
+    startedAt: "2026-09-21T10:00:00.000Z",
+    endedAt: "2026-09-21T10:30:00.000Z",
+    durationSeconds: 30 * 60,
+  };
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        sessionHistory: [completedSession, olderSession],
+        sessionHistoryTotal: 2,
+      })}
+    />,
+  );
+  const text = markup.replace(/<!-- -->/g, "");
+
+  assert.equal((markup.match(/<thead/g) ?? []).length, 1, "exactly one sticky table header");
+  assert.equal((markup.match(/data-session-day-divider=/g) ?? []).length, 2);
+  assert.match(markup, /data-session-day-divider="2026-09-22"/);
+  assert.match(markup, /data-session-day-divider="2026-09-21"/);
+  assert.match(text, /Sep 22 · 1h 20m/);
+  assert.match(text, /Sep 21 · 30m/);
+});
+
+test("TimerPageView groups session days in the owner timezone, not UTC", () => {
+  const lateEveningInLosAngeles = {
+    ...completedSession,
+    id: "session-la",
+    startedAt: "2026-09-22T02:00:00.000Z",
+    endedAt: "2026-09-22T03:00:00.000Z",
+    durationSeconds: 3600,
+  };
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        timezone: "America/Los_Angeles",
+        sessionHistory: [completedSession, lateEveningInLosAngeles],
+        sessionHistoryTotal: 2,
+      })}
+    />,
+  );
+
+  // 02:00Z is still Sep 21 in Los Angeles; UTC grouping would put both rows on Sep 22.
+  assert.equal((markup.match(/data-session-day-divider=/g) ?? []).length, 2);
+  assert.match(markup, /data-session-day-divider="2026-09-22"/);
+  assert.match(markup, /data-session-day-divider="2026-09-21"/);
+});
+
+test("TimerPageView renders every loaded history row instead of slicing per group", () => {
+  const rows = Array.from({ length: 25 }, (_, index) => ({
+    ...completedSession,
+    id: `row-${index}`,
+  }));
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        sessionHistory: rows,
+        sessionHistoryTotal: rows.length,
+      })}
+    />,
+  );
+
+  assert.equal((markup.match(/id="session-row-/g) ?? []).length, 25);
+});
+
+test("TimerPageView renders project and date-range filters above the table", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.match(markup, /data-testid="timer-session-filters"/);
+  assert.match(markup, /name="project"/);
+  assert.match(markup, /name="range"/);
+  assert.match(markup, /All projects/);
+  assert.match(markup, /All time/);
+  assert.match(markup, /Last 7 days/);
+});
+
+test("TimerPageView removes the duplicate idle-card task link", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.ok(!markup.includes("Open tasks"), "the duplicate Open tasks link must not return");
 });
 
 test("TimerPageView keeps timing correction behind a compact per-row trigger", () => {
@@ -203,6 +290,7 @@ test("TimerPageView compacts the empty Today's focus state", () => {
         weekTotalSeconds: 0,
         sevenDayAvgSeconds: 0,
         sessionHistory: [],
+        sessionHistoryTotal: 0,
       })}
     />,
   );

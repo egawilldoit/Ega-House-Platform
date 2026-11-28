@@ -123,7 +123,16 @@ test("formatDisplayDuration: second precision keeps session-level detail", () =>
   assert.equal(formatDisplayDuration(3600 + 20 * 60 + 23, "second"), "1h 20m 23s");
   assert.equal(formatDisplayDuration(20 * 60 + 23, "second"), "20m 23s");
   assert.equal(formatDisplayDuration(23, "second"), "23s");
-  assert.equal(formatDisplayDuration(3600, "second"), "1h 0m 0s");
+});
+
+test("second precision omits trailing zero-second segments", () => {
+  assert.equal(formatDisplayDuration(35 * 60, "second"), "35m");
+  assert.equal(formatDisplayDuration(2 * 3600 + 50 * 60, "second"), "2h 50m");
+  assert.equal(formatDisplayDuration(3600, "second"), "1h");
+  // Meaningful seconds survive, and an empty middle segment is dropped.
+  assert.equal(formatDisplayDuration(3600 + 23, "second"), "1h 23s");
+  assert.equal(formatDisplayDuration(1, "second"), "1s");
+  assert.equal(formatDisplayDuration(0, "second"), "0s");
 });
 
 test("formatDisplayDuration never changes the stored value", () => {
