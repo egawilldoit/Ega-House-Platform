@@ -293,7 +293,7 @@ test("TimerPageView names distinct tasks tracked today without implementation la
   assert.doesNotMatch(markup, /bucket/i);
 });
 
-test("TimerPageView renders positive sub-minute work as <1m consistent with its legend", () => {
+test("TimerPageView renders positive sub-minute work inline as <1m with its percent", () => {
   const markup = renderToStaticMarkup(
     <TimerPageView
       model={buildModel({
@@ -304,11 +304,55 @@ test("TimerPageView renders positive sub-minute work as <1m consistent with its 
       })}
     />,
   );
+  const text = markup.replace(/<!-- -->/g, "");
 
-  assert.match(markup, /Finish EGA MCP V1/);
-  assert.match(markup, /&lt;1m/);
-  assert.match(markup, /0\.5%/);
+  assert.match(text, /Finish EGA MCP V1/);
+  assert.match(text, /&lt;1m · 0\.5%/);
   assert.ok(!markup.includes(">0m<"), "positive sub-minute work rendered as 0m");
+});
+
+test("TimerPageView color-matches each Today's focus bar to its row and drops the duplicate legend", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        todayTaskBreakdown: [
+          { taskId: "task-1", taskTitle: "Ship the workspace refinement", durationSeconds: 1800 },
+          { taskId: "task-2", taskTitle: "Review the timer copy", durationSeconds: 600 },
+        ],
+        todayTotalDurationSeconds: 2400,
+      })}
+    />,
+  );
+  const text = markup.replace(/<!-- -->/g, "");
+  const focusStart = text.search(/Today(?:&#x27;|')s focus/);
+  const focusSection = text.slice(focusStart, text.indexOf("Recent sessions"));
+
+  // Each task renders exactly once in the section: the row owns the label,
+  // duration, and percent, so there is no duplicate legend list.
+  assert.equal(
+    (focusSection.match(/Ship the workspace refinement/g) ?? []).length,
+    1,
+    "the task title must not be duplicated by a legend",
+  );
+  assert.equal((focusSection.match(/Review the timer copy/g) ?? []).length, 1);
+  assert.match(focusSection, /30m · 75%/);
+  assert.match(focusSection, /10m · 25%/);
+
+  // The row dot and its bar share the rotating distribution color.
+  assert.equal(
+    (focusSection.match(/background:var\(--ega-data-blue\)/g) ?? []).length,
+    2,
+    "first row dot and bar should both use the blue distribution color",
+  );
+  assert.equal(
+    (focusSection.match(/background:var\(--ega-data-orange\)/g) ?? []).length,
+    2,
+    "second row dot and bar should both use the orange distribution color",
+  );
+  assert.ok(
+    !focusSection.includes("var(--ega-data-purple)"),
+    "only two tasks should consume two distribution colors",
+  );
 });
 
 test("TimerPageView uses the idle hero width for task metadata", () => {
