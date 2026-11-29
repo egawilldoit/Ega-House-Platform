@@ -37,6 +37,7 @@ vi.mock("@/app/(workspace)/tasks/actions", () => ({
   updateTaskFieldDraftAction: vi.fn(),
   bulkTaskFieldAction: vi.fn(),
   bulkTaskArchiveAction: vi.fn(),
+  quickRescheduleTaskAction: vi.fn(),
 }));
 
 vi.mock("@/app/(workspace)/timer/actions", () => ({

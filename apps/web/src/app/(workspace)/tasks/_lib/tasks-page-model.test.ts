@@ -49,12 +49,17 @@ vi.mock("@/lib/services/task-activity-service", () => ({
   getTaskActivity: vi.fn(async () => ({ items: [], hasMore: false, errorMessage: null })),
 }));
 
+const getTaskCommentCountsForTasks = vi.hoisted(() =>
+  vi.fn(async () => ({ "overdue-task": 3, "done-task": 1 })),
+);
+
 vi.mock("@/lib/services/task-comment-service", () => ({
   getTaskCommentThread: vi.fn(async () => ({
     comments: [],
     mentionCandidates: [],
     errorMessage: null,
   })),
+  getTaskCommentCountsForTasks,
 }));
 
 vi.mock("@/lib/services/subtask-service", () => ({
@@ -93,6 +98,7 @@ const LIVE_MODEL_KEYS = [
   "blockedCount",
   "overdueCount",
   "dueSoonCount",
+  "commentCounts",
 ] as const;
 
 const REMOVED_MODEL_KEYS = [
@@ -197,6 +203,19 @@ describe("getTasksPageModel dead /tasks work removal", () => {
 
     expect(model.overdueCount).toBe(1);
     expect(model.dueSoonCount).toBe(1);
+  });
+
+  it("aggregates owner-scoped comment counts in one grouped read for the loaded tasks", async () => {
+    getTaskCommentCountsForTasks.mockClear();
+    const model = await getTasksPageModel({});
+
+    expect(getTaskCommentCountsForTasks).toHaveBeenCalledTimes(1);
+    expect(getTaskCommentCountsForTasks).toHaveBeenCalledWith([
+      "overdue-task",
+      "due-soon-task",
+      "done-task",
+    ]);
+    expect(model.commentCounts).toEqual({ "overdue-task": 3, "done-task": 1 });
   });
 
   it("uses the durable default layout only when the view has no explicit layout", async () => {

@@ -4,7 +4,8 @@ import { TASK_TITLE_MAX, TASK_TITLE_LENGTH_ERROR } from "@/lib/task-domain";
 
 import { after } from "next/server";
 import { normalizeManualWorkedTimeInput } from "@/lib/manual-worked-time";
-import { normalizeTaskDueDateInput } from "@/lib/task-due-date";
+import { formatTaskDueDate, normalizeTaskDueDateInput } from "@/lib/task-due-date";
+import { isTaskQuickReschedulePreset, resolveTaskQuickRescheduleDate } from "@/lib/task-quick-reschedule";
 import { normalizeTaskEstimateInput } from "@/lib/task-estimate";
 import { normalizeTaskRecurrenceRuleInput } from "@/lib/task-recurrence";
 import { normalizeTaskScheduleInput } from "@/lib/task-schedule";
@@ -509,6 +510,86 @@ export async function rescheduleTaskCalendarAction(formData: FormData) {
 }
 
 export type { TaskFieldDraftState } from "@/lib/task-field-draft";
+
+export type QuickRescheduleTaskResult = {
+  errorMessage: string | null;
+  successMessage: string | null;
+  /** The resolved owner-local due date, or null when the write did not run. */
+  date: string | null;
+};
+
+/**
+ * Row quick action: move a task's due date to Today / Tomorrow / +1w.
+ *
+ * The browser submits only the relative preset. This action resolves the
+ * owner's canonical local date from Time Context, computes the date-only value
+ * server-side and writes through the existing calendar reschedule owner, so
+ * timezone, owner scope and calendar resync are unchanged.
+ */
+export async function quickRescheduleTaskAction(input: {
+  taskId: string;
+  preset: string;
+  returnTo?: string;
+}): Promise<QuickRescheduleTaskResult> {
+  const taskId = String(input.taskId ?? "").trim();
+  if (!taskId) {
+    return {
+      errorMessage: "Task update request is invalid.",
+      successMessage: null,
+      date: null,
+    };
+  }
+
+  if (!isTaskQuickReschedulePreset(input.preset)) {
+    return {
+      errorMessage: "Choose a valid quick reschedule option.",
+      successMessage: null,
+      date: null,
+    };
+  }
+
+  const accountTimezoneResult = await resolveAccountTimezone();
+  if (!accountTimezoneResult.timezone || !accountTimezoneResult.localDate) {
+    return {
+      errorMessage:
+        accountTimezoneResult.error ?? "Unable to load the account timezone right now.",
+      successMessage: null,
+      date: null,
+    };
+  }
+
+  const date = resolveTaskQuickRescheduleDate(
+    accountTimezoneResult.localDate,
+    input.preset,
+  );
+  if (!date) {
+    return {
+      errorMessage: "Unable to resolve the reschedule date right now.",
+      successMessage: null,
+      date: null,
+    };
+  }
+
+  const { errorMessage } = await rescheduleTaskDateForOwner(
+    { taskId, field: "due", date },
+    {
+      accountTimezone: accountTimezoneResult.timezone,
+      fallbackAnchorDate: accountTimezoneResult.localDate,
+    },
+  );
+
+  if (errorMessage) {
+    return { errorMessage, successMessage: null, date: null };
+  }
+
+  const returnPath = getTasksReturnPath(input.returnTo);
+  revalidateWorkspaceFor("task", { returnTo: returnPath });
+  return {
+    errorMessage: null,
+    successMessage: `Due date set to ${formatTaskDueDate(date)}.`,
+    date,
+  };
+}
 
 /**
  * Optimistic single-field save used by the task drawer.

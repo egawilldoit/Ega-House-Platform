@@ -52,6 +52,40 @@ async function getContext(options?: TaskCommentServiceOptions) {
   return { actor, repository, viewer, author };
 }
 
+/**
+ * Owner-scoped comment counts for the task list badge.
+ *
+ * One grouped read for the loaded task ids (never N per-row queries); the
+ * request-scoped client and RLS keep the count inside the caller's owner scope.
+ * A read failure yields no badge rather than a fabricated zero.
+ */
+export async function getTaskCommentCountsForTasks(
+  taskIds: string[],
+  options?: TaskCommentServiceOptions,
+): Promise<Record<string, number>> {
+  if (taskIds.length === 0) return {};
+
+  try {
+    const supabase = options?.supabase ?? (await createClient());
+    const identity = await requireAuthenticatedIdentity({ supabase });
+    const { data, error } = await supabase
+      .from("task_comments")
+      .select("task_id")
+      .in("task_id", taskIds)
+      .eq("owner_user_id", identity.id);
+
+    if (error) return {};
+
+    const counts: Record<string, number> = {};
+    for (const row of data ?? []) {
+      counts[row.task_id] = (counts[row.task_id] ?? 0) + 1;
+    }
+    return counts;
+  } catch {
+    return {};
+  }
+}
+
 export async function getTaskCommentThread(
   taskId: string,
   options?: TaskCommentServiceOptions,
