@@ -104,6 +104,10 @@ export default function ProtectedLayout() {
         }}
       />
       <Stack.Screen
+        name="money"
+        options={{ headerShown: true, title: 'Money' }}
+      />
+      <Stack.Screen
         name="updates"
         options={{
           headerShown: true,

@@ -15,6 +15,7 @@ import {
   getMoneyCoffeeWindowForPlan,
   getMoneyRolloverPreviewForPeriod,
   getMoneyState,
+  getCurrentMoneyReserves,
   getMovement,
   getObligation,
   getObligationSummary,
@@ -50,6 +51,8 @@ import type {
   GenerateObligationsResponse,
   GetMoneyBudgetPlanResponse,
   GetMoneyStateResponse,
+  MoneyCockpitMetricDto,
+  MoneyCockpitProjectionDto,
   GetMovementResponse,
   GetObligationResponse,
   ListMoneyCoffeeVisitsResponse,
@@ -134,6 +137,38 @@ async function ownerTimezone(
   return timezone.data;
 }
 
+async function readCockpitProjection(
+  actor: MoneyContext["var"]["actor"],
+  client: MoneyContext["var"]["client"],
+  state: Omit<GetMoneyStateResponse, "ok" | "projection">,
+): Promise<MoneyCockpitProjectionDto> {
+  const cutoffDate = state.dateResolution.projectionCutoffDate;
+  const unavailable = (reason: string): MoneyCockpitMetricDto => ({ available: false, reason });
+  const available = (amountMinor: number): MoneyCockpitMetricDto => ({ available: true, amountMinor });
+  const result = state.period ? await getCurrentMoneyReserves(actor, {
+    period: state.period,
+    periods: new SupabaseMoneyPeriodRepository(client),
+    budgets: new SupabaseMoneyBudgetRepository(client),
+    cutoffDate,
+    localToday: state.localToday,
+  }).catch(() => null) : null;
+  if (!result?.ok) {
+    const metric = unavailable(state.period ? "projection_read_failed" : "no_tracking_period");
+    return { cutoffDate, availableSpend: metric, dailyAllowance: metric, dailyRemaining: metric, historicalDailyReference: false };
+  }
+  const reserve = result.data;
+  const daily = reserve.dailyReference;
+  return {
+    cutoffDate,
+    availableSpend: reserve.available
+      ? available(reserve.reserves.safeFlexibleMinor)
+      : unavailable(reserve.reason),
+    dailyAllowance: daily.available ? available(daily.referenceMinor) : unavailable(daily.reason),
+    dailyRemaining: daily.available ? available(daily.dailyRemainingMinor) : unavailable(daily.reason),
+    historicalDailyReference: daily.available && daily.historical,
+  };
+}
+
 /**
  * Authenticated Money transport.
  *
@@ -207,7 +242,13 @@ export function createMoneyRoutes(
       if (!result.ok) {
         return errorResponse(c, result.code, result.errorMessage);
       }
-      const response: GetMoneyStateResponse = { ok: true, ...result.data };
+      const response: GetMoneyStateResponse = {
+        ok: true,
+        ...result.data,
+        ...(rawQuery.projection === "cockpit"
+          ? { projection: await readCockpitProjection(actor, client, result.data) }
+          : {}),
+      };
       return c.json(response);
     } catch {
       return c.json(

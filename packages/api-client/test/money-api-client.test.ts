@@ -138,6 +138,12 @@ test("state maps GET /api/money/state with explicit query options and auth", asy
   assert.equal(calls[0].method, "GET");
 });
 
+test("state forwards an opt-in cockpit projection", async () => {
+  const { client, calls } = makeHarness(200, { ok: true });
+  await client.money.state({ projection: "cockpit" });
+  assert.equal(new URL(calls[0].url).search, "?projection=cockpit");
+});
+
 test("state omits blank filters", async () => {
   const { client, calls } = makeHarness(200, { ok: true });
   await client.money.state({ periodId: "  ", date: null, mode: null });
