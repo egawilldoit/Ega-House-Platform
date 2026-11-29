@@ -86,7 +86,7 @@ async function applyFile(sql, tag) {
 
 async function reset(sql) {
   await sql.unsafe(
-    `DROP SCHEMA IF EXISTS public CASCADE;
+    `DROP SCHEMA IF EXISTS private CASCADE; DROP SCHEMA IF EXISTS public CASCADE;
      DROP SCHEMA IF EXISTS auth CASCADE;
      DROP SCHEMA IF EXISTS automation CASCADE;
      DROP SCHEMA IF EXISTS storage CASCADE;

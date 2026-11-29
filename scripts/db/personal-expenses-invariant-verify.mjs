@@ -103,7 +103,7 @@ async function applyFile(sql, tag) {
 
 async function resetDatabase(sql) {
   await sql.unsafe(
-    `DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS auth CASCADE; DROP SCHEMA IF EXISTS automation CASCADE; CREATE SCHEMA public;`,
+    `DROP SCHEMA IF EXISTS private CASCADE; DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS auth CASCADE; DROP SCHEMA IF EXISTS automation CASCADE; CREATE SCHEMA public;`,
   );
   log("RESET", "public/auth/automation dropped and public recreated");
 }
