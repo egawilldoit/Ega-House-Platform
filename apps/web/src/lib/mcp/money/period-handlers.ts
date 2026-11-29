@@ -7,6 +7,7 @@ import {
   getCurrentMoneyReserves,
   getMoneyRolloverPreviewForPeriod,
   getMoneyState,
+  getMoneyWorkbook,
   listMoneyRolloverBridges,
   rebaseMoneyDayStartBaseline,
   rolloverMoneyPeriod,
@@ -14,6 +15,7 @@ import {
 } from "@ega/application";
 import {
   SupabaseMoneyPeriodRepository,
+  SupabaseMoneyRepository,
   SupabaseMoneyBudgetRepository,
   SupabaseMoneyRolloverRepository,
   SupabaseObligationRepository,
@@ -36,6 +38,7 @@ export type McpMoneyStateInput = Readonly<{
   periodId?: string;
   date?: string;
   mode?: "today" | "active_day";
+  includeWorkbook?: boolean;
 }>;
 
 export type McpMoneyOpeningInput = Readonly<{
@@ -260,6 +263,12 @@ export function createMcpMoneyPeriodHandlers(
         return resultFromPayload({
           ok: true,
           ...state,
+          ...(input.includeWorkbook ? {
+            workbook: await getMoneyWorkbook(
+              actor, new SupabaseMoneyRepository(client), state,
+              reserveResult?.ok ? reserveResult.data : null,
+            ),
+          } : {}),
           analytics: {
             dayStartBaseline: state.dayStartBaseline,
             projectionCutoffDate: state.dateResolution.projectionCutoffDate,

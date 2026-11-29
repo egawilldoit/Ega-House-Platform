@@ -726,6 +726,10 @@ export class FakeSupabaseTasksRepository {
       priority: input.priority,
       due_date: input.dueDate,
       estimate_minutes: input.estimateMinutes,
+      scheduled_start_at: input.scheduledStartAt ?? null,
+      scheduled_end_at: input.scheduledEndAt ?? null,
+      calendar_sync_enabled: input.calendarSyncEnabled ?? false,
+      calendar_reminder_minutes: input.calendarReminderMinutes ?? 10,
     });
     return { ok: true as const, value: taskRecord(row) };
   }

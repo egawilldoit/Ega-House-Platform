@@ -131,6 +131,7 @@ export function createTaskMcpWriteHandlers(deps: McpWriteModuleDeps) {
         priority?: string;
         dueDate?: string | null;
         estimateMinutes?: number | null;
+        schedule?: Parameters<typeof createTaskService>[2]["schedule"];
         operationId?: string;
       },
     ): Promise<CallToolResult> {
@@ -151,6 +152,7 @@ export function createTaskMcpWriteHandlers(deps: McpWriteModuleDeps) {
           priority: input.priority,
           dueDate: input.dueDate,
           estimateMinutes: input.estimateMinutes,
+          schedule: input.schedule,
           ...(input.operationId
             ? { mcpOperationId: input.operationId, mcpClientId: principal.oauthClientId }
             : {}),

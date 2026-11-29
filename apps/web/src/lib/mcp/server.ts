@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod-v4";
 
+import type { McpMoneyMovementListInput, McpMoneyStateInput } from "@/lib/mcp/money/handlers";
 import { MCP_PERMISSIONS, MCP_PERMISSION_PROFILES } from "@/lib/mcp/permissions";
 import { EXPENSE_CATEGORY_VALUES } from "@ega/domain/expenses";
 import {
@@ -92,7 +93,7 @@ export type McpReadToolHandlers = {
   /** MONEY-03 period/active-date state. */
   moneyState: (
     authInfo: AuthInfo | undefined,
-    input: { periodId?: string; date?: string; mode?: "today" | "active_day" },
+    input: McpMoneyStateInput,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   /** MONEY-10 rollover preview for one finished source period. */
@@ -110,14 +111,7 @@ export type McpReadToolHandlers = {
   /** MONEY-04 movement reads (distinct from the expense ledger reads). */
   moneyMovementList: (
     authInfo: AuthInfo | undefined,
-    input: {
-      from?: string;
-      to?: string;
-      cutoff?: string;
-      timezone?: string;
-      kind?: string;
-      limit?: number;
-    },
+    input: McpMoneyMovementListInput,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   moneyObligationsList: (
@@ -233,7 +227,7 @@ export type McpWriteToolHandlers = {
   ) => Promise<CallToolResult>;
   createTask: (
     authInfo: AuthInfo | undefined,
-    input: { title: string; projectId: string; goalId?: string | null; description?: string | null; blockedReason?: string | null; status?: string; priority?: string; dueDate?: string | null; estimateMinutes?: number | null; operationId: string },
+    input: McpCreateTaskInput,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   updateTask: (
@@ -800,6 +794,7 @@ const moneyStateInputSchema = z.object({
   periodId: uuidSchema.optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   mode: z.enum(["today", "active_day"]).optional(),
+  includeWorkbook: z.boolean().optional(),
 }).strict();
 
 const moneyOpeningInputSchema = z.object({
@@ -1032,8 +1027,17 @@ const createTaskInputSchema = z.object({
   priority: z.enum(TASK_PRIORITY_VALUES).optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   estimateMinutes: z.number().int().min(1).max(10080).nullable().optional(),
+  schedule: z.object({
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+    end: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+    timezone: z.string().min(1),
+    calendarSyncEnabled: z.boolean().optional().describe("Defaults to enabled for a scheduled task."),
+    calendarReminderMinutes: z.number().int().min(0).max(10080).optional(),
+  }).strict().optional(),
   operationId: z.string().uuid(),
 }).strict();
+
+export type McpCreateTaskInput = z.output<typeof createTaskInputSchema>;
 
 const updateTaskInputSchema = z.object({
   taskId: uuidSchema,
@@ -1144,7 +1148,8 @@ const moneyMovementListInputSchema = z.object({
   cutoff: moneyMovementDateSchema.optional(),
   timezone: z.string().optional(),
   kind: z.enum(["expense", "income", "opening", "savings_transfer", "reconciliation_adjustment"]).optional(),
-  limit: limitSchema,
+  limit: z.number().int().min(1).max(100).optional(),
+  snapshot: z.boolean().optional(),
 }).strict();
 
 const moneyMovementGetInputSchema = z.object({
@@ -1587,7 +1592,7 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         {
           title: "Get Money period state",
           description:
-            "Owner Money context. Returns `localToday` (real owner-local date), `activeDate` (the optional tracking cursor, which may lag today), the owner timezone, the selected/current period, opening cash and recorded cash in integer MAD centimes (11.00 MAD = 1100). `dateResolution.projectionCutoffDate` is the inclusive cutoff used by current cash, reserves and daily guidance, and `projectionBasis` explains it: an explicit date keeps its historical meaning, mode:'active_day' keeps the cursor, an ordinary tracking view uses owner-local today clamped to the period, and a non-tracking period projects to its end date. `projectionClampedToPeriod` says whether today was clamped. `datesDiffer=true` means today and the active day are different. Use mode:'today' for actual today and mode:'active_day' for the tracking date; a date outside the period is reported with `periodRelation` instead of being moved. `opening.status='unknown'` is not zero; `cash.available=false` means cash is unknown/unavailable, not zero. `analytics.available=false` with reason `initial_setup_incomplete` means day-start setup was never explicitly completed, so no derived daily reference is invented. History and legacy row review counts are included; unassigned legacy rows are never claimed reconciled. Requires the explicit personal_ops.read grant.",
+            "Owner Money context, including canonical workbook signals when includeWorkbook is true. Returns `localToday` (real owner-local date), `activeDate` (the optional tracking cursor, which may lag today), the owner timezone, the selected/current period, opening cash and recorded cash in integer MAD centimes (11.00 MAD = 1100). `dateResolution.projectionCutoffDate` is the inclusive cutoff used by current cash, reserves and daily guidance, and `projectionBasis` explains it: an explicit date keeps its historical meaning, mode:'active_day' keeps the cursor, an ordinary tracking view uses owner-local today clamped to the period, and a non-tracking period projects to its end date. `projectionClampedToPeriod` says whether today was clamped. `datesDiffer=true` means today and the active day are different. Use mode:'today' for actual today and mode:'active_day' for the tracking date; a date outside the period is reported with `periodRelation` instead of being moved. `opening.status='unknown'` is not zero; `cash.available=false` means cash is unknown/unavailable, not zero. `analytics.available=false` with reason `initial_setup_incomplete` means day-start setup was never explicitly completed, so no derived daily reference is invented. History and legacy row review counts are included; unassigned legacy rows are never claimed reconciled. Requires the explicit personal_ops.read grant.",
           inputSchema: moneyStateInputSchema,
           outputSchema: moneyStateOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
@@ -1646,7 +1651,7 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         {
           title: "List money movements",
           description:
-            "List owner money movements in integer MAD centimes, newest booking date first. Kinds are expense, income, opening, savings_transfer and reconciliation_adjustment; non-expense rows have null category/needVsWant. from/to/cutoff are inclusive booking dates (never UTC assumptions); occurredAt is null when only the day is known. Requires the explicit personal_ops.read grant.",
+            "List owner money movements in integer MAD centimes, newest booking date first. Kinds are expense, income, opening, savings_transfer and reconciliation_adjustment; non-expense rows have null category/needVsWant. from/to/cutoff are inclusive booking dates (never UTC assumptions); occurredAt is null when only the day is known. Set snapshot:true with from and to for one complete, oldest-first ledger read (up to 100 rows); an oversized result is an error. Omit cutoff and timezone in snapshot mode. Requires the explicit personal_ops.read grant.",
           inputSchema: moneyMovementListInputSchema,
           outputSchema: personalOpsListOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
@@ -1991,7 +1996,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         "ega_create_task",
         {
           title: "Create EGA House task",
-          description: "Create a task under an owned project. Requires tasks.create and operationId for idempotency.",
+          description: "Create a task under an owned project. Supply schedule start/end as local date-times and an IANA timezone. Scheduled tasks automatically queue for a connected Google Calendar unless calendarSyncEnabled is false. An absent or unusable connection cannot receive an event. Requires tasks.create and operationId for idempotency.",
           inputSchema: createTaskInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,

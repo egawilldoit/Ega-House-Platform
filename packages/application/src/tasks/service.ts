@@ -1,4 +1,4 @@
-import { isTaskPriority, isTaskStatus } from "@ega/domain";
+import { isTaskPriority, isTaskStatus, normalizeCalendarReminderMinutes, normalizeTaskScheduleInput } from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
@@ -48,6 +48,13 @@ export async function createTask(
     priority?: unknown;
     dueDate?: unknown;
     estimateMinutes?: unknown;
+    schedule?: {
+      start: string;
+      end: string;
+      timezone: string;
+      calendarSyncEnabled?: boolean;
+      calendarReminderMinutes?: number;
+    };
     mcpOperationId?: string;
     mcpClientId?: string;
   },
@@ -67,6 +74,15 @@ export async function createTask(
   if (!isTaskPriority(priorityCandidate)) return applicationFailure("Task priority is invalid.");
   if (statusCandidate === "blocked" && !blockedReason) {
     return applicationFailure("Blocked reason is required when status is Blocked.");
+  }
+
+  const schedule = input.schedule ? normalizeTaskScheduleInput({
+    scheduledStartAt: input.schedule.start,
+    scheduledEndAt: input.schedule.end,
+    timezone: input.schedule.timezone,
+  }) : null;
+  if (schedule && (schedule.error || !schedule.scheduledStartAtIso || !schedule.scheduledEndAtIso)) {
+    return applicationFailure(schedule.error ?? "Scheduled start and end are required.", "validation");
   }
 
   const scopeResult = await repository.getScope(actor);
@@ -95,6 +111,14 @@ export async function createTask(
     priority: priorityCandidate,
     dueDate: optionalDateOnly(input.dueDate),
     estimateMinutes: normalizeEstimate(input.estimateMinutes),
+    ...(schedule && input.schedule ? {
+      scheduledStartAt: schedule.scheduledStartAtIso,
+      scheduledEndAt: schedule.scheduledEndAtIso,
+      calendarSyncEnabled: input.schedule.calendarSyncEnabled,
+      ...(input.schedule.calendarReminderMinutes !== undefined
+        ? { calendarReminderMinutes: normalizeCalendarReminderMinutes(input.schedule.calendarReminderMinutes) }
+        : {}),
+    } : {}),
     ...(input.mcpOperationId && input.mcpClientId
       ? { mcpOperationId: input.mcpOperationId, mcpClientId: input.mcpClientId }
       : {}),
