@@ -1,8 +1,12 @@
 "use client";
 
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { isEditableShortcutTarget, readCharacterShortcutsEnabled } from "@/lib/keyboard-shortcuts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -35,17 +39,12 @@ type TaskFilterBarProps = {
   hasActiveFilters?: boolean;
   /** Preserve the `tasks=active` chip through a form submit. */
   activeTasksOnly?: boolean;
+  ownerId?: string | null;
+  goal?: string | null;
+  task?: string;
+  taskMode?: string;
 };
 
-/**
- * Four controls, one URL contract: Search, Status, Project, Due.
- *
- * The form is a plain GET so it works without client JavaScript. Selects submit
- * immediately on change; the explicit Apply button keeps the same form usable
- * by keyboard and by clients that do not run scripts. Search is deliberately
- * explicit (Enter or Apply) because submitting on every keystroke would race
- * the server round-trip and thrash focus.
- */
 export function TaskFilterBar({
   view,
   search,
@@ -56,9 +55,34 @@ export function TaskFilterBar({
   returnTo,
   hasActiveFilters = false,
   activeTasksOnly = false,
+  ownerId = null,
+  goal,
+  task,
+  taskMode,
 }: TaskFilterBarProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const formId = useId();
+  const [selectedStatus, setStatus] = useState(status ?? "");
+  const [selectedProject, setProject] = useState(project ?? "");
+  const [selectedDue, setDue] = useState<string>(due);
+  const filterCount = Number(Boolean(status)) + Number(Boolean(project)) + Number(due !== "all");
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "/" || event.defaultPrevented || event.altKey || event.ctrlKey ||
+          event.metaKey || isEditableShortcutTarget(event.target) ||
+          !readCharacterShortcutsEnabled(window.localStorage, ownerId)) return;
+      event.preventDefault();
+      formRef.current?.querySelector<HTMLInputElement>('input[name="q"]')?.focus();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ownerId]);
+
   return (
     <form
+      id={formId}
+      ref={formRef}
       action="/tasks"
       method="get"
       role="search"
@@ -67,6 +91,12 @@ export function TaskFilterBar({
       className="flex flex-wrap items-end gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3"
     >
       <input type="hidden" name="tab" value={view} />
+      <input type="hidden" name="status" value={selectedStatus} />
+      <input type="hidden" name="project" value={selectedProject} />
+      <input type="hidden" name="due" value={selectedDue} />
+      {goal ? <input type="hidden" name="goal" value={goal} /> : null}
+      {task ? <input type="hidden" name="task" value={task} /> : null}
+      {taskMode ? <input type="hidden" name="taskMode" value={taskMode} /> : null}
       {activeTasksOnly ? <input type="hidden" name="tasks" value="active" /> : null}
 
       <label className="flex min-w-48 flex-1 flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
@@ -77,6 +107,7 @@ export function TaskFilterBar({
             aria-hidden="true"
           />
           <Input
+            aria-keyshortcuts="/"
             name="q"
             defaultValue={search}
             placeholder="Search tasks"
@@ -87,73 +118,54 @@ export function TaskFilterBar({
         </span>
       </label>
 
-      <label className="flex flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-        Status
-        <select
-          name="status"
-          defaultValue={status ?? ""}
-          onChange={(event) => event.currentTarget.form?.requestSubmit()}
-          className="input-instrument h-8 min-w-32 px-2 text-[length:var(--text-meta-lg)]"
-          data-testid="task-filter-status"
-        >
-          <option value="">Any status</option>
-          {TASK_STATUS_VALUES.map((value) => (
-            <option key={value} value={value}>
-              {formatTaskToken(value)}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="flex flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-        Project
-        <select
-          name="project"
-          defaultValue={project ?? ""}
-          onChange={(event) => event.currentTarget.form?.requestSubmit()}
-          className="input-instrument h-8 min-w-36 px-2 text-[length:var(--text-meta-lg)]"
-          data-testid="task-filter-project"
-        >
-          <option value="">Any project</option>
-          {projects.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="flex flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-        Due
-        <select
-          name="due"
-          defaultValue={due}
-          onChange={(event) => event.currentTarget.form?.requestSubmit()}
-          className="input-instrument h-8 min-w-32 px-2 text-[length:var(--text-meta-lg)]"
-          data-testid="task-filter-due"
-        >
-          {TASK_DUE_FILTER_VALUES.map((value) => (
-            <option key={value} value={value}>
-              {DUE_LABELS[value]}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <Button type="submit" variant="secondary" size="sm" className="h-8 px-3">
-        Apply
-      </Button>
-      {hasActiveFilters ? (
-        <Link
-          href={returnTo}
-          className="inline-flex h-8 items-center gap-1 px-2 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)] underline-offset-2 hover:underline"
-          aria-label="Clear task filters"
-          data-testid="task-filter-clear"
-        >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-          Clear
-        </Link>
-      ) : null}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button type="button" size="sm" variant="secondary">
+            Filter {filterCount ? <Badge tone="muted">{filterCount}</Badge> : null}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent role="dialog" aria-label="Task filters" className="grid gap-3 p-3">
+          <label className="grid gap-1">
+            Status
+            <select value={selectedStatus} onChange={(event) => setStatus(event.target.value)}
+              className="input-instrument h-8 px-2" data-testid="task-filter-status">
+              <option value="">Any status</option>
+              {TASK_STATUS_VALUES.map((value) => (
+                <option key={value} value={value}>{formatTaskToken(value)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1">
+            Project
+            <select value={selectedProject} onChange={(event) => setProject(event.target.value)}
+              className="input-instrument h-8 px-2" data-testid="task-filter-project">
+              <option value="">Any project</option>
+              {projects.map((option) => (
+                <option key={option.id} value={option.id}>{option.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1">
+            Due
+            <select value={selectedDue} onChange={(event) => setDue(event.target.value)}
+              className="input-instrument h-8 px-2" data-testid="task-filter-due">
+              {TASK_DUE_FILTER_VALUES.map((value) => (
+                <option key={value} value={value}>{DUE_LABELS[value]}</option>
+              ))}
+            </select>
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" form={formId} variant="secondary" size="sm">Apply</Button>
+            {hasActiveFilters ? (
+              <Link href={returnTo} className="inline-flex items-center gap-1 text-sm underline"
+                data-testid="task-filter-clear">
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear filters
+              </Link>
+            ) : null}
+          </div>
+        </PopoverContent>
+      </Popover>
     </form>
   );
 }

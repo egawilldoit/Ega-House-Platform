@@ -100,7 +100,10 @@ async function render(
   tasks: TaskRecord[],
   {
     view = "active" as "active" | "archived",
-    bulkFieldAction = vi.fn(async () => applied("status")),
+    bulkFieldAction = vi.fn(async () => ({
+      ...applied("status"), operationId: "done-op",
+      completion: { previousStatus: tasks[0]?.status ?? "todo", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" },
+    })),
     bulkArchiveAction = vi.fn(async () => applied("archive")),
     unarchiveAction = vi.fn(),
     timerAction,
@@ -139,6 +142,7 @@ async function render(
     ownerId?: string | null;
   } = {},
 ) {
+  const undoCompletionAction = vi.fn(async () => "success" as const);
   await act(async () => {
     root.render(
       <ToastProvider>
@@ -146,7 +150,7 @@ async function render(
           tasks={tasks}
           returnTo="/tasks?view=active"
           view={view}
-          bulkActions={{ bulkFieldAction, bulkArchiveAction }}
+          bulkActions={{ bulkFieldAction, bulkArchiveAction, undoCompletionAction }}
           unarchiveAction={unarchiveAction}
           timerAction={timerAction}
           quickRescheduleAction={quickRescheduleAction}
@@ -159,6 +163,7 @@ async function render(
   return {
     bulkFieldAction,
     bulkArchiveAction,
+    undoCompletionAction,
     unarchiveAction,
     quickRescheduleAction,
   };
@@ -225,6 +230,7 @@ describe("TaskList", () => {
       taskIds: ["task-1"],
       field: "status",
       value: "done",
+      receiptForCompletion: true,
       returnTo: "/tasks?view=active",
     });
     expect(container.querySelectorAll("li[data-task-row]").length).toBe(0);
@@ -234,7 +240,7 @@ describe("TaskList", () => {
   });
 
   it("undoes a completion and restores the row with its previous status", async () => {
-    const { bulkFieldAction } = await render([
+    const { undoCompletionAction } = await render([
       buildTask({ status: "in_progress" }),
     ]);
 
@@ -251,10 +257,11 @@ describe("TaskList", () => {
       await Promise.resolve();
     });
 
-    expect(bulkFieldAction).toHaveBeenNthCalledWith(2, {
-      taskIds: ["task-1"],
-      field: "status",
-      value: "in_progress",
+    expect(undoCompletionAction).toHaveBeenCalledExactlyOnceWith({
+      taskId: "task-1",
+      previousStatus: "in_progress",
+      operationId: "done-op",
+      expectedUpdatedAt: "2026-05-01T00:00:00.000Z",
       returnTo: "/tasks?view=active",
     });
     expect(container.querySelectorAll("li[data-task-row]").length).toBe(1);

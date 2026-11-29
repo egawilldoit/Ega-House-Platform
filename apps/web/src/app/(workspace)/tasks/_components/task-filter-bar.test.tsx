@@ -62,7 +62,12 @@ async function render(
 }
 
 function clearLink() {
-  return container.querySelector('[data-testid="task-filter-clear"]');
+  return document.querySelector('[data-testid="task-filter-clear"]');
+}
+
+async function openFilters() {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-expanded]');
+  await act(async () => trigger!.click());
 }
 
 describe("TaskFilterBar", () => {
@@ -78,19 +83,21 @@ describe("TaskFilterBar", () => {
     expect(container.querySelector('input[name="q"]')?.getAttribute("value")).toBe(
       "review",
     );
-    expect(container.querySelectorAll("select").length).toBe(3);
+    expect(container.querySelectorAll("select").length).toBe(0);
+    await openFilters();
+    expect(document.querySelectorAll("select").length).toBe(3);
     expect(
-      container.querySelector<HTMLSelectElement>('select[name="status"]')?.value,
+      document.querySelector<HTMLSelectElement>('[data-testid="task-filter-status"]')?.value,
     ).toBe("in_progress");
     expect(
-      container.querySelector<HTMLSelectElement>('select[name="project"]')?.value,
+      document.querySelector<HTMLSelectElement>('[data-testid="task-filter-project"]')?.value,
     ).toBe("project-1");
     expect(
-      container.querySelector<HTMLSelectElement>('select[name="due"]')?.value,
+      document.querySelector<HTMLSelectElement>('[data-testid="task-filter-due"]')?.value,
     ).toBe("overdue");
   });
 
-  it("applies a filter selection immediately by submitting its own form", async () => {
+  it("retains a draft filter until Apply submits the canonical GET form", async () => {
     await render();
 
     const form = container.querySelector<HTMLFormElement>(
@@ -99,15 +106,17 @@ describe("TaskFilterBar", () => {
     const requestSubmit = vi.fn();
     form.requestSubmit = requestSubmit;
 
-    const status = container.querySelector<HTMLSelectElement>(
-      'select[name="status"]',
-    )!;
+    await openFilters();
+    const status = document.querySelector<HTMLSelectElement>('[data-testid="task-filter-status"]')!;
     await act(async () => {
       status.value = "todo";
       status.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    expect(requestSubmit).toHaveBeenCalledTimes(1);
+    expect(requestSubmit).not.toHaveBeenCalled();
+    expect(new FormData(form).get("status")).toBe("todo");
+    const apply = Array.from(document.querySelectorAll("button")).find((button) => button.textContent === "Apply");
+    expect(apply?.form).toBe(form);
   });
 
   it("does not submit per keystroke in the search field", async () => {
@@ -149,6 +158,7 @@ describe("TaskFilterBar", () => {
   it("offers a clear affordance back to the unfiltered list", async () => {
     await render();
 
+    await openFilters();
     expect(clearLink()?.getAttribute("href")).toBe("/tasks");
   });
 
@@ -161,6 +171,7 @@ describe("TaskFilterBar", () => {
       hasActiveFilters: false,
     });
 
+    await openFilters();
     expect(clearLink()).toBeNull();
   });
 });

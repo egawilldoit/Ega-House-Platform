@@ -31,7 +31,7 @@ import {
   updateTaskInline,
   validateTaskInlineUpdateInput,
 } from "@/lib/services/task-service";
-import { archiveCompletedTasksSafely, archiveTaskSafely } from "@/lib/services/task-transition-service";
+import { archiveCompletedTasksSafely, archiveTaskSafely, planTaskForToday } from "@/lib/services/task-transition-service";
 import {
   pinTaskInFocusQueue,
   unpinTaskInFocusQueue,
@@ -1006,12 +1006,14 @@ export async function bulkTaskFieldAction(input: {
   field: string;
   value: string;
   returnTo?: string;
+  receiptForCompletion?: boolean;
 }): Promise<import("@/lib/services/task-bulk-service").BulkTaskResult> {
   const { bulkPatchTasksForOwner } = await import("@/lib/services/task-bulk-service");
   const result = await bulkPatchTasksForOwner({
     taskIds: Array.isArray(input.taskIds) ? input.taskIds : [],
     field: input.field,
     value: input.value,
+    receiptForCompletion: input.receiptForCompletion === true,
   });
 
   if (result.applied > 0) {
@@ -1041,6 +1043,24 @@ export async function bulkTaskArchiveAction(input: {
   }
 
   return result;
+}
+
+export async function undoTaskCompletionAction(input: {
+  taskId: string;
+  previousStatus: string;
+  expectedUpdatedAt: string;
+  operationId: string;
+  returnTo?: string;
+}): Promise<"success" | "conflict" | "failure"> {
+  const { undoTaskOperationForOwner } = await import("@/lib/services/task-bulk-service");
+  const { results } = await undoTaskOperationForOwner(input.operationId, {
+    completion: input,
+  });
+  if (results.some((result) => result.outcome === "restored")) {
+    revalidateWorkspaceFor("task", { returnTo: getTasksReturnPath(input.returnTo) });
+    return "success";
+  }
+  return results.some((result) => result.outcome === "conflict") ? "conflict" : "failure";
 }
 
 export async function undoTaskOperationAction(
@@ -1153,4 +1173,17 @@ export async function promoteSubtaskAction(formData: FormData): Promise<never> {
     taskId: result.data.taskId,
   });
   throw new Error("unreachable");
+}
+
+export async function planTaskForTodayAction(formData: FormData) {
+  const returnPath = getTasksReturnPath(formData.get("returnTo"));
+  const taskId = String(formData.get("taskId") ?? "").trim();
+  const time = await resolveAccountTimezone();
+  if (!taskId || time.error || !time.localDate) {
+    redirectWithTasksError(returnPath, time.error ?? "Unable to plan this task.", taskId);
+  }
+  const result = await planTaskForToday(taskId, { localDate: time.localDate });
+  if (result.errorMessage) redirectWithTasksError(returnPath, result.errorMessage, taskId);
+  revalidateWorkspaceFor("task", { returnTo: returnPath });
+  redirectWithWorkspaceFeedback(returnPath, { taskSuccessMessage: "Task planned for today.", taskId });
 }

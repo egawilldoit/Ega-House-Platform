@@ -114,7 +114,7 @@ function initialValues(defaultProjectId: string): CreateTaskFormState["values"] 
 /**
  * One-line task capture with an optional details row.
  *
- * The title is the only required input; project, due date and priority live in
+ * The title leads the form. Due date and priority live in
  * a quiet disclosure so the common case stays a single keystroke-and-Enter
  * action. The composer never parses commands or stages multiple drafts; the
  * drawer owns richer editing after creation.
@@ -516,6 +516,27 @@ export function QuickTaskSheetPanel({
           )}
         </div>
 
+        <div className="flex flex-col gap-1">
+          <label htmlFor="quick-task-project" className={FIELD_LABEL}>
+            Project
+          </label>
+          <select
+            id="quick-task-project"
+            name="projectId"
+            value={projectId}
+            onChange={(event) => handleProjectChange(event.target.value)}
+            className="input-instrument h-9 w-full px-2 text-sm"
+            required
+          >
+            {projects.length === 0 ? <option value="">No project</option> : null}
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <details
           className="group rounded-[var(--radius-md)] border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)]"
           open={detailsOpen}
@@ -528,28 +549,7 @@ export function QuickTaskSheetPanel({
               aria-hidden="true"
             />
           </summary>
-          <div className="grid grid-cols-1 gap-3 border-t border-[var(--ega-divider)] px-3 py-3 sm:grid-cols-3">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="quick-task-project" className={FIELD_LABEL}>
-                Project
-              </label>
-              <select
-                id="quick-task-project"
-                name="projectId"
-                value={projectId}
-                onChange={(event) => handleProjectChange(event.target.value)}
-                className="input-instrument h-9 w-full px-2 text-sm"
-                required
-              >
-                {projects.length === 0 ? <option value="">No project</option> : null}
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
+          <div className="grid grid-cols-1 gap-3 border-t border-[var(--ega-divider)] px-3 py-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
               <label htmlFor="quick-task-priority" className={FIELD_LABEL}>
                 Priority

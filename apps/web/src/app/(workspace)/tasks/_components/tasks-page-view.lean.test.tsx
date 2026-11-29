@@ -36,6 +36,8 @@ vi.mock("@/app/(workspace)/tasks/actions", () => ({
   updateTaskInlineAction: vi.fn(),
   updateTaskFieldDraftAction: vi.fn(),
   bulkTaskFieldAction: vi.fn(),
+  undoTaskCompletionAction: vi.fn(),
+  planTaskForTodayAction: vi.fn(),
   bulkTaskArchiveAction: vi.fn(),
   quickRescheduleTaskAction: vi.fn(),
 }));
@@ -269,88 +271,12 @@ describe("TasksPageView lean tabs", () => {
     expect(container.querySelector('[data-testid="task-filter-bar"]')).not.toBeNull();
   });
 
-  it("renders triage chips with counts and URL-authoritative filter hrefs", async () => {
-    await render(
-      buildModel({
-        tasks: [
-          buildTask({ id: "task-1" }),
-          buildTask({ id: "task-done", status: "done" }),
-          buildTask({ id: "task-progress", status: "in_progress" }),
-          buildTask({ id: "task-blocked", status: "blocked" }),
-        ],
-        inProgressCount: 1,
-        overdueCount: 2,
-        dueTodayCount: 1,
-        blockedCount: 1,
-      }),
-    );
-
-    const summary = container.querySelector('[data-testid="tasks-summary"]');
-    expect(summary?.textContent).toContain("Active 3");
-    expect(summary?.textContent).toContain("In progress 1");
-    expect(summary?.textContent).toContain("Overdue 2");
-    expect(summary?.textContent).toContain("Today 1");
-    expect(summary?.textContent).toContain("Blocked 1");
-
-    const chipLink = (label: string) =>
-      Array.from(summary?.querySelectorAll("a") ?? []).find((anchor) =>
-        anchor.textContent?.includes(label),
-      );
-
-    expect(chipLink("In progress")?.getAttribute("href")).toBe(
-      "/tasks?status=in_progress",
-    );
-    expect(chipLink("Overdue")?.getAttribute("href")).toBe("/tasks?due=overdue");
-    // The canonical URL builder spells the due bucket `today`; the parser also
-    // accepts the legacy `due_today` used by shell signals.
-    expect(chipLink("Today")?.getAttribute("href")).toBe("/tasks?due=today");
-    expect(chipLink("Blocked")?.getAttribute("href")).toBe("/tasks?status=blocked");
-    expect(chipLink("Active")?.getAttribute("href")).toBe("/tasks?tasks=active");
-  });
-
-  it("marks an applied triage chip active and links it back to the broader scope", async () => {
-    const base = buildModel();
-    const statusFilter = {
-      field: "status" as const,
-      operator: "is" as const,
-      values: ["in_progress"],
-    };
-    await render(
-      buildModel({
-        parsed: {
-          ...base.parsed,
-          activeStatus: "in_progress",
-          view: { ...base.parsed.view, filters: [statusFilter] },
-        },
-        taskUrlFilters: { ...base.taskUrlFilters, filters: [statusFilter] },
-      }),
-    );
-
-    const summary = container.querySelector('[data-testid="tasks-summary"]');
-    const inProgress = Array.from(summary?.querySelectorAll("a") ?? []).find(
-      (anchor) => anchor.textContent?.includes("In progress"),
-    );
-    expect(inProgress?.getAttribute("aria-current")).toBe("page");
-    expect(inProgress?.getAttribute("href")).toBe("/tasks");
-  });
-
-  it("toggles the Active chip off from its active state", async () => {
-    const base = buildModel();
-    await render(
-      buildModel({
-        parsed: {
-          ...base.parsed,
-          view: { ...base.parsed.view, activeOnly: true },
-        },
-      }),
-    );
-
-    const summary = container.querySelector('[data-testid="tasks-summary"]');
-    const activeChip = Array.from(summary?.querySelectorAll("a") ?? []).find(
-      (anchor) => anchor.textContent?.includes("Active"),
-    );
-    expect(activeChip?.getAttribute("aria-current")).toBe("page");
-    expect(activeChip?.getAttribute("href")).toBe("/tasks");
+  it("offers a work-in-progress review and inline task capture on Active", async () => {
+    await render(buildModel({ inProgressCount: 4 }));
+    expect(container.textContent).toContain("4 tasks are in progress");
+    expect(link("Review work in progress")?.getAttribute("href")).toBe("/tasks?status=in_progress");
+    expect(container.querySelector("#qa")).not.toBeNull();
+    expect(link("Google Calendar settings")?.getAttribute("href")).toBe("/settings?tab=integrations");
   });
 
   it("shows inline Restore on the Archived tab only", async () => {
@@ -376,11 +302,11 @@ describe("TasksPageView lean tabs", () => {
     ).toBeNull();
   });
 
-  it("re-syncs the filter bar when a triage chip changes the URL", async () => {
+  it("re-syncs the filter bar when the URL changes", async () => {
     await render(buildModel());
 
     const statusControl = () =>
-      container.querySelector<HTMLSelectElement>('select[name="status"]');
+      container.querySelector<HTMLInputElement>('input[name="status"]');
     expect(statusControl()?.value).toBe("");
 
     const base = buildModel();

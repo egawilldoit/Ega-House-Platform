@@ -42,10 +42,11 @@ test("lean quick task capture is a single title input plus one submit", () => {
   assert.doesNotMatch(panelSection, /createTasksBulkAction|MultiTaskDraft/);
 });
 
-test("quick task capture keeps an optional details disclosure for project, due, priority", () => {
+test("quick task capture keeps project visible before the optional due and priority details", () => {
   const details = getSection(panelSection, "<details", "</details>");
-  assert.match(details, /id="quick-task-project"/);
-  assert.match(details, /name="projectId"/);
+  const primaryFields = panelSection.split("<details")[0];
+  assert.match(primaryFields, /id="quick-task-project"[\s\S]*name="projectId"/);
+  assert.doesNotMatch(details, /id="quick-task-project"/);
   assert.match(details, /id="quick-task-due-date"/);
   assert.match(details, /name="dueDate"/);
   assert.match(details, /id="quick-task-priority"/);
