@@ -152,8 +152,13 @@ export type DurationPrecision = "minute" | "second";
  *     45m 0s      -> "45m"
  *     0           -> "0m"
  *     30s         -> "<1m"  (positive work never renders as zero)
- * - "second" (individual session rows): seconds stay meaningful.
+ * - "second" (individual session rows): seconds stay meaningful, while empty
+ *   segments are omitted so a whole-minute session never reads "0s".
  *     1h 20m 23s -> "1h 20m 23s"
+ *     2h 50m 0s  -> "2h 50m"
+ *     35m 0s     -> "35m"
+ *     1h 0m 0s   -> "1h"
+ *     30s        -> "30s"
  *
  * Stored durations are untouched; only the label changes.
  */
@@ -169,8 +174,15 @@ export function formatDisplayDuration(
   const remainingSeconds = safe % 60;
 
   if (precision === "second") {
-    if (hours > 0) return `${hours}h ${minutes}m ${remainingSeconds}s`;
-    if (minutes > 0) return `${minutes}m ${remainingSeconds}s`;
+    if (hours > 0) {
+      const segments = [`${hours}h`];
+      if (minutes > 0) segments.push(`${minutes}m`);
+      if (remainingSeconds > 0) segments.push(`${remainingSeconds}s`);
+      return segments.join(" ");
+    }
+    if (minutes > 0) {
+      return `${minutes}m${remainingSeconds > 0 ? ` ${remainingSeconds}s` : ""}`;
+    }
     return `${remainingSeconds}s`;
   }
 

@@ -7,28 +7,28 @@ const page = readFileSync(
   "utf8",
 );
 
-describe("Timer — Open Today control", () => {
-  it("Open Today control navigates to /today via Link", () => {
-    expect(page).toContain('href="/today"');
-    expect(page).not.toContain('<span className="btn-instrument');
-    // Must be Link, not span
-    expect(page).toMatch(/import Link from "next\/link"/);
-    // Formatting-robust: the control is a real Link whose child text is Open Today.
-    expect(page).toMatch(/<Link[\s\S]*?href="\/today"[\s\S]*?>[\s\S]*?Open Today[\s\S]*?<\/Link>/);
+describe("Timer — compact header", () => {
+  it("renders one Timer title row with Export CSV only", () => {
+    expect(page).toContain("Timer");
     expect(page).toContain("Export CSV");
+    expect(page).toContain("app-page-header");
+    expect(page).toContain("app-page-title");
   });
 
-  it("uses the refined page description", () => {
-    expect(page).toContain("Track focused work and review your recent sessions.");
-    expect(page).not.toContain("The active session is primary");
+  it("drops the duplicate Open Today link", () => {
+    expect(page).not.toContain("Open Today");
+    expect(page).not.toContain('href="/today"');
+    expect(page).not.toMatch(/import Link from "next\/link"/);
   });
 
-  it("has no dead button-styled span", () => {
-    // Should not contain the dead pattern <span className="btn-instrument ...">Today</span>
-    expect(page).not.toMatch(/<span[^>]*btn-instrument[^>]*>Today<\/span>/);
+  it("drops the filler description and shared eyebrow", () => {
+    expect(page).not.toContain("Track focused work and review your recent sessions.");
+    expect(page).not.toContain("WorkspacePageHeader");
+    expect(page).not.toContain("app-page-eyebrow");
   });
 });
 
+describe("Timer — active timer stack", () => {
   it("imports LiveDuration in the active timer stack", () => {
     const activeDisplay = readFileSync(
       resolve(process.cwd(), "src/components/timer/active-timer-display.tsx"),
@@ -36,3 +36,4 @@ describe("Timer — Open Today control", () => {
     );
     expect(activeDisplay).toContain("LiveDuration");
   });
+});

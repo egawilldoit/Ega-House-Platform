@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Fragment } from "react";
 import { Clock3 } from "lucide-react";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
@@ -11,6 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DashboardSection } from "@/components/ui/dashboard-section";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Metric } from "@/components/ui/metric";
+import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 import {
   formatDisplayCount,
@@ -20,9 +21,12 @@ import {
   formatDisplayTimeRange,
 } from "@/lib/presentation-format";
 import { resolveSessionConflictAction, startTimerAction, updateSessionTimingAction } from "../actions";
+import { groupTimerSessionsByLocalDay } from "../_lib/session-history";
 import { getTimerStartEmptyStateCopy, getTimerStartTaskOptions } from "../task-selection";
 import { getTaskContextHref } from "@/lib/task-navigation";
 import type { TimerPageModel } from "../_lib/timer-page-model";
+
+import { TimerSessionFilters } from "./timer-session-filters";
 
 const DISTRIBUTION_COLORS = [
   "var(--ega-data-blue)",
@@ -33,18 +37,9 @@ const DISTRIBUTION_COLORS = [
   "var(--ega-data-slate)",
 ] as const;
 
-function isSameLocalDay(iso: string) {
-  const started = new Date(iso);
-  const now = new Date();
-  return (
-    started.getFullYear() === now.getFullYear() &&
-    started.getMonth() === now.getMonth() &&
-    started.getDate() === now.getDate()
-  );
-}
-
 export function TimerPageView({ model }: { model: TimerPageModel }) {
   const timezone = model.timezone ?? undefined;
+  const groupTimezone = model.timezone ?? "UTC";
   const {
     stoppedTaskId,
     ownerUserId,
@@ -55,6 +50,9 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
     weekTotalSeconds,
     sevenDayAvgSeconds,
     sessionHistory,
+    sessionHistoryTotal,
+    sessionFilters,
+    sessionProjectOptions,
     activeSession,
     taskTotalDurations,
   } = model;
@@ -76,8 +74,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
   const sessionControlEmptyStateCopy = getTimerStartEmptyStateCopy(tasks.length);
   const stoppedTaskTitle = tasks.find((task) => task.id === stoppedTaskId)?.title ?? "this task";
   const showStoppedTaskPrompt = Boolean(!activeSession && stoppedTaskId);
-  const todayRows = sessionHistory.filter((entry) => isSameLocalDay(entry.startedAt));
-  const earlierRows = sessionHistory.filter((entry) => !isSameLocalDay(entry.startedAt));
+  const sessionDayGroups = groupTimerSessionsByLocalDay(sessionHistory, groupTimezone);
   const taskTrackedTotalSeconds = activeSession
     ? taskTotalDurations[activeSession.task_id]
     : undefined;
@@ -191,12 +188,6 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                     >
                       Start session
                     </PendingSubmitButton>
-                    <Link
-                      href="/tasks"
-                      className="btn-instrument btn-instrument-muted flex h-8 items-center px-3 text-sm"
-                    >
-                      Open tasks
-                    </Link>
                   </div>
                 </form>
               </div>
@@ -327,7 +318,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
         description="Review recent sessions or correct their timing."
       >
         <Card>
-          {sessionHistory.length === 0 ? (
+          {sessionHistoryTotal === 0 ? (
             <CardContent>
               <EmptyState
                 icon={Clock3}
@@ -336,92 +327,126 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
               />
             </CardContent>
           ) : (
-            [
-              { label: "Today", rows: todayRows },
-              { label: "Earlier", rows: earlierRows },
-            ]
-              .filter((group) => group.rows.length > 0)
-              .map((group) => (
-                <div key={group.label}>
-                  <div className="flex items-center border-b border-[var(--ega-divider)] px-[18px] py-2.5">
-                    <p className="glass-label">{group.label}</p>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="data-table table-fixed max-[761px]:block min-[761px]:min-w-[46rem]">
+            <>
+              <TimerSessionFilters
+                project={sessionFilters.project}
+                range={sessionFilters.range}
+                projects={sessionProjectOptions}
+              />
+              {sessionHistory.length === 0 ? (
+                <CardContent>
+                  <EmptyState
+                    icon={Clock3}
+                    title="No sessions match these filters"
+                    description="Adjust or clear the filters to bring recent sessions back into view."
+                  />
+                </CardContent>
+              ) : (
+                // `.data-table thead th` is `position: sticky` against its nearest
+                // scrollport. Overflow on this wrapper would make the wrapper the
+                // scrollport and trap the header, so overflow is container-gated:
+                // only scroll when the table cannot fit its 50rem minimum width.
+                <div className="@container">
+                  <div className="@max-[800px]:overflow-x-auto">
+                    <table className="data-table table-fixed max-[761px]:block min-[761px]:min-w-[50rem]">
                       <thead className="max-[761px]:hidden">
                         <tr>
-                          <th scope="col">Task</th>
-                          <th scope="col" className="w-[9rem]">
+                          <th scope="col" className="w-[35%]">
+                            Task
+                          </th>
+                          <th scope="col" className="w-[21%]">
                             Project
                           </th>
-                          <th scope="col" className="w-[12rem]">
+                          <th scope="col" className="w-[23%]">
                             Date / Time
                           </th>
-                          <th scope="col" className="w-[7rem] text-right">
+                          <th scope="col" className="w-[13%] text-right">
                             Duration
                           </th>
-                          <th scope="col" className="w-[5rem] text-right">
+                          <th scope="col" className="w-[8%] text-right">
                             Actions
                           </th>
                         </tr>
                       </thead>
                       <tbody className="max-[761px]:block">
-                        {group.rows.slice(0, 20).map((entry) => (
-                          <tr
-                            key={entry.id}
-                            id={`session-${entry.id}`}
-                            className="scroll-mt-24 max-[761px]:flex max-[761px]:flex-col max-[761px]:gap-2 max-[761px]:border-b max-[761px]:border-[var(--ega-divider)] max-[761px]:px-3.5 max-[761px]:py-3 max-[761px]:last:border-b-0"
-                          >
-                            <td className="max-[761px]:contents">
-                              <div className="row-main">
-                                <span className="row-title" title={entry.taskTitle}>
-                                  {entry.taskTitle}
-                                </span>
-                                <span className="min-[761px]:hidden text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                                  {entry.projectName} ·{" "}
-                                  {formatDisplayDate(entry.startedAt, "compact")} ·{" "}
-                                  {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="max-[761px]:hidden">
-                              <span className="block truncate text-[length:var(--text-meta-lg)] text-[color:var(--ega-text-secondary)]">
-                                {entry.projectName}
-                              </span>
-                            </td>
-                            <td className="max-[761px]:hidden whitespace-nowrap">
-                              <span className="tabular-nums text-[length:var(--text-meta-lg)] text-[color:var(--ega-text)]">
-                                {formatDisplayDate(entry.startedAt, "compact")}
-                              </span>
-                              <span className="ml-2 tabular-nums text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                                {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
-                              </span>
-                            </td>
-                            <td className="numeric max-[761px]:hidden text-right text-[length:var(--text-body)] font-semibold">
-                              {formatDisplayDuration(entry.durationSeconds, "second")}
-                            </td>
-                            <td className="max-[761px]:contents">
-                              <div className="flex items-center justify-end gap-1.5">
-                                {entry.endedAt ? (
-                                  <SessionTimingEditor
-                                    sessionId={entry.id}
-                                    taskTitle={entry.taskTitle}
-                                    projectName={entry.projectName}
-                                    startedAt={entry.startedAt}
-                                    endedAt={entry.endedAt}
-                                    returnTo="/timer"
-                                    action={updateSessionTimingAction}
+                        {sessionDayGroups.map((group) => (
+                          <Fragment key={group.date}>
+                            <tr
+                              data-session-day-divider={group.date}
+                              className="max-[761px]:flex max-[761px]:w-full"
+                            >
+                              <td
+                                colSpan={5}
+                                className="border-b border-[var(--ega-divider)] px-[18px] py-2.5 max-[761px]:block max-[761px]:w-full"
+                              >
+                                <p className="glass-label">
+                                  {formatDisplayDate(group.date, "compact", timezone)} ·{" "}
+                                  {formatDisplayDuration(group.totalSeconds)}
+                                </p>
+                              </td>
+                            </tr>
+                            {group.rows.map((entry) => (
+                              <tr
+                                key={entry.id}
+                                id={`session-${entry.id}`}
+                                className="scroll-mt-24 max-[761px]:flex max-[761px]:flex-col max-[761px]:gap-2 max-[761px]:border-b max-[761px]:border-[var(--ega-divider)] max-[761px]:px-3.5 max-[761px]:py-3 max-[761px]:last:border-b-0"
+                              >
+                                <td className="max-[761px]:contents">
+                                  <div className="row-main">
+                                    <OverflowTitle
+                                      title={entry.taskTitle}
+                                      className="row-title min-w-0"
+                                    />
+                                    <span className="min-[761px]:hidden text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                                      {entry.projectName} ·{" "}
+                                      {formatDisplayDate(entry.startedAt, "compact", timezone)} ·{" "}
+                                      {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="max-[761px]:hidden">
+                                  <OverflowTitle
+                                    title={entry.projectName}
+                                    className="block truncate text-[length:var(--text-meta-lg)] text-[color:var(--ega-text-secondary)]"
                                   />
-                                ) : null}
-                              </div>
-                            </td>
-                          </tr>
+                                </td>
+                                <td className="max-[761px]:hidden whitespace-nowrap">
+                                  <span className="tabular-nums text-[length:var(--text-meta-lg)] text-[color:var(--ega-text)]">
+                                    {formatDisplayDate(entry.startedAt, "compact", timezone)}
+                                  </span>
+                                  <span className="ml-2 tabular-nums text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                                    {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
+                                  </span>
+                                </td>
+                                <td className="numeric max-[761px]:hidden whitespace-nowrap text-right tabular-nums text-[length:var(--text-body)] font-semibold">
+                                  {formatDisplayDuration(entry.durationSeconds, "second")}
+                                </td>
+                                <td className="max-[761px]:contents">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {entry.endedAt ? (
+                                      <SessionTimingEditor
+                                        sessionId={entry.id}
+                                        taskTitle={entry.taskTitle}
+                                        projectName={entry.projectName}
+                                        startedAt={entry.startedAt}
+                                        endedAt={entry.endedAt}
+                                        returnTo="/timer"
+                                        action={updateSessionTimingAction}
+                                      />
+                                    ) : null}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 </div>
-              )))}
+              )}
+            </>
+          )}
         </Card>
       </DashboardSection>
     </div>
