@@ -7,6 +7,7 @@ import {
   moneyImportCashEquation,
   moneyImportCoffeeVisitKey,
   moneyImportMovementKey,
+  moneyImportMovementClassificationMatches,
   moneyImportTargetDrift,
   parseMoneyImportCutover,
   validateMoneyImportApproval,
@@ -680,30 +681,22 @@ async function postReconcile(input: Readonly<{
       continue;
     }
     if (entry.candidate.action === "link") {
-      if (
-        row.category !== entry.candidate.category ||
-        row.note !== entry.candidate.note ||
-        row.merchant !== entry.candidate.merchant
-      ) {
+      const baseline = manifest.targetBaseline.movements.find(
+        (movement) => movement.id === entry.candidate.targetMovementId,
+      );
+      if (!baseline || baseline.id !== row.id || !moneyImportMovementClassificationMatches(row, baseline)) {
         discrepancies.push({
           code: "linked_movement_mismatch",
-          message:
-            "A linked movement classification or descriptive fields changed after approval.",
+          message: "A linked movement differs from the approved target baseline.",
           sourceRowIds: [entry.candidate.sourceRowId],
         });
-        continue;
       }
-      if (
-        entry.candidate.targetMovementId !== null &&
-        row.id !== entry.candidate.targetMovementId
-      ) {
-        discrepancies.push({
-          code: "linked_movement_mismatch",
-          message: "A linked movement resolved to a different target row.",
-          sourceRowIds: [entry.candidate.sourceRowId],
-        });
-        continue;
-      }
+    } else if (!moneyImportMovementClassificationMatches(row, entry.candidate)) {
+      discrepancies.push({
+        code: "movement_classification_mismatch",
+        message: "An imported movement classification or descriptive field differs from approval.",
+        sourceRowIds: [entry.candidate.sourceRowId],
+      });
     }
   }
 
@@ -787,10 +780,14 @@ async function postReconcile(input: Readonly<{
   for (const entry of manifest.candidates) {
     if (entry.classification !== "coffee_link" || !entry.coffeeVisit) continue;
     if (entry.action === "conflict") continue;
-    const visitKey = moneyImportCoffeeVisitKey(
-      manifest.snapshotId,
-      entry.sourceRowId,
+    const expectedExpenseId =
+      (entry.coffeeVisit.linkedSourceRowId
+        ? movementIdsBySourceRowId.get(entry.coffeeVisit.linkedSourceRowId)
+        : undefined) ?? entry.coffeeVisit.targetMovementId;
+    const existing = manifest.targetBaseline.coffeeVisits.find(
+      (visit) => expectedExpenseId !== null && visit.expenseIds.includes(expectedExpenseId),
     );
+    const visitKey = existing?.visitKey ?? moneyImportCoffeeVisitKey(manifest.snapshotId, entry.sourceRowId);
     const visit = await deps.coffee.findByVisitKey(actor, visitKey);
     if (!visit.ok) {
       return applicationFailure("Unable to verify coffee visits right now.", "unknown");
@@ -802,10 +799,6 @@ async function postReconcile(input: Readonly<{
         sourceRowIds: [entry.sourceRowId],
       });
     } else {
-      const expectedExpenseId =
-        (entry.coffeeVisit.linkedSourceRowId
-          ? movementIdsBySourceRowId.get(entry.coffeeVisit.linkedSourceRowId)
-          : undefined) ?? entry.coffeeVisit.targetMovementId;
       const actualExpenseIds = visit.value.lines
         .map((line) => line.expenseId)
         .sort();
@@ -921,6 +914,15 @@ async function executeApply(input: Readonly<{
           "conflict",
           "apply_incomplete",
         );
+      }
+      const approvedVisit = receipt.manifest.targetBaseline.coffeeVisits.find(
+        (visit) => visit.expenseIds.includes(linkedId),
+      );
+      if (approvedVisit) {
+        if (approvedVisit.localDate !== entry.coffeeVisit.localDate || approvedVisit.expenseIds.length !== 1) {
+          return applicationFailure("The existing coffee visit does not match the approved purchase and date.", "conflict", "target_drift");
+        }
+        continue;
       }
       const visit = await recordMoneyCoffeeVisit(
         actor,

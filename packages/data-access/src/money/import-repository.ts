@@ -40,7 +40,7 @@ const ADOPTION_COLUMNS =
   "id, owner_user_id, snapshot_id, snapshot_digest, manifest_digest, source_identity, target_environment, opening_strategy, cutover_date, status, snapshot, manifest, approval, applied_counts, post_reconciliation, created_at, updated_at, applied_at";
 
 const TARGET_MOVEMENT_COLUMNS =
-  "id, idempotency_key, kind, direction, amount_minor, category, note, merchant, booking_date, deleted_at";
+  "id, idempotency_key, kind, direction, amount_minor, category, need_vs_want, purpose, counts_in_daily, note, merchant, booking_date, deleted_at";
 
 const TARGET_OBLIGATION_COLUMNS =
   "id, description, amount_minor, due_date, period_start, period_end, state, payment_expense_id";
@@ -146,6 +146,9 @@ type MovementRow = {
   direction: string;
   amount_minor: number;
   category: string | null;
+  need_vs_want: MoneyImportTargetMovement["needVsWant"];
+  purpose: MoneyImportTargetMovement["purpose"];
+  counts_in_daily: boolean;
   note: string | null;
   merchant: string | null;
   booking_date: string;
@@ -163,6 +166,9 @@ function toTargetMovement(row: MovementRow): MoneyImportTargetMovement {
       row.category == null
         ? null
         : (String(row.category) as MoneyImportTargetMovement["category"]),
+    needVsWant: row.need_vs_want,
+    purpose: row.purpose,
+    countsInDaily: row.counts_in_daily,
     note: row.note == null ? null : String(row.note),
     merchant: row.merchant == null ? null : String(row.merchant),
     bookingDate: String(row.booking_date),

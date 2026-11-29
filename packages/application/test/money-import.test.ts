@@ -8,6 +8,8 @@ import {
   type MoneyImportSourceSnapshot,
 } from "@ega/domain/money-import";
 
+import { recordMoneyCoffeeVisit } from "../src/money/coffee";
+
 import {
   applyNovemberImport,
   freezeNovemberImportSnapshot,
@@ -211,7 +213,7 @@ test("T24 a strong existing movement match links instead of inserting", async ()
     direction: "out",
     amountMinor: 500,
     category: "groceries",
-    note: "Groceries",
+    note: "Existing ledger note",
     merchant: "Marjane",
     needVsWant: "need",
     purpose: "flexible",
@@ -242,6 +244,49 @@ test("T24 a strong existing movement match links instead of inserting", async ()
     false,
   );
   assert.equal(harness.state.movements.filter((row) => row.kind !== "opening").length, 6);
+});
+
+test("existing coffee purchase and visit are reused during interruption and replay", async () => {
+  const harness = createImportHarness();
+  const existing = harness.seedMovement({
+    idempotencyKey: "existing-coffee",
+    kind: "expense",
+    direction: "out",
+    amountMinor: 1_000,
+    category: "coffee",
+    merchant: "Cafe Atlas",
+    note: "Existing coffee note",
+    needVsWant: "want",
+    purpose: "flexible",
+    countsInDaily: true,
+    bookingDate: "2026-11-03",
+  });
+  const visit = await recordMoneyCoffeeVisit(IMPORT_ACTOR, harness.deps, {
+    visitKey: "existing-coffee-visit",
+    localDate: "2026-11-03",
+    timezone: "Africa/Casablanca",
+    expenseIds: [existing.id],
+  });
+  assert.ok(visit.ok);
+  const source = snapshot();
+  const preview = await previewNovemberImport(IMPORT_ACTOR, harness.deps, previewRequest(source));
+  assert.ok(preview.ok);
+  const request = applyRequest(source, approvalFrom(preview.data));
+
+  harness.state.failMovementCreateAfter = 2;
+  const interrupted = await applyNovemberImport(IMPORT_ACTOR, harness.deps, request);
+  assert.ok(!interrupted.ok && interrupted.reason === "apply_incomplete");
+  harness.state.failMovementCreateAfter = null;
+
+  const resumed = await applyNovemberImport(IMPORT_ACTOR, harness.deps, request);
+  assert.ok(resumed.ok && resumed.data.status === "adopted");
+  assert.equal(resumed.data.postReconciliation?.recordedClosingMinor, 5_875);
+  assert.equal(harness.state.visits.length, 1);
+  assert.equal(harness.state.writes.visit, 1);
+  const writes = writeCounts(harness);
+  const replay = await applyNovemberImport(IMPORT_ACTOR, harness.deps, request);
+  assert.ok(replay.ok && replay.data.replay);
+  assert.deepEqual(writeCounts(harness), writes);
 });
 
 test("T24 ambiguous target matches block apply with zero writes", async () => {
@@ -481,6 +526,25 @@ test("T27 an interrupted apply leaves applying, resumes without duplicates, and 
     ),
     5_875,
   );
+});
+
+test("resume rejects edits to an inserted movement after interruption", async () => {
+  const harness = createImportHarness();
+  const source = snapshot();
+  const preview = await previewNovemberImport(IMPORT_ACTOR, harness.deps, previewRequest(source));
+  assert.ok(preview.ok);
+  const request = applyRequest(source, approvalFrom(preview.data));
+  harness.state.failMovementCreateAfter = 3;
+  const interrupted = await applyNovemberImport(IMPORT_ACTOR, harness.deps, request);
+  assert.ok(!interrupted.ok && interrupted.reason === "apply_incomplete");
+  const index = harness.state.movements.findIndex((row) => row.idempotencyKey.startsWith("mi-mv:"));
+  assert.ok(index >= 0);
+  harness.state.movements[index] = { ...harness.state.movements[index]!, note: "Changed during interruption" };
+  const count = harness.state.movements.length;
+  harness.state.failMovementCreateAfter = null;
+  const retry = await applyNovemberImport(IMPORT_ACTOR, harness.deps, request);
+  assert.ok(!retry.ok && retry.reason === "target_drift");
+  assert.equal(harness.state.movements.length, count);
 });
 
 test("T28 foreign-workbook originals are rejected and never mutated", async () => {

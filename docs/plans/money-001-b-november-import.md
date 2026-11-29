@@ -40,7 +40,7 @@ workbook export
   with the request-scoped Supabase client. Every read filters
   `owner_user_id = actor.userId`, pages until exhausted, and never uses a
   service role.
-- `drizzle/0109_money_11_import_adoption.sql` adds only
+- `drizzle/0115_money_11_import_adoption.sql` adds only
   `money_import_adoptions`. It stores no ledger row and has no DELETE policy or
   grant.
 

@@ -116,6 +116,9 @@ export type MoneyImportTargetMovement = Readonly<{
   direction: MoneyDirection;
   amountMinor: number;
   category: ExpenseCategory | null;
+  needVsWant?: ExpenseNeedVsWant | null;
+  purpose?: MoneyPurpose | null;
+  countsInDaily?: boolean;
   note: string | null;
   merchant: string | null;
   bookingDate: string;
@@ -150,18 +153,7 @@ export type MoneyImportTarget = Readonly<{
 
 /** Exact owner-scoped target state the approved manifest was built from. */
 export type MoneyImportTargetBaseline = Readonly<{
-  movements: readonly Readonly<{
-    id: string;
-    idempotencyKey: string;
-    kind: MoneyKind;
-    direction: MoneyDirection;
-    amountMinor: number;
-    category: ExpenseCategory | null;
-    note: string | null;
-    merchant: string | null;
-    bookingDate: string;
-    deletedAt: string | null;
-  }>[];
+  movements: readonly MoneyImportTargetMovement[];
   obligations: readonly Readonly<{
     id: string;
     description: string;
@@ -243,6 +235,18 @@ export type MoneyImportCandidate = Readonly<{
   countsTowardCashEquation: boolean;
   reason: string | null;
 }>;
+
+export function moneyImportMovementClassificationMatches(
+  actual: MoneyImportTargetMovement,
+  approved: Pick<MoneyImportTargetMovement, "category" | "note" | "merchant" | "needVsWant" | "purpose" | "countsInDaily">,
+): boolean {
+  return actual.category === approved.category &&
+    actual.note === approved.note &&
+    actual.merchant === approved.merchant &&
+    (actual.needVsWant ?? null) === (approved.needVsWant ?? null) &&
+    (actual.purpose ?? null) === (approved.purpose ?? null) &&
+    (actual.countsInDaily ?? false) === (approved.countsInDaily ?? false);
+}
 
 export type MoneyImportDiscrepancy = Readonly<{
   id: string;
@@ -2388,6 +2392,9 @@ function targetBaselineFrom(target: MoneyImportTarget): MoneyImportTargetBaselin
         direction: movement.direction,
         amountMinor: movement.amountMinor,
         category: movement.category,
+        needVsWant: movement.needVsWant,
+        purpose: movement.purpose,
+        countsInDaily: movement.countsInDaily,
         note: movement.note,
         merchant: movement.merchant,
         bookingDate: movement.bookingDate,
@@ -2725,6 +2732,22 @@ export function buildMoneyImportManifest(
         target,
         monthEnd,
       });
+      const linkedExpenseId = built.candidate.coffeeVisit?.targetMovementId;
+      const existingVisit = linkedExpenseId
+        ? target.coffeeVisits.find((visit) => visit.expenseIds.includes(linkedExpenseId))
+        : undefined;
+      if (existingVisit && (
+        existingVisit.localDate !== built.candidate.coffeeVisit?.localDate ||
+        existingVisit.expenseIds.length !== 1
+      )) {
+        pushDiscrepancy({
+          id: `existing_coffee_visit_mismatch:${row.sourceRowId}`,
+          severity: "blocking",
+          code: "existing_coffee_visit_mismatch",
+          message: "The existing coffee visit must match the workbook date and contain only the linked purchase.",
+          sourceRowIds: [row.sourceRowId],
+        });
+      }
       candidates.push(built.candidate);
       for (const entryDiscrepancy of built.discrepancies) {
         pushDiscrepancy(entryDiscrepancy);
@@ -2995,15 +3018,7 @@ export function moneyImportTargetDrift(
     if (count > 1) reasons.push(`duplicate_target_movement_id:${id}`);
   }
 
-  const insertPatterns = new Map<
-    string,
-    Readonly<{
-      kind: MoneyKind;
-      direction: MoneyDirection;
-      amountMinor: number;
-      bookingDate: string;
-    }>
-  >();
+  const insertPatterns = new Map<string, MoneyImportCandidate>();
   for (const candidate of manifest.candidates) {
     if (
       candidate.action !== "insert" ||
@@ -3016,12 +3031,7 @@ export function moneyImportTargetDrift(
     }
     insertPatterns.set(
       moneyImportMovementKey(manifest.snapshotId, candidate.sourceRowId),
-      {
-        kind: candidate.kind,
-        direction: candidate.direction,
-        amountMinor: candidate.amountMinor,
-        bookingDate: candidate.bookingDate,
-      },
+      candidate,
     );
   }
 
@@ -3034,9 +3044,7 @@ export function moneyImportTargetDrift(
         baseline.kind !== movement.kind ||
         baseline.direction !== movement.direction ||
         baseline.amountMinor !== movement.amountMinor ||
-        baseline.category !== movement.category ||
-        baseline.note !== movement.note ||
-        baseline.merchant !== movement.merchant ||
+        !moneyImportMovementClassificationMatches(movement, baseline) ||
         baseline.bookingDate !== movement.bookingDate ||
         baseline.deletedAt !== movement.deletedAt
       ) {
@@ -3051,7 +3059,8 @@ export function moneyImportTargetDrift(
         inserted.kind !== movement.kind ||
         inserted.direction !== movement.direction ||
         inserted.amountMinor !== movement.amountMinor ||
-        inserted.bookingDate !== movement.bookingDate
+        inserted.bookingDate !== movement.bookingDate ||
+        !moneyImportMovementClassificationMatches(movement, inserted)
       ) {
         reasons.push(`import_movement_mismatch:${movement.id}`);
       }

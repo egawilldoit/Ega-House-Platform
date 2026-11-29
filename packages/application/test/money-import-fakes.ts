@@ -128,12 +128,10 @@ export function createImportHarness(): ImportHarness {
     const {
       ownerUserId: _owner,
       createFingerprint: _fingerprint,
-      idempotencyKey: _key,
       ...rest
     } = row;
     void _owner;
     void _fingerprint;
-    void _key;
     return rest;
   }
 
@@ -145,6 +143,9 @@ export function createImportHarness(): ImportHarness {
       direction: row.direction,
       amountMinor: row.amountMinor,
       category: row.category,
+      needVsWant: row.needVsWant,
+      purpose: row.purpose,
+      countsInDaily: row.countsInDaily,
       note: row.note,
       merchant: row.merchant,
       bookingDate: row.bookingDate,
@@ -339,6 +340,7 @@ export function createImportHarness(): ImportHarness {
         lifecycle: "tracking",
         initialization: values.opening ? "reconciled" : "uninitialized",
         openingMovementId,
+        dayStartSetupCompleted: false,
         provenance: input.provenance,
         settings: values.settings,
         version: values.opening ? 2 : 1,
