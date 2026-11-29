@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createMcpAuthInfo } from "@/lib/mcp/auth-info";
+import { canonicalMutationFingerprint } from "@/lib/mcp/mutation-idempotency";
 import { getPermissionsForProfile } from "@/lib/mcp/permissions";
 import { createMcpWriteToolHandlers } from "@/lib/mcp/write-tool-handlers";
 
@@ -265,6 +266,52 @@ describe("ega_money_update_movement receipt fingerprint", () => {
   });
 });
 
+it("replays the pre-upgrade rollover receipt when no acceptance note is supplied", async () => {
+  const semantic = {
+    periodId: "00000000-0000-4000-8000-000000000010",
+    expectedVersion: 3,
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    opening: { mode: "carry_forward" as const },
+    unpaidItems: null,
+    settingsOverrides: null,
+    allowUncoveredDays: false,
+    acceptClosingDifferenceNote: null,
+  };
+  const legacyHash = canonicalMutationFingerprint("ega_money_rollover_period", semantic);
+  const client = {
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      const matches = args.p_args_hash === legacyHash;
+      return {
+        data: [{
+          claim_outcome: matches ? "REPLAY" : "CONFLICT",
+          claim_token: null,
+          existing_result: matches ? { ok: true, periodId: semantic.periodId } : null,
+        }],
+        error: null,
+      };
+    },
+  };
+  const handlers = createMcpWriteToolHandlers(
+    { createUserClient: () => client as never },
+    true,
+    RESOURCE,
+  );
+  const input = { ...semantic, operationId: OPERATION_ID };
+  for (const acceptUnverifiedDaysNote of [undefined, null]) {
+    const replay = await handlers.rolloverMoneyPeriod(authInfo, {
+      ...input,
+      acceptUnverifiedDaysNote,
+    });
+    expect(replay.structuredContent).toEqual({ ok: true, periodId: semantic.periodId });
+  }
+  const changed = await handlers.rolloverMoneyPeriod(authInfo, {
+    ...input,
+    acceptUnverifiedDaysNote: "Opening balance confirmed",
+  });
+  expect(changed.structuredContent).toMatchObject({ error: { code: "CONFLICT" } });
+});
+
 describe("ega_money_close_day receipt fingerprint", () => {
   const closeInput = () => ({
     version: 3,
@@ -292,6 +339,7 @@ describe("ega_money_close_day receipt fingerprint", () => {
     const { handlers, hashes } = handlerWithRecordedHashes();
     await handlers.closeMoneyDay(authInfo, closeInput());
     await handlers.closeMoneyDay(authInfo, closeInput());
+    // Both defaults include flexible purchases in daily spend.
     expect(hashes).toHaveLength(2);
     expect(hashes[0]).toBe(hashes[1]);
 
@@ -310,9 +358,8 @@ describe("ega_money_close_day receipt fingerprint", () => {
         closeInput().finalPurchases[1]!,
       ],
     });
-    expect(hashes[2]).not.toBe(hashes[0]);
-    expect(hashes[3]).not.toBe(hashes[0]);
-    expect(hashes[4]).not.toBe(hashes[0]);
+    expect(hashes).toHaveLength(5);
+    expect(hashes.slice(2)).not.toContain(hashes[0]);
   });
 
   it("keeps purchase ordering semantically irrelevant", async () => {
@@ -322,6 +369,129 @@ describe("ega_money_close_day receipt fingerprint", () => {
       ...closeInput(),
       finalPurchases: [...closeInput().finalPurchases].reverse(),
     });
+    expect(hashes).toHaveLength(2);
     expect(hashes[0]).toBe(hashes[1]);
+  });
+
+  it("hashes an omitted flag as its effective daily classification", async () => {
+    const { handlers, hashes } = handlerWithRecordedHashes();
+    const billsPurchase = {
+      amountMinor: 900,
+      category: "bills",
+      needVsWant: "need" as const,
+      countsInDaily: undefined,
+      idempotencyKey: "close-bills-1",
+    };
+    await handlers.closeMoneyDay(authInfo, {
+      ...closeInput(),
+      finalPurchases: [billsPurchase],
+    });
+    await handlers.closeMoneyDay(authInfo, {
+      ...closeInput(),
+      finalPurchases: [{ ...billsPurchase, countsInDaily: false }],
+    });
+    // The current default excludes bills. The legacy default included them.
+    // An explicit false produces the same hash under both rules.
+    expect(hashes).toHaveLength(3);
+    expect(hashes[0]).toBe(hashes[2]);
+    expect(hashes[0]).not.toBe(hashes[1]);
+  });
+
+  it("replays a pre-change receipt whose purchase omitted countsInDaily", async () => {
+    const input = closeInput();
+    const omitted = {
+      ...input,
+      finalPurchases: [
+        {
+          amountMinor: input.finalPurchases[0]!.amountMinor,
+          category: input.finalPurchases[0]!.category,
+          needVsWant: input.finalPurchases[0]!.needVsWant,
+          purpose: "fixed" as const,
+          countsInDaily: undefined,
+          idempotencyKey: input.finalPurchases[0]!.idempotencyKey,
+        },
+        input.finalPurchases[1]!,
+      ],
+    };
+    // Seed the receipt exactly as the pre-change handler hashed it: an omitted
+    // countsInDaily defaulted to true in the semantic input.
+    const legacyHash = canonicalMutationFingerprint("ega_money_close_day", {
+      periodId: null,
+      version: input.version,
+      date: null,
+      note: "Closed with chicken",
+      finalPurchases: omitted.finalPurchases
+        .map((purchase) => ({
+          amountMinor: purchase.amountMinor,
+          category: purchase.category,
+          note: null,
+          merchant: null,
+          needVsWant: purchase.needVsWant,
+          paymentMethod: null,
+          purpose: ("purpose" in purchase ? purchase.purpose : null) ?? null,
+          countsInDaily: purchase.countsInDaily ?? true,
+          idempotencyKey: purchase.idempotencyKey,
+        }))
+        .sort((left, right) =>
+          left.idempotencyKey.localeCompare(right.idempotencyKey),
+        ),
+    });
+    const hashes: string[] = [];
+    const client = {
+      rpc: async (_name: string, args: Record<string, unknown>) => {
+        hashes.push(String(args.p_args_hash));
+        return {
+          data: [
+            args.p_args_hash === legacyHash
+              ? {
+                  claim_outcome: "REPLAY",
+                  claim_token: null,
+                  existing_result: {
+                    ok: true,
+                    replayed: true,
+                    dayClose: { id: "legacy-close" },
+                  },
+                }
+              : {
+                  claim_outcome: "CONFLICT",
+                  claim_token: null,
+                  existing_result: null,
+                },
+          ],
+          error: null,
+        };
+      },
+    };
+    const handlers = createMcpWriteToolHandlers(
+      { createUserClient: () => client as never },
+      true,
+      RESOURCE,
+    );
+
+    const replayed = await handlers.closeMoneyDay(authInfo, omitted);
+    expect(replayed.isError).toBeFalsy();
+    expect(
+      (replayed.structuredContent as { replayed?: boolean } | undefined)?.replayed,
+    ).toBe(true);
+
+    const explicitFalse = await handlers.closeMoneyDay(authInfo, {
+      ...omitted,
+      finalPurchases: [
+        { ...omitted.finalPurchases[0]!, countsInDaily: false },
+        omitted.finalPurchases[1]!,
+      ],
+    });
+    expect(explicitFalse.structuredContent).toMatchObject({ error: { code: "CONFLICT" } });
+
+    const changedAmount = await handlers.closeMoneyDay(authInfo, {
+      ...omitted,
+      finalPurchases: [
+        { ...omitted.finalPurchases[0]!, amountMinor: 1200 },
+        omitted.finalPurchases[1]!,
+      ],
+    });
+    expect(changedAmount.isError).toBe(true);
+    expect(hashes[0]).not.toBe(legacyHash);
+    expect(hashes[1]).toBe(legacyHash);
   });
 });

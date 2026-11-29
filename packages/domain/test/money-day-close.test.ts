@@ -18,6 +18,7 @@ function period(patch: Partial<MoneyPeriod> = {}): MoneyPeriod {
     activeDate: "2026-11-29",
     lifecycle: "tracking",
     initialization: "initialized",
+    dayStartSetupCompleted: true,
     openingMovementId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     provenance: { opening: null, createdFrom: "web" },
     settings: {},

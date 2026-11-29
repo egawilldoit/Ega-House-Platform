@@ -25,7 +25,7 @@ async function user(owner, fn, clientId = null) {
 }
 async function main() {
   try {
-    await sql.unsafe("DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS auth CASCADE; DROP SCHEMA IF EXISTS automation CASCADE; CREATE SCHEMA public;");
+    await sql.unsafe("DROP SCHEMA IF EXISTS private CASCADE; DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS auth CASCADE; DROP SCHEMA IF EXISTS automation CASCADE; CREATE SCHEMA public;");
     await sql.unsafe(`DO $x$ BEGIN
       IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
       IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
@@ -172,9 +172,16 @@ async function main() {
     const legacyPeriod = legacy[0].id;
     await sql.unsafe("DELETE FROM public.money_day_start_baselines WHERE owner_user_id=$1 AND period_id=$2", [C,legacyPeriod]);
     await sql.unsafe("DELETE FROM public.money_policy_versions WHERE owner_user_id=$1 AND period_id=$2", [C,legacyPeriod]);
-    await user(C, tx => tx.unsafe(`INSERT INTO public.money_budget_plans
-      (owner_user_id,period_id,savings_target_minor,emergency_target_minor)
-      VALUES ($1,$2,12000,3000)`, [C,legacyPeriod]));
+    // Simulate a pre-0101 legacy plan: it has no retained policy history yet.
+    // The new insert trigger would otherwise record that first plan correctly.
+    await sql.unsafe("ALTER TABLE public.money_budget_plans DISABLE TRIGGER money_budget_target_revision_insert");
+    try {
+      await user(C, tx => tx.unsafe(`INSERT INTO public.money_budget_plans
+        (owner_user_id,period_id,savings_target_minor,emergency_target_minor)
+        VALUES ($1,$2,12000,3000)`, [C,legacyPeriod]));
+    } finally {
+      await sql.unsafe("ALTER TABLE public.money_budget_plans ENABLE TRIGGER money_budget_target_revision_insert");
+    }
     await user(C, tx => tx.unsafe(`UPDATE public.money_budget_plans
       SET savings_target_minor=15000, emergency_target_minor=4500, version=2
       WHERE owner_user_id=$1 AND period_id=$2`, [C,legacyPeriod]));
@@ -209,7 +216,17 @@ async function main() {
       && retainedFunded[0].savings_funded_minor === 1000,
       "deleted savings funding is excluded from new baselines while earlier snapshots remain intact");
     console.log("[SAVINGS] deleted transfer excluded; earlier baseline preserved");
-    const endFirst = await user(A, tx => tx.unsafe("UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1 RETURNING id", [period]));
+    // Fixture-only transition; production periods end through the final-day
+    // close or the explicit rollover definition.
+    const endFirst = await sql.begin(async tx => {
+      await tx.unsafe("ALTER TABLE public.money_periods DISABLE TRIGGER money_periods_close_transition_guard");
+      const rows = await tx.unsafe(
+        "UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1 AND owner_user_id=$2 RETURNING id",
+        [period, A],
+      );
+      await tx.unsafe("ALTER TABLE public.money_periods ENABLE TRIGGER money_periods_close_transition_guard");
+      return rows;
+    });
     assert(endFirst.length===1, "first period ends before creating the next tracking period");
     const endedRebaseDenied = await user(A, tx => tx.unsafe("SELECT * FROM public.money_rebase_day_start_baseline($1)", [period]))
       .then(() => false, e => e.code === "P0001");

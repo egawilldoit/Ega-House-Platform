@@ -236,7 +236,7 @@ async function applySupabaseShim(sql) {
 }
 
 async function resetDatabase(sql) {
-  await sql.unsafe(`DROP SCHEMA IF EXISTS public CASCADE;`);
+  await sql.unsafe(`DROP SCHEMA IF EXISTS private CASCADE; DROP SCHEMA IF EXISTS public CASCADE;`);
   await sql.unsafe(`DROP SCHEMA IF EXISTS auth CASCADE;`);
   await sql.unsafe(`DROP SCHEMA IF EXISTS automation CASCADE;`);
   await sql.unsafe(`CREATE SCHEMA public;`);

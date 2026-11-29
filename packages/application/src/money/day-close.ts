@@ -1,4 +1,5 @@
 import {
+  defaultCountsInDaily,
   moneyDayCloseTransition,
   parseMoneyDayCloseInput,
   type MoneyDayClose,
@@ -28,7 +29,7 @@ import { createMovement } from "./service";
 export type CloseMoneyDayDependencies = Readonly<{
   periods: Pick<
     MoneyPeriodRepository,
-    "findTracking" | "findById" | "list" | "closeDay"
+    "findTracking" | "findById" | "list" | "findOverlapping" | "closeDay"
   > &
     Partial<
       Pick<
@@ -79,6 +80,7 @@ function canonicalJson(value: unknown): string {
 export function moneyDayCloseFingerprint(
   values: MoneyDayCloseValues,
   resolved: Readonly<{ periodId: string; date: string }>,
+  useLegacyDailyDefault = false,
 ): string {
   return sha256Hex(
     canonicalJson({
@@ -95,7 +97,10 @@ export function moneyDayCloseFingerprint(
           needVsWant: purchase.needVsWant,
           paymentMethod: purchase.paymentMethod,
           purpose: purchase.purpose,
-          countsInDaily: purchase.countsInDaily ?? true,
+          countsInDaily:
+            purchase.countsInDaily ??
+            (useLegacyDailyDefault ||
+              defaultCountsInDaily("expense", purchase.purpose, purchase.category)),
           idempotencyKey: purchase.idempotencyKey,
         }))
         .sort((left, right) =>
@@ -234,11 +239,15 @@ export async function closeMoneyDay(
     }
     if (existing.value) {
       const retained = existing.value;
-      const replayFingerprint = moneyDayCloseFingerprint(values, {
+      const resolved = {
         periodId: values.periodId ?? retained.periodId,
         date: values.date ?? retained.closeDate,
-      });
-      if (replayFingerprint !== retained.closeFingerprint) {
+      };
+      // A retained close may have used true for an omitted classification.
+      if (
+        moneyDayCloseFingerprint(values, resolved) !== retained.closeFingerprint &&
+        moneyDayCloseFingerprint(values, resolved, true) !== retained.closeFingerprint
+      ) {
         return {
           ok: false,
           ...failureForStatus("operation_conflict", null, null),
@@ -387,12 +396,7 @@ export async function closeMoneyDay(
         occurredAt: null,
         idempotencyKey: purchase.idempotencyKey,
       },
-      {
-        periods: dependencies.periods as Pick<
-          MoneyPeriodRepository,
-          "findTracking" | "list"
-        >,
-      },
+      { periods: dependencies.periods },
     );
     if (!created.ok) {
       return {
