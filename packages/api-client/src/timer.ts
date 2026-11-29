@@ -1,3 +1,4 @@
+import type { StartTimerInput, SwitchTimerInput } from "@ega/contracts";
 import type {
   TimerStartResponse,
   TimerStopResponse,
@@ -8,7 +9,8 @@ import type { HttpClient } from "./http";
 
 export type TimerApi = {
   workspace(): Promise<ApiResult<TimerWorkspaceState>>;
-  start(taskId: string): Promise<ApiResult<TimerStartResponse>>;
+  start(taskId: string, workBlockId?: string): Promise<ApiResult<TimerStartResponse>>;
+  switch(input: SwitchTimerInput): Promise<ApiResult<TimerStartResponse>>;
   stop(sessionId: string): Promise<ApiResult<TimerStopResponse>>;
 };
 
@@ -17,12 +19,16 @@ export function createTimerApi(http: HttpClient): TimerApi {
     workspace() {
       return http.request<TimerWorkspaceState>({ path: "/api/timer/workspace" });
     },
-    start(taskId) {
+    start(taskId, workBlockId) {
+      const body: StartTimerInput = { taskId, ...(workBlockId ? { workBlockId } : {}) };
       return http.request<TimerStartResponse>({
         path: "/api/timer/start",
         method: "POST",
-        body: { taskId },
+        body,
       });
+    },
+    switch(input) {
+      return http.request({ path: "/api/v1/timer/switch", method: "POST", body: input });
     },
     stop(sessionId) {
       return http.request<TimerStopResponse>({

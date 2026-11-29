@@ -1,3 +1,4 @@
+import type { AssignTaskToBlockInput, CreateTodayMeetingInput, DailyWorkBlockDto, UpdateWorkBlockStatusInput } from "@ega/contracts";
 import type {
   MobileTodayClearCompletedResponse,
   MobileTodayTaskMutationResponse,
@@ -9,6 +10,10 @@ import type { ApiResult } from "./errors";
 import type { HttpClient } from "./http";
 
 export type TodayApi = {
+  assignBlockTask(blockId: string, input: AssignTaskToBlockInput): Promise<ApiResult<{ ok: true }>>;
+  unassignBlockTask(blockId: string, taskId: string): Promise<ApiResult<{ ok: true }>>;
+  updateBlockStatus(blockId: string, input: UpdateWorkBlockStatusInput): Promise<ApiResult<{ ok: true }>>;
+  createMeeting(input: CreateTodayMeetingInput): Promise<ApiResult<{ ok: true; block: DailyWorkBlockDto }>>;
   get(date?: string): Promise<ApiResult<MobileTodayResponse>>;
   plan(
     taskId: string,
@@ -29,6 +34,18 @@ function encodedId(taskId: string) {
 
 export function createTodayApi(http: HttpClient): TodayApi {
   return {
+    assignBlockTask(blockId, input) {
+      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/tasks`, method: "POST", body: input });
+    },
+    unassignBlockTask(blockId, taskId) {
+      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/tasks/${encodedId(taskId)}`, method: "DELETE" });
+    },
+    updateBlockStatus(blockId, input) {
+      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/status`, method: "POST", body: input });
+    },
+    createMeeting(input) {
+      return http.request({ path: "/api/v1/today/meetings", method: "POST", body: input });
+    },
     get(date) {
       return http.request<MobileTodayResponse>({
         path: "/api/today",

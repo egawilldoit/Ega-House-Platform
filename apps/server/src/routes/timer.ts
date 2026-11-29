@@ -1,7 +1,9 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 
 import {
   getTimerWorkspace,
+  resolveTimeContext,
+  resolveTimerWorkBlock,
   startTaskSession,
   stopTaskSession,
   TIMER_ALREADY_RUNNING_MESSAGE,
@@ -11,6 +13,7 @@ import {
 } from "@ega/application";
 import {
   SupabaseTimeContextRepository,
+  SupabaseTodayReadPort,
   SupabaseTimerSessionRepository,
 } from "@ega/data-access";
 
@@ -42,27 +45,56 @@ export function createTimerRoutes(
     return c.json(result.data);
   });
 
-  routes.post("/start", async (c) => {
+  async function start(c: Context<{ Variables: ServerVariables }>, switching: boolean) {
     const { actor, client } = c.var;
     const body = await readJsonBody(c);
     if (!body) return c.json({ error: { code: "VALIDATION", message: "Request body must be valid JSON." } }, 400);
 
+    const now = dependencies.now?.() ?? new Date();
+    const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
+    if (switching && !UUID_PATTERN.test(sessionId)) {
+      return c.json({ error: { code: "VALIDATION", message: TIMER_SESSION_ID_INVALID_MESSAGE } }, 400);
+    }
+    let workBlockId: string | undefined;
+    if (body.workBlockId !== undefined) {
+      if (typeof body.workBlockId !== "string" || !UUID_PATTERN.test(body.workBlockId)) {
+        return c.json({ error: { code: "VALIDATION", message: "Invalid work block id." } }, 400);
+      }
+      const context = await resolveTimeContext(actor, new SupabaseTimeContextRepository(client), {
+        now,
+      });
+      if (!context.ok) return c.json({ error: { code: "INTERNAL", message: context.errorMessage } }, 500);
+      const block = await resolveTimerWorkBlock(actor, new SupabaseTodayReadPort(client), {
+        date: context.data.localDate, timezone: context.data.timezone, blockId: body.workBlockId,
+      });
+      if (!block.ok) return c.json({ error: { code: "VALIDATION", message: block.errorMessage } }, 400);
+      workBlockId = block.data.id;
+    }
     const result = await startTaskSession(
       actor,
       new SupabaseTimerSessionRepository(client),
-      { taskId: body.taskId },
-      { now: dependencies.now?.() },
+      {
+        taskId: body.taskId,
+        workBlockId,
+        switchFromSessionId: switching ? sessionId : undefined,
+      },
+      { now },
     );
     if (!result.ok) {
       // A lost unique-index race is a state conflict, not malformed input.
-      const conflict = result.errorMessage === TIMER_ALREADY_RUNNING_MESSAGE;
+      const conflict = result.errorMessage === TIMER_ALREADY_RUNNING_MESSAGE ||
+        result.errorMessage === TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE ||
+        result.errorMessage === TIMER_NO_OPEN_SESSION_MATCH_MESSAGE;
       return c.json(
         { error: { code: conflict ? "CONFLICT" : "VALIDATION", message: result.errorMessage } },
         conflict ? 409 : 400,
       );
     }
     return c.json({ ok: true, activeSession: result.data }, 201);
-  });
+  }
+
+  routes.post("/start", (c) => start(c, false));
+  routes.post("/switch", (c) => start(c, true));
 
   routes.post("/stop", async (c) => {
     const { actor, client } = c.var;
