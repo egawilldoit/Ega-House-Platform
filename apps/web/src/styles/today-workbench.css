@@ -185,8 +185,10 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
-.today-workbench .tw-stage [data-testid="today-timer-active"] .text-\[color\:var\(--status-healthy\)\] {
-  color: var(--tw-accent);
+.today-workbench .tw-now-queue {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--tw-rule);
 }
 
 @media (prefers-reduced-motion: no-preference) {

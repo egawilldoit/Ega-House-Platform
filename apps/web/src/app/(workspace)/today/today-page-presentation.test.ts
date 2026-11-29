@@ -7,25 +7,25 @@ function read(...segments: string[]) {
   return readFileSync(path.join(process.cwd(), "src", ...segments), "utf8");
 }
 
-test("Today hides the Start Here task from Next without changing queue data", () => {
+test("Today excludes the Now task from the queue", () => {
   const page = read("app", "(workspace)", "today", "page.tsx");
 
   assert.match(page, /tasks=\{nextTasks\}/);
-  assert.match(page, /excludeTaskId=\{todayData\.startHere\?\.id \?\? null\}/);
+  assert.match(page, /task\.id !== focusTask\?\.id/);
 });
 
 test("Today labels the compact queue as Next, not the planned-today lane", () => {
   const panels = read("components", "today", "today-cockpit-panels.tsx");
 
-  assert.match(panels, /title="Next"/);
-  assert.doesNotMatch(panels, /title="Up next"/);
+  assert.match(panels, /aria-label="Next"/);
+  assert.doesNotMatch(panels, /aria-label="Up next"/);
 });
 
-test("Today collapses dense work into Now, Next, and Done", () => {
+test("Today puts the queue in Now and discloses other and completed work below", () => {
   const page = read("app", "(workspace)", "today", "page.tsx");
 
   assert.match(page, /aria-label="Now"/);
-  assert.match(page, /<FocusQueuePanel/);
+  assert.match(page, /<TodayNowPanel/);
   assert.match(page, /data-testid="today-also"/);
   assert.match(page, /data-testid="today-done"/);
   assert.match(page, /<details/);
@@ -55,7 +55,8 @@ test("Today mounts the verified timer reconcile for the Now panel's active timer
     page,
     /<TimerSyncStatus surface="today" ownerUserId=\{user\?\.id \?\? null\} \/>/,
   );
-  assert.match(page, /<ActiveTimerPanel/);
+  assert.match(page, /<TodayNowPanel/);
+  assert.doesNotMatch(page, /getActiveTimerSession/);
   // The verified reconcile owns visibility; realtime must not double-refresh.
   assert.match(page, /reconcileOnVisibility=\{false\}/);
 });
