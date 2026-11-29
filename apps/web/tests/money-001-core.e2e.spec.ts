@@ -851,7 +851,8 @@ test("one quick entry and one history remain usable on a phone-sized viewport", 
   // Accessible validation failure before a real write. Scope to the form so the
   // Next.js route announcer is not mistaken for the form error.
   const quickForm = page.getByRole("form", { name: "Quick financial entry" });
-  await page.locator("#quick-amount").fill("not-money");
+  await expect(page.locator("#quick-amount")).toHaveCount(1);
+  await quickForm.locator("#quick-amount").fill("not-money");
   await page.getByRole("button", { name: "Record movement", exact: true }).click();
   await expect(quickForm.getByRole("alert")).toContainText(/amount/i);
   await expect(quickForm.getByRole("alert")).toBeFocused();
