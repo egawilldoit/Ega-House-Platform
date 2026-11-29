@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { buildTaskListUrl } from "@/lib/task-list";
+import { parseTasksSearchParams } from "../../_lib/tasks-page-model";
+
 const page = readFileSync(
   path.join(process.cwd(), "src", "app", "(workspace)", "tasks", "projects", "[slug]", "page.tsx"),
   "utf8",
@@ -31,4 +34,19 @@ test("project overview counts the non-archived scope used by destination lists",
 
 test("project detail keeps archived task time in the time summary", () => {
   assert.match(page, /buildProjectTimeSummary\(allTasks, sessions, weekWindow, nowIso\)/);
+});
+
+test("the project Tasks link carries archived scope to the destination", () => {
+  assert.match(
+    page,
+    /const projectTasksHref = buildTaskListUrl\("\/tasks",\s*\{\s*project: project\.id,\s*view: activeView,?\s*\}\)/,
+  );
+  assert.match(page, /href=\{projectTasksHref\}/);
+
+  const href = buildTaskListUrl("/tasks", { project: "project-1", view: "archived" });
+  const { pathname, searchParams } = new URL(href, "https://example.test");
+  assert.equal(pathname, "/tasks");
+  assert.equal(searchParams.get("project"), "project-1");
+  assert.equal(searchParams.has("layout"), false);
+  assert.equal(parseTasksSearchParams(Object.fromEntries(searchParams)).activeTab, "archived");
 });

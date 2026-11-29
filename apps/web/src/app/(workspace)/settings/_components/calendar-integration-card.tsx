@@ -1,3 +1,6 @@
+import type { CalendarSyncStatusView } from "@ega/application/calendar-sync/service";
+
+import { TaskCalendarSyncPanel } from "@/components/tasks/task-calendar-sync-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,16 +20,26 @@ import type { CalendarIntegrationSettingsView } from "@/lib/services/calendar-se
 
 export function CalendarIntegrationCard({
   settings,
+  syncStatus,
 }: {
   settings: CalendarIntegrationSettingsView;
+  syncStatus: CalendarSyncStatusView | null;
 }) {
   return (
     <section aria-labelledby="calendar-heading" className="flex flex-col gap-4">
+      {syncStatus ? (
+        <TaskCalendarSyncPanel initialStatus={syncStatus} returnTo="/settings" />
+      ) : (
+        <p role="status" className="text-sm text-ega-text-secondary">
+          Google Calendar sync status is unavailable. Reload Settings to try again.
+        </p>
+      )}
+
       <Card>
         <CardHeader>
-          <CardTitle id="calendar-heading">Google Calendar</CardTitle>
+          <CardTitle id="calendar-heading">Google Calendar account</CardTitle>
           <CardDescription>
-            Connect Calendar for scheduled task sync defaults.
+            Manage the account used to sync scheduled tasks.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -45,13 +58,15 @@ export function CalendarIntegrationCard({
                 )}
               </p>
             </div>
-            <form action="/api/integrations/google-calendar/connect" method="get">
-              <Button type="submit" size="sm">
-                {settings.needsReconnect
-                  ? "Reconnect Google Calendar"
-                  : settings.connected ? "Change Google account" : "Connect Google Calendar"}
-              </Button>
-            </form>
+            {!syncStatus || (settings.connected && !settings.needsReconnect) ? (
+              <form action="/api/integrations/google-calendar/connect" method="get">
+                <Button type="submit" size="sm">
+                  {settings.needsReconnect
+                    ? "Reconnect Google Calendar"
+                    : settings.connected ? "Change Google account" : "Connect Google Calendar"}
+                </Button>
+              </form>
+            ) : null}
           </div>
         </CardContent>
       </Card>
