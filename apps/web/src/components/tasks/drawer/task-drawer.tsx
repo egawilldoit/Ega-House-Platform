@@ -94,6 +94,9 @@ export function TaskDrawer({
         <Dialog.Content
           ref={contentRef}
           data-task-shortcut-scope
+          // Lets the workspace shell reserve the panel's width on desktop
+          // without making the drawer modal (the list stays usable).
+          data-task-drawer={full ? "full" : "panel"}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             // Escape in a text field cancels that field's draft first; the
@@ -125,7 +128,7 @@ export function TaskDrawer({
             "focus:outline-none",
             full
               ? "inset-0 border-0"
-              : "inset-y-0 right-0 w-[min(560px,100vw)] border-l",
+              : "inset-y-0 right-0 w-[min(var(--task-drawer-width),100vw)] border-l",
             isNarrow && "inset-0",
           )}
         >

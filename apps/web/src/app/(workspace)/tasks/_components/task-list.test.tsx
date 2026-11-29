@@ -138,6 +138,23 @@ describe("TaskList", () => {
     expect(container.textContent).toContain("High");
   });
 
+  it("only exposes the full title through the overflow-aware primitive", async () => {
+    await render([buildTask()]);
+
+    const link = container.querySelector<HTMLAnchorElement>(
+      '[data-testid="task-title-open-task-1"]',
+    );
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute("title")).toBeNull();
+
+    // jsdom has no layout, so assert the wiring: the title text lives in the
+    // truncating span that adds `title` only when scrollWidth > clientWidth.
+    const titleSpan = link?.querySelector("span");
+    expect(titleSpan?.textContent).toBe("Draft weekly execution review");
+    expect(titleSpan?.className).toContain("truncate");
+    expect(titleSpan?.getAttribute("title")).toBeNull();
+  });
+
   it("completes a task from its status checkbox", async () => {
     const { bulkFieldAction } = await render([buildTask()]);
 

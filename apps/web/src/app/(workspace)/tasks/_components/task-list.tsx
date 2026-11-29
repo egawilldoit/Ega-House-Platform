@@ -7,6 +7,7 @@ import { Archive, ArchiveRestore, CalendarDays, Check, RotateCcw } from "lucide-
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PriorityIcon } from "@/components/ui/priority-icon";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { TaskDueDateLabel } from "@/components/tasks/task-due-date-label";
@@ -365,11 +366,12 @@ export function TaskList({
                         ? "text-[color:var(--ega-text-tertiary)] line-through"
                         : "text-[color:var(--ega-text)]"
                     }`}
-                    title={task.title}
                     aria-label={`Open ${task.title} details`}
                     data-testid={`task-title-open-${task.id}`}
                   >
-                    {task.title}
+                    <OverflowTitle title={task.title} className="block truncate">
+                      {task.title}
+                    </OverflowTitle>
                   </Link>
                   <Badge tone="muted">
                     {task.projects?.name ?? "No project"}

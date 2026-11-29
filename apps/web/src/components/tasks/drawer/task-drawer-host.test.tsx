@@ -188,6 +188,24 @@ describe("TaskDrawerHost", () => {
     );
   });
 
+  it("keeps the estimate input and its unit on one aligned row", () => {
+    currentParams = new URLSearchParams("task=t1");
+    render(TASK);
+
+    const label = Array.from(document.body.querySelectorAll("dt")).find(
+      (term) => term.textContent === "Estimate",
+    );
+    const row = label?.nextElementSibling as HTMLElement | null;
+    expect(row?.tagName).toBe("DD");
+    expect(row?.className).toContain("flex");
+    expect(row?.className).toContain("items-center");
+
+    const [form, suffix] = Array.from(row?.children ?? []);
+    expect(form?.tagName).toBe("FORM");
+    expect(suffix?.tagName).toBe("SPAN");
+    expect(suffix?.textContent?.trim()).toBe("min");
+  });
+
   it("offers a blocked reason editor only while the task is blocked", () => {
     currentParams = new URLSearchParams("task=t1");
     render({ ...TASK, status: "blocked", blocked_reason: "Waiting on review" });

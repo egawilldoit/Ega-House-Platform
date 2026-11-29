@@ -40,6 +40,18 @@
   --app-sidebar-width: var(--sidebar-collapsed-width);
 }
 
+/* The desktop task drawer is a non-modal right panel: the list must stay
+   usable, so no scrim is shown. Reserve the panel's width in the main column
+   instead, otherwise the fixed panel covers the page actions, filters and the
+   right edge of every row. Below 1280px the reservation would leave no usable
+   content column, so those widths keep the existing overlay; <=760px is the
+   full-screen modal presentation. */
+@media (min-width: 1280px) {
+  body:has([data-task-drawer="panel"]) .app-main {
+    padding-inline-end: var(--task-drawer-width);
+  }
+}
+
 .app-sidebar {
   /* Keep the rail pinned even when a shell ancestor clips overflow. */
   position: fixed;
