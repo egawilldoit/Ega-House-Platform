@@ -8,7 +8,7 @@ import type {
   TodaySourceTask,
   TodayTimerSnapshot,
 } from "@ega/application";
-import { getSessionOverlapSeconds } from "@ega/application";
+import { partitionWorkBlockExecution } from "@ega/application";
 import type { DailyWorkBlock, RoutineBlock, RoutineFields, WorkBlockFields, WorkBlockStatus } from "@ega/domain";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -40,7 +40,7 @@ const TASK_SELECT = [
   "goals(title)",
 ].join(",");
 
-const SESSION_SELECT = "id, task_id, started_at, ended_at, duration_seconds, tasks(title)";
+const SESSION_SELECT = "id, task_id, started_at, ended_at, duration_seconds";
 
 function asRows(value: unknown): Row[] {
   return (value ?? []) as Row[];
@@ -349,26 +349,43 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
 
   async getTodayTimerSnapshot(
     actor: AuthenticatedActor,
-    input: Readonly<{ nowIso: string; windowStartIso: string }>,
+    input: Readonly<{ nowIso: string; windowStartIso: string; includeAttribution?: boolean }>,
   ): Promise<RepositoryResult<TodayTimerSnapshot>> {
-    const [openResult, recentResult] = await Promise.all([
-      this.supabase
-        .from("task_sessions")
-        .select(SESSION_SELECT)
-        .eq("owner_user_id", actor.userId)
-        .is("ended_at", null)
-        .order("started_at", { ascending: false })
-        .limit(1),
-      this.supabase
-        .from("task_sessions")
-        .select(SESSION_SELECT)
-        .eq("owner_user_id", actor.userId)
-        .order("started_at", { ascending: false })
-        .limit(150),
-    ]);
+    const columns = input.includeAttribution ? `${SESSION_SELECT}, work_block_id` : SESSION_SELECT;
+    const overlaps = async () => {
+      const pageSize = 500;
+      const sessions = [];
+      let afterId: string | null = null;
+      for (;;) {
+        let query = this.supabase.from("task_sessions").select(columns)
+          .eq("owner_user_id", actor.userId).lt("started_at", input.nowIso)
+          .or(`ended_at.is.null,ended_at.gt.${input.windowStartIso}`)
+          .order("id").limit(pageSize);
+        if (afterId) query = query.gt("id", afterId);
+        const page = await query;
+        if (page.error) return { ok: false as const, error: sanitizeSupabaseError(page.error) };
+        const rows = asRows(page.data);
+        sessions.push(...rows.map((row) => ({
+          id: String(row.id),
+          task_id: String(row.task_id),
+          started_at: String(row.started_at),
+          ended_at: asNullableString(row.ended_at),
+          duration_seconds: typeof row.duration_seconds === "number" ? row.duration_seconds : null,
+          work_block_id: asNullableString(row.work_block_id),
+        })));
+        if (rows.length < pageSize) return { ok: true as const, value: sessions };
+        afterId = String(rows.at(-1)?.id);
+      }
+    };
 
+    const [openResult, history] = await Promise.all([
+      this.supabase.from("task_sessions").select(columns)
+        .eq("owner_user_id", actor.userId).is("ended_at", null)
+        .order("started_at", { ascending: false }).limit(1),
+      overlaps(),
+    ]);
     if (openResult.error) return { ok: false, error: sanitizeSupabaseError(openResult.error) };
-    if (recentResult.error) return { ok: false, error: sanitizeSupabaseError(recentResult.error) };
+    if (!history.ok) return history;
 
     const openSession = asRows(openResult.data)[0];
     const activeTimer: TodayActiveTimer | null = openSession
@@ -376,33 +393,15 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
           sessionId: String(openSession.id),
           taskId: String(openSession.task_id),
           startedAt: String(openSession.started_at),
+          ...(input.includeAttribution ? { workBlockId: asNullableString(openSession.work_block_id) } : {}),
         }
       : null;
 
-    // Canonical: use caller-provided windowStartIso (derived from ResolvedTimeContext.dayWindow or @ega/domain).
-    // This is server-TZ independent; the window is [dayStartUtc, nowIso).
-    const window = {
-      startIso: input.windowStartIso,
-      endIso: input.nowIso,
-    };
-    const trackedTodaySeconds = asRows(recentResult.data).reduce((sum, rawRow) => {
-      const row = rawRow as Record<string, unknown>;
-      return (
-        sum +
-        getSessionOverlapSeconds(
-          {
-            startedAt: String(row.started_at),
-            endedAt:
-              row.ended_at === null || row.ended_at === undefined ? null : String(row.ended_at),
-            durationSeconds:
-              typeof row.duration_seconds === "number" ? row.duration_seconds : null,
-          },
-          window,
-          input.nowIso,
-        )
-      );
-    }, 0);
-
-    return { ok: true, value: { activeTimer, trackedTodaySeconds } };
+    const execution = partitionWorkBlockExecution(history.value, { startIso: input.windowStartIso, endIso: input.nowIso });
+    return { ok: true, value: {
+      activeTimer,
+      trackedTodaySeconds: execution.trackedTodaySeconds,
+      ...(input.includeAttribution ? { workBlockExecution: execution.byBlock } : {}),
+    } };
   }
 }

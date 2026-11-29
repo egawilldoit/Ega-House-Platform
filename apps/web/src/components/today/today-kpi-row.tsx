@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { formatDisplayDuration, formatDisplayEstimate } from "@/lib/presentation-format";
-import type { TodayPlan } from "@ega/application";
+import type { TodayPlan, TodayWorkBlockBudgets } from "@ega/application";
 
 export type TodayKpiRowProps = {
   summary: TodayPlan["summary"];
@@ -22,6 +22,7 @@ export type TodayKpiRowProps = {
    */
   workTargetMinutes?: number;
   workTargetLabel?: string;
+  routineBudget?: TodayWorkBlockBudgets | null;
 };
 
 function Metric({
@@ -53,6 +54,7 @@ export function TodayKpiRow({
   globalOverdueCount,
   workTargetMinutes = 0,
   workTargetLabel,
+  routineBudget,
 }: TodayKpiRowProps) {
   const plannedDetailed = formatDisplayEstimate(summary.totalEstimateMinutes);
   // KPI strip: minute precision, so a tracked total never reads with seconds.
@@ -62,6 +64,31 @@ export function TodayKpiRow({
       ? Math.min(100, Math.round((summary.trackedTodaySeconds / 60 / workTargetMinutes) * 100))
       : null;
   const figure = "tabular-nums text-xl font-medium text-[color:var(--ega-text)]";
+
+  if (routineBudget) {
+    return (
+      <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3" data-testid="today-kpi-row">
+        <Metric testId="today-kpi-tracked" label="Tracked today" title="All tracked time today">
+          <span className={figure}>{trackedDetailed}</span>
+          <span className="text-xs">of {formatDisplayDuration(routineBudget.plannedMinutes * 60, "minute")} planned</span>
+        </Metric>
+        <Metric testId="today-kpi-budget-remaining" label="Budget remaining" title="Unused time in open sessions">
+          <span className={figure}>{formatDisplayDuration(routineBudget.remainingSeconds, "minute")}</span>
+        </Metric>
+        <div>
+          <Metric testId="today-kpi-core" label="Core sessions" title="Completed required work blocks">
+            <span className={figure}>{routineBudget.coreCompleted} / {routineBudget.coreTotal}</span>
+          </Metric>
+          <div className="mt-2 flex flex-wrap gap-1" aria-hidden="true">
+            {Array.from({ length: routineBudget.coreTotal }, (_, index) => (
+              <span key={index} className={`size-2 rounded-full ${index < routineBudget.coreCompleted
+                ? "bg-[var(--status-healthy)]" : "bg-[var(--ega-border)]"}`} />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5 text-sm" data-testid="today-kpi-row">

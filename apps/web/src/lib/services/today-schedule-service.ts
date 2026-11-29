@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createAuthenticatedActor, getDailySchedule } from "@ega/application";
-import { SupabaseTodayReadPort } from "@ega/data-access";
+import { SupabaseProjectsRepository, SupabaseTodayReadPort } from "@ega/data-access";
 import { requireAuthenticatedUser } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import { getWebTimeContext } from "@/lib/services/time-context-service";
@@ -25,9 +25,15 @@ export async function getTodayScheduleForWeb() {
   return result.ok ? result.data : null;
 }
 
-export async function getRunningWorkBlockId(sessionId: string) {
-  const { supabase, actor } = await getTodayScheduleContext();
-  const result = await supabase.from("task_sessions").select("work_block_id")
-    .eq("owner_user_id", actor.userId).eq("id", sessionId).is("ended_at", null).maybeSingle();
-  return result.data?.work_block_id ?? null;
+export async function loadRoutineEditor() {
+  const { actor, repository, supabase } = await getTodayScheduleContext();
+  const scopes = new SupabaseProjectsRepository(supabase);
+  const [blocks, areas, projects] = await Promise.all([
+    repository.listRoutine(actor),
+    scopes.listAreas(actor),
+    scopes.listProjects(actor, "all"),
+  ]);
+  return blocks.ok && areas.ok && projects.ok
+    ? { blocks: blocks.value, areas: areas.value, projects: projects.value }
+    : null;
 }

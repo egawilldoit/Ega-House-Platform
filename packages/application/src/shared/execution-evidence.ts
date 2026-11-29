@@ -535,3 +535,28 @@ export interface ExecutionEvidenceRepository {
     options?: Readonly<{ limit?: number }>,
   ): Promise<RepositoryResult<ExecutionEvidenceSessionRow[]>>;
 }
+
+export type WorkBlockExecution = {
+  trackedSeconds: number;
+  taskSeconds: Record<string, number>;
+};
+
+export function partitionWorkBlockExecution(
+  sessions: readonly (ExecutionEvidenceSessionRow & { work_block_id?: string | null })[],
+  window: ExecutionEvidenceWindow,
+) {
+  let trackedTodaySeconds = 0;
+  const byBlock: Record<string, WorkBlockExecution> = {};
+  for (const session of sessions) {
+    const seconds = getExecutionEvidenceSessionOverlapSeconds(session, window, {
+      includeOpenSessions: true,
+      nowIso: window.endIso,
+    });
+    trackedTodaySeconds += seconds;
+    if (!session.work_block_id || seconds === 0) continue;
+    const block = byBlock[session.work_block_id] ??= { trackedSeconds: 0, taskSeconds: {} };
+    block.trackedSeconds += seconds;
+    block.taskSeconds[session.task_id] = (block.taskSeconds[session.task_id] ?? 0) + seconds;
+  }
+  return { trackedTodaySeconds, byBlock };
+}

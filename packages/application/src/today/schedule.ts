@@ -69,6 +69,19 @@ async function ensureSchedule(actor: AuthenticatedActor, repository: TodaySchedu
   return repository.materialize(actor, input.date, projectRoutineBlocks(routine.value, input.date, input.timezone));
 }
 
+export async function resolveTimerWorkBlock(
+  actor: AuthenticatedActor, repository: TodayScheduleRepository,
+  input: ScheduleDate & { blockId: string },
+): Promise<ApplicationResult<DailyWorkBlock>> {
+  const blocks = await ensureSchedule(actor, repository, input);
+  if (!blocks.ok) return applicationFailure("Unable to prepare today's schedule.", blocks.error.code);
+  const block = blocks.value.find((item) => item.id === input.blockId || item.routineBlockId === input.blockId);
+  if (!block || block.kind === "break" || (block.status !== "planned" && block.status !== "active")) {
+    return applicationFailure("Select an open work block on the timer start date.", "validation");
+  }
+  return applicationSuccess(block);
+}
+
 export async function assignTaskToBlock(
   actor: AuthenticatedActor, repository: TodayScheduleRepository,
   input: ScheduleDate & { taskId: string; blockId: string | null },

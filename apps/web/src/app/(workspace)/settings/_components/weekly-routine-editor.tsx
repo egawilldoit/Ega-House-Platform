@@ -1,20 +1,6 @@
-import { SupabaseProjectsRepository } from "@ega/data-access";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getTodayScheduleContext } from "@/lib/services/today-schedule-service";
+import { loadRoutineEditor } from "@/lib/services/today-schedule-service";
 import { WeeklyRoutineForm } from "./weekly-routine-form";
-
-async function loadRoutineEditor() {
-  const { actor, repository, supabase } = await getTodayScheduleContext();
-  const scopes = new SupabaseProjectsRepository(supabase);
-  const [blocks, areas, projects] = await Promise.all([
-    repository.listRoutine(actor),
-    scopes.listAreas(actor),
-    scopes.listProjects(actor, "all"),
-  ]);
-  return blocks.ok && areas.ok && projects.ok
-    ? { blocks: blocks.value, areas: areas.value, projects: projects.value }
-    : null;
-}
 
 export async function WeeklyRoutineEditor() {
   const data = await loadRoutineEditor().catch(() => null);

@@ -6,6 +6,7 @@ import {
   calculateTotalTrackedSeconds,
   getExecutionEvidenceSessionOverlapSeconds,
   getOrderedSessionTransitions,
+  partitionWorkBlockExecution,
   type ExecutionEvidenceSessionRow,
   type ExecutionEvidenceWindow,
 } from "../src/shared/execution-evidence";
@@ -447,4 +448,30 @@ test("window is half-open [start, end)", () => {
   const sEnd: ExecutionEvidenceSessionRow = row({ task_id: "t", started_at: window.endIso, ended_at: "2026-04-27T01:00:00.000Z" });
   assert.equal(getExecutionEvidenceSessionOverlapSeconds(sStart, window, { includeOpenSessions: true }), 3600);
   assert.equal(getExecutionEvidenceSessionOverlapSeconds(sEnd, window, { includeOpenSessions: true }), 0);
+});
+
+test("reconciles attributed and unallocated time across more than 150 sessions", () => {
+  const day = { startIso: window.startIso, endIso: "2026-04-21T00:00:00.000Z" };
+  const attributed = Array.from({ length: 151 }, (_, index) => {
+    const start = Date.parse(day.startIso) + 3600000 + index * 60000;
+    return {
+      ...row({
+        task_id: "assigned",
+        started_at: new Date(start).toISOString(),
+        ended_at: new Date(start + 60000).toISOString(),
+      }),
+      work_block_id: "block",
+    };
+  });
+  const overnight = row({
+    task_id: "unallocated",
+    started_at: "2026-04-19T23:59:00.000Z",
+    ended_at: "2026-04-20T00:01:00.000Z",
+  });
+  const result = partitionWorkBlockExecution([...attributed, overnight], day);
+  assert.deepEqual(result.byBlock.block, {
+    trackedSeconds: 151 * 60,
+    taskSeconds: { assigned: 151 * 60 },
+  });
+  assert.equal(result.trackedTodaySeconds, 151 * 60 + 60);
 });

@@ -54,10 +54,8 @@ export async function startTimerAction(formData: FormData) {
   // calendar the owner actually sees. A missing context falls back to UTC
   // inside the classifier and never blocks the start.
   const timeContext = await getWebTimeContext().catch(() => null);
-  const result = await startTimerForTask(
-    taskId,
-    timeContext ? { timezone: timeContext.timezone } : undefined,
-  );
+  const workBlockId = String(formData.get("workBlockId") ?? "").trim() || undefined;
+  const result = await startTimerForTask(taskId, { timezone: timeContext?.timezone, workBlockId });
   if (result.errorMessage) {
     // Revalidate even on failure so a losing concurrent start immediately shows
     // the server's authoritative active session instead of a stale idle page.
@@ -84,7 +82,11 @@ export async function startTimerAction(formData: FormData) {
 export async function switchTimerAction(formData: FormData) {
   const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
   const taskId = String(formData.get("taskId") ?? "").trim();
-  const result = await startTimerForTask(taskId, { switchFromActive: true });
+  const workBlockId = String(formData.get("workBlockId") ?? "").trim() || undefined;
+  const timeContext = workBlockId ? await getWebTimeContext().catch(() => null) : null;
+  const result = await startTimerForTask(taskId, {
+    switchFromActive: true, ...(workBlockId ? { workBlockId, timezone: timeContext?.timezone } : {}),
+  });
 
   if (result.errorMessage) {
     revalidateWorkspaceFor("timer", { returnTo: returnPath });

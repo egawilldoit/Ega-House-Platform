@@ -156,6 +156,7 @@ export class SupabaseTimerSessionRepository implements TimerSessionRepository {
     input: Readonly<{
       taskId: string;
       startedAtIso: string;
+      workBlockId?: string;
       mcpOperationId?: string;
       mcpClientId?: string;
     }>,
@@ -167,6 +168,7 @@ export class SupabaseTimerSessionRepository implements TimerSessionRepository {
         owner_user_id: actor.userId,
         task_id: input.taskId,
         started_at: input.startedAtIso,
+        ...(input.workBlockId ? { work_block_id: input.workBlockId } : {}),
         ...(identity
           ? {
               mcp_operation_id: identity.mcpOperationId,

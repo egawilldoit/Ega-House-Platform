@@ -162,3 +162,120 @@ $$;
 --> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION public.materialize_daily_work_blocks(date, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.materialize_daily_work_blocks(date, jsonb) TO authenticated;
+
+--> statement-breakpoint
+CREATE FUNCTION private.enforce_work_block_timer()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  block_date date;
+  block_status text;
+  block_kind text;
+  owner_timezone text;
+  segment_start timestamptz;
+  segment_end timestamptz;
+  requested_end timestamptz := NEW.ended_at;
+BEGIN
+  IF NEW.work_block_id IS NULL THEN
+    IF TG_OP = 'UPDATE' AND OLD.work_block_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.daily_work_blocks
+      WHERE id = OLD.work_block_id AND owner_user_id = OLD.owner_user_id
+    ) THEN
+      RAISE EXCEPTION 'Work block attribution is set when the timer starts' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.owner_user_id IS DISTINCT FROM auth.uid() THEN
+    RAISE EXCEPTION 'Work block timer requires its authenticated owner' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT local_date, status, kind INTO block_date, block_status, block_kind
+  FROM public.daily_work_blocks
+  WHERE owner_user_id = NEW.owner_user_id AND id = NEW.work_block_id
+  FOR SHARE;
+
+  SELECT iana_timezone INTO owner_timezone
+  FROM public.user_time_context WHERE user_id = NEW.owner_user_id;
+  owner_timezone := coalesce(owner_timezone, 'UTC');
+
+  IF TG_OP = 'INSERT' THEN
+    IF block_date IS NULL OR block_date <> (NEW.started_at AT TIME ZONE owner_timezone)::date
+        OR block_kind = 'break' OR block_status NOT IN ('planned', 'active') OR NEW.ended_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Select an open work block on the timer start date' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.work_block_id IS DISTINCT FROM OLD.work_block_id THEN
+    RAISE EXCEPTION 'Work block attribution is set when the timer starts' USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.started_at IS DISTINCT FROM OLD.started_at
+      AND block_date <> (NEW.started_at AT TIME ZONE owner_timezone)::date THEN
+    RAISE EXCEPTION 'Start time must stay on the attributed work block date' USING ERRCODE = '23514';
+  END IF;
+
+  IF requested_end IS NULL OR requested_end IS NOT DISTINCT FROM OLD.ended_at THEN
+    RETURN NEW;
+  END IF;
+
+  segment_start := ((block_date + 1)::timestamp AT TIME ZONE owner_timezone);
+  IF segment_start > NEW.started_at AND segment_start < requested_end THEN
+    IF OLD.ended_at IS NOT NULL THEN
+      RAISE EXCEPTION 'An attributed segment cannot be extended past its work block date' USING ERRCODE = '23514';
+    END IF;
+    NEW.ended_at := segment_start;
+    NEW.duration_seconds := floor(extract(epoch FROM (segment_start - NEW.started_at)))::integer;
+    WHILE segment_start < requested_end LOOP
+      segment_end := least(
+        (((segment_start AT TIME ZONE owner_timezone)::date + 1)::timestamp AT TIME ZONE owner_timezone),
+        requested_end
+      );
+      INSERT INTO public.task_sessions (
+        owner_user_id, task_id, started_at, ended_at, duration_seconds,
+        actor_kind, actor_user_id, actor_agent_id, actor_label
+      ) VALUES (
+        NEW.owner_user_id, NEW.task_id, segment_start, segment_end,
+        floor(extract(epoch FROM (segment_end - segment_start)))::integer,
+        NEW.actor_kind, NEW.actor_user_id, NEW.actor_agent_id, NEW.actor_label
+      );
+      segment_start := segment_end;
+    END LOOP;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION private.enforce_work_block_timer() FROM PUBLIC;
+
+CREATE TRIGGER task_sessions_work_block_timer
+  BEFORE INSERT OR UPDATE OF work_block_id, started_at, ended_at ON public.task_sessions
+  FOR EACH ROW EXECUTE FUNCTION private.enforce_work_block_timer();
+
+--> statement-breakpoint
+CREATE FUNCTION public.check_work_block_timer_stopped()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.status IN ('completed', 'skipped') AND NEW.status IS DISTINCT FROM OLD.status AND EXISTS (
+    SELECT FROM public.task_sessions
+    WHERE owner_user_id = NEW.owner_user_id AND work_block_id = NEW.id AND ended_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Stop the work block timer before ending the block' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.check_work_block_timer_stopped() FROM PUBLIC;
+
+CREATE TRIGGER daily_work_blocks_timer_stopped
+  BEFORE UPDATE OF status ON public.daily_work_blocks
+  FOR EACH ROW EXECUTE FUNCTION public.check_work_block_timer_stopped();

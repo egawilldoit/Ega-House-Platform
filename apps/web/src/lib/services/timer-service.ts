@@ -1,3 +1,5 @@
+import { createAuthenticatedActor, resolveTimerWorkBlock } from "@ega/application";
+import { SupabaseTodayReadPort } from "@ega/data-access";
 import { createClient } from "@/lib/supabase/server";
 import {
   formatDurationLabel,
@@ -801,6 +803,7 @@ export async function startTimerForTask(
     supabase?: SupabaseServerClient;
     nowIso?: string;
     switchFromActive?: boolean;
+    workBlockId?: string;
     /** Owner timezone for the same-local-day resume decision. */
     timezone?: string;
   },
@@ -872,6 +875,18 @@ export async function startTimerForTask(
   }
 
   const startedAtIso = options?.nowIso ?? new Date().toISOString();
+  let datedBlockId: string | undefined;
+  if (options?.workBlockId) {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user || !options.timezone) return { errorMessage: "Unable to verify the work block." };
+    const timezone = options.timezone;
+    const date = getCurrentLocalDayWindow(timezone, new Date(startedAtIso)).date;
+    const block = await resolveTimerWorkBlock(createAuthenticatedActor(data.user.id), new SupabaseTodayReadPort(supabase), {
+      blockId: options.workBlockId, date, timezone,
+    });
+    if (!block.ok) return { errorMessage: block.errorMessage };
+    datedBlockId = block.data.id;
+  }
 
   // Read the task's last finalized interval only to classify the gap for the
   // resume message and to make the no-backdating rule explicit. A missing or
@@ -910,6 +925,7 @@ export async function startTimerForTask(
   const { error: insertError } = await supabase.from("task_sessions").insert({
     task_id: normalizedTaskId,
     started_at: startedAtIso,
+    ...(datedBlockId ? { work_block_id: datedBlockId } : {}),
   });
 
   if (insertError) {
@@ -949,7 +965,7 @@ async function findTimerSessionById(args: {
 }) {
   return args.supabase
     .from("task_sessions")
-    .select("id, task_id, started_at, ended_at, duration_seconds")
+    .select("id, task_id, started_at, ended_at, duration_seconds, work_block_id")
     .eq("id", args.sessionId)
     .eq("owner_user_id", args.ownerUserId)
     .maybeSingle();
@@ -1037,7 +1053,8 @@ export async function stopTimerSession(
     endedAtIso,
     timezone: options?.timezone,
   });
-  const trailingSegments = segments.slice(1);
+  // PostgreSQL finalizes and splits attributed sessions atomically for every writer.
+  const trailingSegments = session.work_block_id ? [] : segments.slice(1);
 
   if (trailingSegments.length > 0) {
     const { data: insertedRows, error: insertError } = await supabase

@@ -37,6 +37,7 @@ export interface TimerSessionRepository {
     input: Readonly<{
       taskId: string;
       startedAtIso: string;
+      workBlockId?: string;
       mcpOperationId?: string;
       mcpClientId?: string;
     }>,

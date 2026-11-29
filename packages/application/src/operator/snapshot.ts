@@ -1,3 +1,4 @@
+import { buildTodayWorkBlockBudgets, type TodayWorkBlockBudgets } from "../today/budgets";
 import { getLocalDateInTimezone, getLocalDayWindow } from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
@@ -63,6 +64,7 @@ export type OperatorSnapshot = Readonly<{
     flexible: OperatorTask[];
   }>;
   dailySchedule?: DailySchedule | null;
+  workBlockBudgets?: TodayWorkBlockBudgets | null;
   plannedToday: OperatorTask[];
   suggestions: Readonly<{
     pinned: OperatorTask[];
@@ -350,7 +352,9 @@ export async function getOperatorSnapshot(
     }),
     todayPort.listPinnedSuggestions(actor, { limit: 80 }),
     todayPort.listInProgressSuggestions(actor, { limit: 80 }),
-    todayPort.getTodayTimerSnapshot(actor, { nowIso, windowStartIso }),
+    todayPort.getTodayTimerSnapshot(actor, {
+      nowIso, windowStartIso, ...(input.scheduleRepository ? { includeAttribution: true } : {}),
+    }),
     input.scheduleRepository && getDailySchedule(actor, input.scheduleRepository, { date: localDate, timezone }),
   ]);
 
@@ -417,5 +421,9 @@ export async function getOperatorSnapshot(
     work,
   });
 
-  return applicationSuccess(input.scheduleRepository ? { ...snapshot, dailySchedule } : snapshot);
+  if (!input.scheduleRepository) return applicationSuccess(snapshot);
+  const workBlockBudgets = dailySchedule?.blocks.length && timerResult.ok && timerResult.value.workBlockExecution
+    ? buildTodayWorkBlockBudgets(dailySchedule.blocks, timerResult.value.workBlockExecution, timerResult.value.trackedTodaySeconds)
+    : null;
+  return applicationSuccess({ ...snapshot, dailySchedule, workBlockBudgets });
 }

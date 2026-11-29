@@ -22,8 +22,7 @@ import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
 import { getCurrentWorkBlock, TodayScheduleRail, TodayWorkBlockHeader } from "@/components/today/today-schedule-rail";
-import { getRunningWorkBlockId } from "@/lib/services/today-schedule-service";
-import { TodayNowPanel } from "@/components/today/today-cockpit-panels";
+import { TodayBlockBudget, TodayNowPanel } from "@/components/today/today-cockpit-panels";
 import { TodayKpiRow } from "@/components/today/today-kpi-row";
 import { TodayOperatorPlan } from "@/components/today/today-operator-plan";
 import { MorningStartupPanel } from "@/components/today/morning-startup-panel";
@@ -230,9 +229,12 @@ export default async function TodayPage({
     .filter((task) => workBlock && assignments.get(task.id) === workBlock.id && !isTaskCompletedStatus(task.status));
   const startHere = workBlock ? blockTasks[0] : snapshot.focus.startHere;
   const activeTimer = snapshot.activeTimer;
-  const runningWorkBlockId = activeTimer && workBlock && !snapshot.dailySchedule?.projected
-    ? await getRunningWorkBlockId(activeTimer.sessionId).catch(() => null)
-    : null;
+  const runningWorkBlockId = activeTimer?.workBlockId;
+  const blockBudget = workBlock ? snapshot.workBlockBudgets?.byBlock[workBlock.id] : null;
+  const taskTitles = Object.fromEntries([
+    ...(snapshot.dailySchedule?.assignments.map(({ task }) => task) ?? []),
+    ...snapshot.sections.planned, ...snapshot.sections.inProgress, ...snapshot.sections.completed, ...snapshot.sections.blocked,
+  ].map(({ id, title }) => [id, title]));
   const activeTask = activeTimer
     ? [
         ...snapshot.focus.queue,
@@ -453,6 +455,9 @@ export default async function TodayPage({
               timerUnavailable={snapshot.timerStatus === "unavailable"}
               returnTo={returnTo}
               ownerId={user?.id ?? ""}
+              workBlockId={workBlock?.kind === "break" ? undefined : workBlock?.id}
+              blockBudget={workBlock && blockBudget ? <TodayBlockBudget block={workBlock} budget={blockBudget}
+                taskTitles={taskTitles} now={now} /> : undefined}
               workBlockHeader={workBlock ? (
                 <TodayWorkBlockHeader block={workBlock} timezone={snapshot.timezone}
                   runningSessionId={runningWorkBlockId === workBlock.id ? activeTimer?.sessionId : undefined} />
@@ -465,6 +470,7 @@ export default async function TodayPage({
               globalOverdueCount={shellMetrics.overdueTaskCount}
               workTargetMinutes={morningStartup.workTargetMinutes}
               workTargetLabel={morningStartup.workTargetLabel}
+              routineBudget={snapshot.workBlockBudgets}
             />
           </section>
           {workBlocks.length ? <TodayScheduleRail blocks={workBlocks} current={workBlock} timezone={snapshot.timezone} now={now} /> : null}

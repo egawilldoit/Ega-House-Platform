@@ -1,3 +1,4 @@
+import type { WorkBlockExecution } from "../shared/execution-evidence";
 import type { AuthenticatedActor } from "../auth/actor";
 import type { RepositoryResult } from "../shared/result";
 
@@ -23,6 +24,7 @@ export type TodaySourceTask = Readonly<{
 
 export type TodayActiveTimer = Readonly<{
   sessionId: string;
+  workBlockId?: string | null;
   startedAt?: string;
   taskId: string;
 }>;
@@ -30,6 +32,7 @@ export type TodayActiveTimer = Readonly<{
 export type TodayTimerSnapshot = Readonly<{
   activeTimer: TodayActiveTimer | null;
   trackedTodaySeconds: number;
+  workBlockExecution?: Record<string, WorkBlockExecution>;
 }>;
 
 export interface TodayReadPort {
@@ -47,6 +50,6 @@ export interface TodayReadPort {
   ): Promise<RepositoryResult<TodaySourceTask[]>>;
   getTodayTimerSnapshot(
     actor: AuthenticatedActor,
-    input: Readonly<{ nowIso: string; windowStartIso: string }>,
+    input: Readonly<{ nowIso: string; windowStartIso: string; includeAttribution?: boolean }>,
   ): Promise<RepositoryResult<TodayTimerSnapshot>>;
 }

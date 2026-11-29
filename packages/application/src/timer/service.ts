@@ -182,6 +182,7 @@ export async function startTaskSession(
   repository: TimerSessionRepository,
   input: Readonly<{
     taskId: unknown;
+    workBlockId?: string;
     mcpOperationId?: string;
     mcpClientId?: string;
   }>,
@@ -226,6 +227,7 @@ export async function startTaskSession(
   const insertResult = await repository.insertOpenSession(actor, {
     taskId,
     startedAtIso,
+    ...(input.workBlockId ? { workBlockId: input.workBlockId } : {}),
     ...(operationIdentity ?? {}),
   });
   if (!insertResult.ok) {
