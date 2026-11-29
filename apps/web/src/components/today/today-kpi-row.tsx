@@ -6,6 +6,7 @@ import type { TodayPlan } from "@ega/application";
 export type TodayKpiRowProps = {
   summary: TodayPlan["summary"];
   hasActiveTimer: boolean;
+  timerStatus?: TodayPlan["timerStatus"];
   /**
    * Canonical global overdue count from `getWorkspaceShellMetrics()`.
    *
@@ -48,6 +49,7 @@ function Metric({
 export function TodayKpiRow({
   summary,
   hasActiveTimer,
+  timerStatus,
   globalOverdueCount,
   workTargetMinutes = 0,
   workTargetLabel,
@@ -56,7 +58,7 @@ export function TodayKpiRow({
   // KPI strip: minute precision, so a tracked total never reads with seconds.
   const trackedDetailed = formatDisplayDuration(summary.trackedTodaySeconds, "minute");
   const targetPercent =
-    workTargetMinutes > 0
+    timerStatus !== "unavailable" && workTargetMinutes > 0
       ? Math.min(100, Math.round((summary.trackedTodaySeconds / 60 / workTargetMinutes) * 100))
       : null;
   const figure = "tabular-nums text-xl font-medium text-[color:var(--ega-text)]";
@@ -99,7 +101,7 @@ export function TodayKpiRow({
           </span>
           <span className="tabular-nums text-[color:var(--ega-text-secondary)]">
             <span className="font-medium text-[color:var(--ega-text)]">
-              {hasActiveTimer ? `${trackedDetailed} + live` : trackedDetailed}
+              {timerStatus === "unavailable" ? "Unavailable" : hasActiveTimer ? `${trackedDetailed} + live` : trackedDetailed}
             </span>
             {targetPercent !== null && workTargetLabel ? ` / ${workTargetLabel}` : null}
           </span>

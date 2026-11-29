@@ -21,11 +21,7 @@ import { switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
-import {
-  ActiveTimerPanel,
-  FocusQueuePanel,
-  StartHerePanel,
-} from "@/components/today/today-cockpit-panels";
+import { TodayNowPanel } from "@/components/today/today-cockpit-panels";
 import { TodayKpiRow } from "@/components/today/today-kpi-row";
 import { TodayOperatorPlan } from "@/components/today/today-operator-plan";
 import { MorningStartupPanel } from "@/components/today/morning-startup-panel";
@@ -47,8 +43,7 @@ import { getOperatorSnapshotData } from "@/lib/services/operator-service";
 import { getMorningStartupData } from "@/lib/services/morning-startup-service";
 import { getWebDailyCheckin } from "@/lib/services/checkin-service";
 import { parseStartupRetryIds } from "@/lib/morning-startup";
-import { getActiveTimerSession } from "@/lib/services/timer-service";
-import { getTaskDrawerDetail } from "@/lib/services/task-service";
+import { getTaskById, getTaskDrawerDetail } from "@/lib/services/task-service";
 import { getTaskDrawerPlanning } from "@/lib/services/task-drawer-planning-service";
 import { listTaskSubtasks } from "@/lib/services/subtask-service";
 import { listTaskAttachments } from "@/lib/services/attachment-service";
@@ -63,7 +58,7 @@ import {
 } from "@/lib/services/operator-proposal-service";
 import { getWorkspaceShellMetrics } from "@/lib/workspace-shell";
 import type { TodayPlannerTask } from "@/lib/services/today-planner-service";
-import { CalendarCheck2, CheckCircle2, CircleOff, ListChecks } from "lucide-react";
+import { CalendarCheck2, CheckCircle2, ListChecks } from "lucide-react";
 
 // Today-only typography, self-hosted (see src/app/fonts/README.md): Newsreader
 // for the heading and focus anchor, IBM Plex Sans for the workbench body.
@@ -221,47 +216,32 @@ export default async function TodayPage({
       : Promise.resolve({ checkin: null, errorMessage: null }),
   ]);
 
-  // Bounded active-session read, only when the snapshot says a session ran. It
-  // supplies startedAt for the live elapsed display; Today never computes timer
-  // math itself and never loads the full Timer page model.
-  let activeTimerStartedAt: string | null = null;
-  if (snapshot.activeTimer) {
-    const activeTimerResult = await getActiveTimerSession();
-    activeTimerStartedAt = activeTimerResult.data?.startedAt ?? null;
-  }
-
-  // Map the canonical Operator snapshot to the shape the Today surfaces expect.
-  // This keeps web Today on shared semantics without forking ranking.
-  const allTasksForLookup = [
-    ...snapshot.sections.planned,
-    ...snapshot.sections.inProgress,
-    ...snapshot.sections.blocked,
-    ...snapshot.sections.completed,
-    ...snapshot.focus.queue,
-    ...snapshot.suggestions.pinned,
-    ...snapshot.suggestions.inProgress,
-  ];
-  const activeTaskForTimer = snapshot.activeTimer
-    ? allTasksForLookup.find((t) => t.id === snapshot.activeTimer!.taskId) ?? null
+  const activeTimer = snapshot.activeTimer;
+  const activeTask = activeTimer
+    ? [
+        ...snapshot.focus.queue,
+        ...snapshot.sections.planned,
+        ...snapshot.sections.inProgress,
+        ...snapshot.sections.blocked,
+        ...snapshot.sections.completed,
+      ].find((task) => task.id === activeTimer.taskId)
     : null;
-  const enrichedActiveTimer = snapshot.activeTimer
+  const activeTaskDetail = activeTimer && !activeTask
+    ? (await getTaskById(activeTimer.taskId)).data
+    : null;
+  const focusTask = activeTimer
     ? {
-        sessionId: snapshot.activeTimer.sessionId,
-        taskId: snapshot.activeTimer.taskId,
-        startedAt: activeTimerStartedAt ?? "",
-        elapsedLabel: "Running now",
-        taskTitle: activeTaskForTimer?.title ?? "Active task",
-        taskStatus: activeTaskForTimer?.status ?? "in_progress",
-        taskPriority: activeTaskForTimer?.priority ?? "medium",
-        projectName: activeTaskForTimer?.projectName ?? "Unknown project",
-        projectSlug: activeTaskForTimer?.projectSlug ?? null,
-        goalTitle: activeTaskForTimer?.goalTitle ?? null,
+        id: activeTimer.taskId,
+        title: activeTask?.title ?? activeTaskDetail?.title ?? "Active task",
+        projectName: activeTask?.projectName ?? activeTaskDetail?.projects?.name ?? "",
+        completed: isTaskCompletedStatus(activeTask?.status ?? activeTaskDetail?.status ?? ""),
       }
-    : null;
+    : snapshot.focus.startHere
+      ? { ...snapshot.focus.startHere, completed: false }
+      : null;
 
   const todayData = {
     date: snapshot.date,
-    startHere: snapshot.focus.startHere,
     focusQueue: snapshot.focus.queue,
     plannedToday: snapshot.plannedToday,
     scheduledBlocks: snapshot.schedule.blocks,
@@ -272,7 +252,6 @@ export default async function TodayPage({
     completed: snapshot.sections.completed,
     suggestions: snapshot.suggestions,
     summary: snapshot.summary,
-    activeTimer: enrichedActiveTimer,
   };
 
   const returnTo = selectedTaskId ? buildTaskDrawerLink("/today", selectedTaskId) : "/today";
@@ -317,7 +296,7 @@ export default async function TodayPage({
     selectedTaskAttachments = attachmentsResult;
   }
 
-  const activeTimerSessionId = todayData.activeTimer?.sessionId ?? null;
+  const activeTimerSessionId = activeTimer?.sessionId ?? null;
   const flexibleTodayActionable = todayData.flexibleTasks.filter(
     (task) => task.status !== "blocked" && !isTaskCompletedStatus(task.status),
   );
@@ -332,7 +311,7 @@ export default async function TodayPage({
       ...todayData.suggestions.pinned,
       ...todayData.suggestions.inProgress,
     ].find((task) => task.id === stoppedTaskId)?.title ?? "this task";
-  const showStoppedTaskPrompt = Boolean(!todayData.activeTimer && stoppedTaskId);
+  const showStoppedTaskPrompt = Boolean(snapshot.timerStatus !== "unavailable" && !activeTimer && stoppedTaskId);
 
   const allTodayCount =
     todayData.summary.plannedCount +
@@ -350,7 +329,7 @@ export default async function TodayPage({
   // no planned state silently disappears from Today.
   const nextTasks = dedupeTasksById(todayData.focusQueue).filter(
     (task) =>
-      task.id !== todayData.startHere?.id &&
+      task.id !== focusTask?.id &&
       task.status !== "blocked" &&
       !isTaskCompletedStatus(task.status),
   );
@@ -362,10 +341,13 @@ export default async function TodayPage({
   ]).filter(
     (task) =>
       !nextTaskIds.has(task.id) &&
-      task.id !== todayData.startHere?.id &&
+      task.id !== focusTask?.id &&
       task.status !== "blocked" &&
       !isTaskCompletedStatus(task.status),
   );
+
+  const otherTasks = dedupeTasksById([...alsoTodayTasks, ...todayData.blocked])
+    .filter((task) => task.id !== focusTask?.id);
 
   const allDoneToday =
     allTodayCount > 0 &&
@@ -444,21 +426,18 @@ export default async function TodayPage({
 
         {/* Now: the current focus task, the live session, and today's figures. */}
         <section className="tw-stage" aria-label="Now">
-          <div className="flex flex-col gap-4">
-            <ActiveTimerPanel
-              activeTimer={todayData.activeTimer}
-              returnTo={returnTo}
-              startedAt={activeTimerStartedAt}
-            />
-            <StartHerePanel
-              task={todayData.startHere}
-              returnTo={returnTo}
-              activeTimerSessionId={activeTimerSessionId}
-            />
-          </div>
+          <TodayNowPanel
+            task={focusTask}
+            tasks={nextTasks}
+            activeTimer={activeTimer}
+            timerUnavailable={snapshot.timerStatus === "unavailable"}
+            returnTo={returnTo}
+            ownerId={user?.id ?? ""}
+          />
           <TodayKpiRow
             summary={todayData.summary}
-            hasActiveTimer={Boolean(todayData.activeTimer)}
+            hasActiveTimer={Boolean(activeTimer)}
+            timerStatus={snapshot.timerStatus}
             globalOverdueCount={shellMetrics.overdueTaskCount}
             workTargetMinutes={morningStartup.workTargetMinutes}
             workTargetLabel={morningStartup.workTargetLabel}
@@ -521,52 +500,14 @@ export default async function TodayPage({
               </Card>
             ) : null}
 
-            <FocusQueuePanel
-              tasks={nextTasks}
-              returnTo={returnTo}
-              activeTimerSessionId={activeTimerSessionId}
-              excludeTaskId={todayData.startHere?.id ?? null}
-            />
-
-            {alsoTodayTasks.length > 0 ? (
+            {otherTasks.length > 0 ? (
               <details className="tw-disclosure" data-testid="today-also">
                 <summary className="flex cursor-pointer items-center justify-between gap-3 py-1 text-sm font-medium text-[color:var(--ega-text)]">
-                  <span className="flex items-center gap-2">
-                    <CalendarCheck2
-                      className="h-4 w-4 shrink-0 text-[color:var(--ega-text-tertiary)]"
-                      aria-hidden="true"
-                    />
-                    Also today
-                  </span>
-                  <Badge tone="muted">{alsoTodayTasks.length}</Badge>
+                  Other tasks and blockers
+                  <Badge tone="muted">{otherTasks.length}</Badge>
                 </summary>
                 <div className="pt-3">
-                  {alsoTodayTasks.map((task) => (
-                    <TodayTaskCard
-                      key={task.id}
-                      task={task}
-                      returnTo={returnTo}
-                      activeTimerSessionId={activeTimerSessionId}
-                    />
-                  ))}
-                </div>
-              </details>
-            ) : null}
-
-            {todayData.blocked.length > 0 ? (
-              <details className="tw-disclosure" data-testid="today-blocked">
-                <summary className="flex cursor-pointer items-center justify-between gap-3 py-1 text-sm font-medium text-[color:var(--ega-text)]">
-                  <span className="flex items-center gap-2">
-                    <CircleOff
-                      className="h-4 w-4 shrink-0 text-[color:var(--ega-text-tertiary)]"
-                      aria-hidden="true"
-                    />
-                    Blocked
-                  </span>
-                  <Badge tone="warn">{todayData.blocked.length}</Badge>
-                </summary>
-                <div className="pt-3">
-                  {todayData.blocked.map((task) => (
+                  {otherTasks.map((task) => (
                     <TodayTaskCard
                       key={task.id}
                       task={task}
@@ -585,7 +526,7 @@ export default async function TodayPage({
                     className="h-4 w-4 shrink-0 text-[color:var(--ega-text-tertiary)]"
                     aria-hidden="true"
                   />
-                  Done
+                  Completed today
                 </span>
                 <Badge tone={todayData.completed.length > 0 ? "success" : "muted"}>
                   {todayData.completed.length}

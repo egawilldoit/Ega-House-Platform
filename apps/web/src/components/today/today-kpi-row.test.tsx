@@ -161,3 +161,19 @@ test("EGA-647: active timer is surfaced in the tracked metric instead of a fake 
   assert.doesNotMatch(idle, /live/);
   assert.match(live, /live/);
 });
+
+test("Today reports an unavailable timer total without a zero or progress bar", () => {
+  const markup = renderToStaticMarkup(
+    <TodayKpiRow
+      summary={buildPlan([]).summary}
+      globalOverdueCount={0}
+      hasActiveTimer={false}
+      timerStatus="unavailable"
+      workTargetMinutes={120}
+      workTargetLabel="2h"
+    />,
+  );
+  assert.match(markup, /Tracked today.*Unavailable/);
+  const tracked = markup.slice(markup.indexOf('data-testid="today-kpi-tracked"'));
+  assert.doesNotMatch(tracked, /0m|role="progressbar"/);
+});
