@@ -101,7 +101,7 @@ test("close input requires a UUID operation and rejects unknown fields", () => {
   if (valid.ok) {
     assert.equal(valid.value.expectedVersion, 3);
     assert.equal(valid.value.finalPurchases.length, 1);
-    assert.equal(valid.value.finalPurchases[0]!.countsInDaily, true);
+    assert.equal(valid.value.finalPurchases[0]!.countsInDaily, null);
   }
 
   const unknown = parseMoneyDayCloseInput({

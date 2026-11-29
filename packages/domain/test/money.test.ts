@@ -564,7 +564,7 @@ test("create and close classification defaults persist the canonical rule", () =
     ],
   });
   assert.equal(close.ok, true);
-  if (close.ok) assert.equal(close.value.finalPurchases[0]?.countsInDaily, false);
+  if (close.ok) assert.equal(close.value.finalPurchases[0]?.countsInDaily, null);
 });
 
 test("income is a positive inflow with no invented expense fields", () => {

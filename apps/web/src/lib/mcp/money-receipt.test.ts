@@ -266,6 +266,52 @@ describe("ega_money_update_movement receipt fingerprint", () => {
   });
 });
 
+it("replays the pre-upgrade rollover receipt when no acceptance note is supplied", async () => {
+  const semantic = {
+    periodId: "00000000-0000-4000-8000-000000000010",
+    expectedVersion: 3,
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    opening: { mode: "carry_forward" as const },
+    unpaidItems: null,
+    settingsOverrides: null,
+    allowUncoveredDays: false,
+    acceptClosingDifferenceNote: null,
+  };
+  const legacyHash = canonicalMutationFingerprint("ega_money_rollover_period", semantic);
+  const client = {
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      const matches = args.p_args_hash === legacyHash;
+      return {
+        data: [{
+          claim_outcome: matches ? "REPLAY" : "CONFLICT",
+          claim_token: null,
+          existing_result: matches ? { ok: true, periodId: semantic.periodId } : null,
+        }],
+        error: null,
+      };
+    },
+  };
+  const handlers = createMcpWriteToolHandlers(
+    { createUserClient: () => client as never },
+    true,
+    RESOURCE,
+  );
+  const input = { ...semantic, operationId: OPERATION_ID };
+  for (const acceptUnverifiedDaysNote of [undefined, null]) {
+    const replay = await handlers.rolloverMoneyPeriod(authInfo, {
+      ...input,
+      acceptUnverifiedDaysNote,
+    });
+    expect(replay.structuredContent).toEqual({ ok: true, periodId: semantic.periodId });
+  }
+  const changed = await handlers.rolloverMoneyPeriod(authInfo, {
+    ...input,
+    acceptUnverifiedDaysNote: "Opening balance confirmed",
+  });
+  expect(changed.structuredContent).toMatchObject({ error: { code: "CONFLICT" } });
+});
+
 describe("ega_money_close_day receipt fingerprint", () => {
   const closeInput = () => ({
     version: 3,
@@ -293,11 +339,9 @@ describe("ega_money_close_day receipt fingerprint", () => {
     const { handlers, hashes } = handlerWithRecordedHashes();
     await handlers.closeMoneyDay(authInfo, closeInput());
     await handlers.closeMoneyDay(authInfo, closeInput());
-    // Every close with an omitted purchase flag checks the effective
-    // fingerprint first and the pre-change compatibility shape second.
-    expect(hashes).toHaveLength(4);
-    const primary = hashes.filter((_hash, index) => index % 2 === 0);
-    expect(primary[0]).toBe(primary[1]);
+    // Both defaults include flexible purchases in daily spend.
+    expect(hashes).toHaveLength(2);
+    expect(hashes[0]).toBe(hashes[1]);
 
     await handlers.closeMoneyDay(authInfo, { ...closeInput(), note: "different" });
     await handlers.closeMoneyDay(authInfo, {
@@ -314,11 +358,8 @@ describe("ega_money_close_day receipt fingerprint", () => {
         closeInput().finalPurchases[1]!,
       ],
     });
-    const nextPrimary = hashes.filter((_hash, index) => index % 2 === 0);
-    expect(nextPrimary).toHaveLength(5);
-    expect(nextPrimary[2]).not.toBe(nextPrimary[0]);
-    expect(nextPrimary[3]).not.toBe(nextPrimary[0]);
-    expect(nextPrimary[4]).not.toBe(nextPrimary[0]);
+    expect(hashes).toHaveLength(5);
+    expect(hashes.slice(2)).not.toContain(hashes[0]);
   });
 
   it("keeps purchase ordering semantically irrelevant", async () => {
@@ -328,9 +369,8 @@ describe("ega_money_close_day receipt fingerprint", () => {
       ...closeInput(),
       finalPurchases: [...closeInput().finalPurchases].reverse(),
     });
-    expect(hashes).toHaveLength(4);
-    expect(hashes[0]).toBe(hashes[2]);
-    expect(hashes[1]).toBe(hashes[3]);
+    expect(hashes).toHaveLength(2);
+    expect(hashes[0]).toBe(hashes[1]);
   });
 
   it("hashes an omitted flag as its effective daily classification", async () => {
@@ -350,10 +390,8 @@ describe("ega_money_close_day receipt fingerprint", () => {
       ...closeInput(),
       finalPurchases: [{ ...billsPurchase, countsInDaily: false }],
     });
-    // A bill defaults to excluded from daily spend; the omitted flag must
-    // therefore hash exactly like the explicit effective `false`, not like
-    // the old null compatibility shape. The explicit call has no separate
-    // compatibility shape because its legacy fingerprint is the same hash.
+    // The current default excludes bills. The legacy default included them.
+    // An explicit false produces the same hash under both rules.
     expect(hashes).toHaveLength(3);
     expect(hashes[0]).toBe(hashes[2]);
     expect(hashes[0]).not.toBe(hashes[1]);
@@ -368,6 +406,7 @@ describe("ega_money_close_day receipt fingerprint", () => {
           amountMinor: input.finalPurchases[0]!.amountMinor,
           category: input.finalPurchases[0]!.category,
           needVsWant: input.finalPurchases[0]!.needVsWant,
+          purpose: "fixed" as const,
           countsInDaily: undefined,
           idempotencyKey: input.finalPurchases[0]!.idempotencyKey,
         },
@@ -375,7 +414,7 @@ describe("ega_money_close_day receipt fingerprint", () => {
       ],
     };
     // Seed the receipt exactly as the pre-change handler hashed it: an omitted
-    // countsInDaily stayed null in the semantic input.
+    // countsInDaily defaulted to true in the semantic input.
     const legacyHash = canonicalMutationFingerprint("ega_money_close_day", {
       periodId: null,
       version: input.version,
@@ -390,7 +429,7 @@ describe("ega_money_close_day receipt fingerprint", () => {
           needVsWant: purchase.needVsWant,
           paymentMethod: null,
           purpose: ("purpose" in purchase ? purchase.purpose : null) ?? null,
-          countsInDaily: purchase.countsInDaily ?? null,
+          countsInDaily: purchase.countsInDaily ?? true,
           idempotencyKey: purchase.idempotencyKey,
         }))
         .sort((left, right) =>
@@ -435,21 +474,14 @@ describe("ega_money_close_day receipt fingerprint", () => {
       (replayed.structuredContent as { replayed?: boolean } | undefined)?.replayed,
     ).toBe(true);
 
-    // The legacy receipt stored the omitted flag as null. An explicit `true`
-    // is the same effective classification for new receipts, but it is not
-    // the same pre-change receipt payload and must not replay that operation
-    // as if the caller had omitted the field.
-    const explicitTrue = await handlers.closeMoneyDay(authInfo, {
+    const explicitFalse = await handlers.closeMoneyDay(authInfo, {
       ...omitted,
       finalPurchases: [
-        { ...omitted.finalPurchases[0]!, countsInDaily: true },
+        { ...omitted.finalPurchases[0]!, countsInDaily: false },
         omitted.finalPurchases[1]!,
       ],
     });
-    expect(explicitTrue.isError).toBe(true);
-    expect(
-      (explicitTrue.structuredContent as { error?: { code?: string } }).error?.code,
-    ).toBe("CONFLICT");
+    expect(explicitFalse.structuredContent).toMatchObject({ error: { code: "CONFLICT" } });
 
     const changedAmount = await handlers.closeMoneyDay(authInfo, {
       ...omitted,

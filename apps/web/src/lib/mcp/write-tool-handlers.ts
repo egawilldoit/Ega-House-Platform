@@ -1061,8 +1061,9 @@ export function createMcpWriteToolHandlers(
           allowUncoveredDays: input.allowUncoveredDays ?? false,
           acceptClosingDifferenceNote:
             input.acceptClosingDifferenceNote ?? null,
-          acceptUnverifiedDaysNote:
-            input.acceptUnverifiedDaysNote ?? null,
+          ...(input.acceptUnverifiedDaysNote == null
+            ? {}
+            : { acceptUnverifiedDaysNote: input.acceptUnverifiedDaysNote }),
         };
         return await withExclusiveMutation(
           client,
@@ -1137,7 +1138,7 @@ export function createMcpWriteToolHandlers(
         const legacyPurchases = receiptPurchases
           .map(({ countsInDaily, ...purchase }) => ({
             ...purchase,
-            countsInDaily: countsInDaily ?? null,
+            countsInDaily: countsInDaily ?? true,
           }))
           .sort((left, right) =>
             left.idempotencyKey.localeCompare(right.idempotencyKey),

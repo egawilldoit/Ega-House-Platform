@@ -80,6 +80,7 @@ function canonicalJson(value: unknown): string {
 export function moneyDayCloseFingerprint(
   values: MoneyDayCloseValues,
   resolved: Readonly<{ periodId: string; date: string }>,
+  useLegacyDailyDefault = false,
 ): string {
   return sha256Hex(
     canonicalJson({
@@ -98,7 +99,8 @@ export function moneyDayCloseFingerprint(
           purpose: purchase.purpose,
           countsInDaily:
             purchase.countsInDaily ??
-            defaultCountsInDaily("expense", purchase.purpose, purchase.category),
+            (useLegacyDailyDefault ||
+              defaultCountsInDaily("expense", purchase.purpose, purchase.category)),
           idempotencyKey: purchase.idempotencyKey,
         }))
         .sort((left, right) =>
@@ -237,11 +239,15 @@ export async function closeMoneyDay(
     }
     if (existing.value) {
       const retained = existing.value;
-      const replayFingerprint = moneyDayCloseFingerprint(values, {
+      const resolved = {
         periodId: values.periodId ?? retained.periodId,
         date: values.date ?? retained.closeDate,
-      });
-      if (replayFingerprint !== retained.closeFingerprint) {
+      };
+      // A retained close may have used true for an omitted classification.
+      if (
+        moneyDayCloseFingerprint(values, resolved) !== retained.closeFingerprint &&
+        moneyDayCloseFingerprint(values, resolved, true) !== retained.closeFingerprint
+      ) {
         return {
           ok: false,
           ...failureForStatus("operation_conflict", null, null),

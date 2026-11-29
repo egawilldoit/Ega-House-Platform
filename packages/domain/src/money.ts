@@ -819,14 +819,6 @@ function parseCloseFinalPurchase(
       return failure(`${field}.countsInDaily`, "countsInDaily must be a boolean.");
     }
     countsInDaily = input.countsInDaily;
-  } else {
-    // Resolve the one canonical classification now so the close fingerprint and
-    // the created movement cannot disagree about a final purchase.
-    countsInDaily = defaultCountsInDaily(
-      "expense",
-      purpose,
-      category.value,
-    );
   }
 
   const idempotencyKey = parseBoundedText(

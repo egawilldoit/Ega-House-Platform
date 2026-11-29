@@ -240,11 +240,14 @@ function harness(options: {
       }
       return {
         ok: true,
-        value: movement(
-          `eeeeeeee-eeee-4eee-8eee-${String(calls.created.length).padStart(12, "0")}`,
-          input.values.amountMinor,
-          input.values.bookingDate,
-        ),
+        value: {
+          ...movement(
+            `eeeeeeee-eeee-4eee-8eee-${String(calls.created.length).padStart(12, "0")}`,
+            input.values.amountMinor,
+            input.values.bookingDate,
+          ),
+          countsInDaily: input.values.countsInDaily,
+        },
       };
     },
     async get() {
@@ -338,6 +341,65 @@ test("an ambiguous retry returns the retained close without recording purchases 
   assert.equal(result.data.close.id, retained.id);
   assert.deepEqual(calls.created, []);
   assert.deepEqual(calls.close, []);
+});
+
+test("replays a pre-upgrade fixed purchase using its original daily classification", async () => {
+  const purchase = { ...INPUT.finalPurchases[0]!, purpose: "fixed" };
+  const parsed = parseMoneyDayCloseInput({
+    ...INPUT,
+    finalPurchases: [{ ...purchase, countsInDaily: true }],
+  });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const retained = makeClose({
+    closeFingerprint: moneyDayCloseFingerprint(parsed.value, {
+      periodId: PERIOD_ID,
+      date: "2026-11-29",
+    }),
+  });
+  const { repository, movements, calls } = harness({ existingClose: retained });
+  const dependencies = { periods: repository, movements };
+  const replay = await closeMoneyDay(ACTOR, dependencies, {
+    ...INPUT,
+    finalPurchases: [purchase],
+  });
+  assert.equal(replay.ok, true);
+  if (replay.ok) {
+    assert.equal(replay.data.replayed, true);
+    assert.equal(replay.data.close.id, retained.id);
+  }
+
+  const changed = await closeMoneyDay(ACTOR, dependencies, {
+    ...INPUT,
+    finalPurchases: [{ ...purchase, countsInDaily: false }],
+  });
+  assert.equal(changed.ok, false);
+  if (!changed.ok) assert.equal(changed.reason, "operation_conflict");
+  assert.deepEqual(calls.created, []);
+  assert.deepEqual(calls.close, []);
+});
+
+test("a new close uses the current classification for an omitted fixed purchase flag", async () => {
+  const { repository, movements, calls } = harness();
+  const purchase = { ...INPUT.finalPurchases[0]!, purpose: "fixed" };
+  const result = await closeMoneyDay(ACTOR, { periods: repository, movements }, {
+    ...INPUT,
+    finalPurchases: [purchase],
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.data.committedPurchases[0]?.countsInDaily, false);
+
+  const explicit = parseMoneyDayCloseInput({
+    ...INPUT,
+    finalPurchases: [{ ...purchase, countsInDaily: false }],
+  });
+  assert.equal(explicit.ok, true);
+  if (explicit.ok) {
+    assert.equal(calls.close[0]?.closeFingerprint, moneyDayCloseFingerprint(explicit.value, {
+      periodId: PERIOD_ID,
+      date: "2026-11-29",
+    }));
+  }
 });
 
 test("a changed request under the same operation conflicts", async () => {
