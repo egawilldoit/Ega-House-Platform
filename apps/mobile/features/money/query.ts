@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { todayQueryKeys } from '@/features/today/query';
 import { getMobileEgaApiClient, unwrapApiResult } from '@/lib/api/ega';
 
-const moneyKey = ['money'] as const;
+export const moneyKey = ['money'] as const;
 
 export function useMoneyState() {
   return useQuery({

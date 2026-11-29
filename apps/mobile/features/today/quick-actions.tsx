@@ -7,6 +7,7 @@ import {
   saveMobileDailyCheckin,
 } from '@/lib/api/checkins';
 import { getMobileEgaApiClient, unwrapApiResult } from '@/lib/api/ega';
+import { moneyKey } from '@/features/money/query';
 import { todayQueryKeys } from '@/features/today/query';
 import type { ExpenseCategory } from '@ega/domain/expenses';
 
@@ -59,6 +60,7 @@ export function useTodayQuickActions(localDate: string, timezone: string) {
       // first record, while failures keep the key for safe retries.
       setExpenseKey(createIdempotencyKey());
       queryClient.invalidateQueries({ queryKey: todayQueryKeys.all }).catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: moneyKey }).catch(() => undefined);
     },
     onError: (error) => {
       setReport(error instanceof Error ? error.message : 'Expense failed — retry keeps the same purchase.');
