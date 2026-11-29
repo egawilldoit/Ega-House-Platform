@@ -218,13 +218,15 @@ async function main() {
     console.log("[SAVINGS] deleted transfer excluded; earlier baseline preserved");
     // Fixture-only transition; production periods end through the final-day
     // close or the explicit rollover definition.
-    await sql.unsafe("ALTER TABLE public.money_periods DISABLE TRIGGER money_periods_close_transition_guard");
-    let endFirst;
-    try {
-      endFirst = await user(A, tx => tx.unsafe("UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1 RETURNING id", [period]));
-    } finally {
-      await sql.unsafe("ALTER TABLE public.money_periods ENABLE TRIGGER money_periods_close_transition_guard");
-    }
+    const endFirst = await sql.begin(async tx => {
+      await tx.unsafe("ALTER TABLE public.money_periods DISABLE TRIGGER money_periods_close_transition_guard");
+      const rows = await tx.unsafe(
+        "UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1 AND owner_user_id=$2 RETURNING id",
+        [period, A],
+      );
+      await tx.unsafe("ALTER TABLE public.money_periods ENABLE TRIGGER money_periods_close_transition_guard");
+      return rows;
+    });
     assert(endFirst.length===1, "first period ends before creating the next tracking period");
     const endedRebaseDenied = await user(A, tx => tx.unsafe("SELECT * FROM public.money_rebase_day_start_baseline($1)", [period]))
       .then(() => false, e => e.code === "P0001");

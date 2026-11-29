@@ -286,8 +286,10 @@ async function main() {
       "UPDATE public.money_periods SET active_date='2026-11-09', version=version+1 WHERE id=$1", [period])), "42501");
     await guard("direct update cannot rewind behind the retained close", () => user(A, tx => tx.unsafe(
       "UPDATE public.money_periods SET active_date='2026-11-08', version=version+1 WHERE id=$1", [period])), "42501");
-    await guard("direct update cannot end a period without its final close", () => user(A, tx => tx.unsafe(
-      "UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1", [period])));
+    await guard("authenticated callers cannot directly end periods", () => user(A, tx => tx.unsafe(
+      "UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1", [period])), "42501");
+    await guard("the transition trigger requires final close evidence even for a privileged write", () => sql.unsafe(
+      "UPDATE public.money_periods SET lifecycle='ended', version=version+1 WHERE id=$1", [period]));
     // Skipping Nov 10 to Nov 11 is now a normal calendar move, not a close.
     // The active date is written only by the definitions RPC so the day-start
     // baseline is refreshed in the same operation.
