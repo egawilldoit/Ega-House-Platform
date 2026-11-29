@@ -33,7 +33,8 @@ export function MoneyScreen() {
   const expense = useRecordMoneyExpense();
   const [pending, setPending] = useState<CreateMovementRequest | null>(null);
   const inFlight = useRef(false);
-  const locked = pending !== null;
+  const [confirmingDate, setConfirmingDate] = useState(false);
+  const locked = confirmingDate || pending !== null;
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<(typeof categories)[number][1]>('other');
   const [classification, setClassification] = useState<Classification | null>(null);
@@ -42,28 +43,35 @@ export function MoneyScreen() {
 
   async function saveExpense() {
     if (!state || inFlight.current) return;
-    let request = pending;
-    if (!request) {
-      const text = amount.trim();
-      const amountMinor = parseAmountMinor(Math.round(Number(text.replace(',', '.')) * 100));
-      if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(text) || !amountMinor.ok || !classification) {
-        setError('Enter a positive amount and choose Need or Want.');
-        return;
-      }
-      request = {
-        kind: 'expense',
-        bookingDate: state.localToday,
-        amountMinor: amountMinor.value,
-        category,
-        needVsWant: classification,
-        idempotencyKey: randomUUID(),
-      };
-    }
     inFlight.current = true;
-    setPending(request);
     setError(null);
     setReceipt(null);
     try {
+      let request = pending;
+      if (!request) {
+        const text = amount.trim();
+        const amountMinor = parseAmountMinor(Math.round(Number(text.replace(',', '.')) * 100));
+        if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(text) || !amountMinor.ok || !classification) {
+          setError('Enter a positive amount and choose Need or Want.');
+          return;
+        }
+        setConfirmingDate(true);
+        const { data: currentState } = await stateQuery.refetch({ throwOnError: true });
+        if (!currentState) {
+          setError('The booking date could not be confirmed. Try again.');
+          return;
+        }
+        request = {
+          kind: 'expense',
+          bookingDate: currentState.localToday,
+          amountMinor: amountMinor.value,
+          category,
+          needVsWant: classification,
+          idempotencyKey: randomUUID(),
+        };
+        setPending(request);
+        setConfirmingDate(false);
+      }
       const result = await expense.mutateAsync(request);
       if (!result.ok) {
         if (result.error.code === 'VALIDATION') {
@@ -80,6 +88,7 @@ export function MoneyScreen() {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Expense could not be confirmed.');
     } finally {
+      setConfirmingDate(false);
       inFlight.current = false;
     }
   }
@@ -127,7 +136,7 @@ export function MoneyScreen() {
                   disabled={locked} onPress={() => setClassification('want')} />
               </View>
               <Text style={styles.detail}>Booking date · {pending?.bookingDate ?? state.localToday}</Text>
-              <Button title={locked && error ? 'Retry expense' : 'Save expense'} onPress={() => void saveExpense()} loading={expense.isPending} />
+              <Button title={locked && error ? 'Retry expense' : 'Save expense'} onPress={() => void saveExpense()} loading={confirmingDate || expense.isPending} />
               {error ? <FeedbackBanner tone="danger" message={locked ? `${error} Retry to confirm this expense.` : error} /> : null}
               {receipt ? <FeedbackBanner tone="success" message={receipt} /> : null}
             </Card>

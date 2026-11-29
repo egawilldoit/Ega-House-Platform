@@ -580,9 +580,9 @@ test("continuity keeps the superseded range writable and adopts it explicitly", 
   expect(sourceInitialized.data?.lifecycle).toBe("superseded");
   expect(sourceInitialized.data?.opening_movement_id).not.toBeNull();
 
-  const rolloverPanel = page.locator("#money-rollover");
+  const rolloverPanel = page.getByRole("region", { name: "Period rollover", exact: true });
   await expect(
-    rolloverPanel.getByText(/calendar already continued into the period/),
+    rolloverPanel.getByRole("status").filter({ hasText: /calendar already continued into the period/ }),
   ).toBeVisible();
   await rolloverPanel
     .getByLabel("Acknowledge unverified/unclosed days (retained as provenance)")

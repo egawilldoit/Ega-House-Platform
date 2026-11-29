@@ -5,6 +5,7 @@ import { Button, FeedbackBanner, FormField } from '@/components/mobile/ui';
 import { MoneyScreen } from '../MoneyScreen';
 
 const mockSave = jest.fn();
+const mockRefetch = jest.fn();
 let mockToday = '2026-11-11';
 
 jest.mock('expo-crypto', () => ({
@@ -21,6 +22,7 @@ jest.mock('@/components/mobile/ui', () => ({
 
 jest.mock('../query', () => ({
   useMoneyState: () => ({
+    refetch: mockRefetch,
     data: {
       localToday: mockToday,
       dateResolution: { projectionCutoffDate: mockToday },
@@ -31,8 +33,9 @@ jest.mock('../query', () => ({
   useRecordMoneyExpense: () => ({ mutateAsync: mockSave }),
 }));
 
-test('a lost receipt retries the original expense after the local date changes', async () => {
-  mockToday = '2026-11-11';
+test('the first expense refreshes the booking date and a lost receipt retries that same date', async () => {
+  mockToday = '2026-11-10';
+  mockRefetch.mockResolvedValueOnce({ data: { localToday: '2026-11-11' } });
   mockSave.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValueOnce({
     ok: true,
     data: { replayed: true, movement: { amountMinor: 1250, bookingDate: '2026-11-11' } },
@@ -63,6 +66,7 @@ test('a lost receipt retries the original expense after the local date changes',
     category: 'other',
     needVsWant: 'need',
   };
+  expect(mockRefetch.mock.calls).toEqual([[{ throwOnError: true }]]);
   expect(mockSave.mock.calls).toEqual([[request], [request]]);
   expect(screen.root.findByType(FeedbackBanner).props.message).toBe('Saved 12.50 MAD for 2026-11-11.');
   await act(async () => { screen.unmount(); });
