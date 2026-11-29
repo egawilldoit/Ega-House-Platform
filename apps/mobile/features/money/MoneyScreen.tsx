@@ -31,9 +31,9 @@ export function MoneyScreen() {
   const cutoff = state?.dateResolution.projectionCutoffDate;
   const recent = useRecentMoneyMovements(cutoff);
   const expense = useRecordMoneyExpense();
-  const pending = useRef<CreateMovementRequest | null>(null);
+  const [pending, setPending] = useState<CreateMovementRequest | null>(null);
   const inFlight = useRef(false);
-  const [locked, setLocked] = useState(false);
+  const locked = pending !== null;
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<(typeof categories)[number][1]>('other');
   const [classification, setClassification] = useState<Classification | null>(null);
@@ -42,14 +42,15 @@ export function MoneyScreen() {
 
   async function saveExpense() {
     if (!state || inFlight.current) return;
-    if (!pending.current) {
+    let request = pending;
+    if (!request) {
       const text = amount.trim();
       const amountMinor = parseAmountMinor(Math.round(Number(text.replace(',', '.')) * 100));
       if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(text) || !amountMinor.ok || !classification) {
         setError('Enter a positive amount and choose Need or Want.');
         return;
       }
-      pending.current = {
+      request = {
         kind: 'expense',
         bookingDate: state.localToday,
         amountMinor: amountMinor.value,
@@ -58,24 +59,21 @@ export function MoneyScreen() {
         idempotencyKey: randomUUID(),
       };
     }
-    const request = pending.current;
     inFlight.current = true;
-    setLocked(true);
+    setPending(request);
     setError(null);
     setReceipt(null);
     try {
       const result = await expense.mutateAsync(request);
       if (!result.ok) {
         if (result.error.code === 'VALIDATION') {
-          pending.current = null;
-          setLocked(false);
+          setPending(null);
         }
         setError(result.error.message);
         return;
       }
       const saved = result.data;
-      pending.current = null;
-      setLocked(false);
+      setPending(null);
       setAmount('');
       setClassification(null);
       setReceipt(`Saved ${formatMad(saved.movement.amountMinor)} for ${saved.movement.bookingDate}.`);
@@ -128,7 +126,7 @@ export function MoneyScreen() {
                 <Button title="Want" variant={classification === 'want' ? 'primary' : 'secondary'}
                   disabled={locked} onPress={() => setClassification('want')} />
               </View>
-              <Text style={styles.detail}>Booking date · {pending.current?.bookingDate ?? state.localToday}</Text>
+              <Text style={styles.detail}>Booking date · {pending?.bookingDate ?? state.localToday}</Text>
               <Button title={locked && error ? 'Retry expense' : 'Save expense'} onPress={() => void saveExpense()} loading={expense.isPending} />
               {error ? <FeedbackBanner tone="danger" message={locked ? `${error} Retry to confirm this expense.` : error} /> : null}
               {receipt ? <FeedbackBanner tone="success" message={receipt} /> : null}
