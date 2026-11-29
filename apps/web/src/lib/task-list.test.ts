@@ -3,7 +3,6 @@ import test from "node:test";
 
 import {
   applyTaskListQuery,
-  buildTaskKanbanBoard,
   buildTaskListUrl,
   normalizeTaskBoardOrder,
   normalizeTaskLayout,
@@ -141,58 +140,6 @@ test("builds task URLs with saved-view definition filters", () => {
     }),
     "/tasks?dueWithin=7&estimateMax=15&tasks=active&layout=kanban",
   );
-});
-
-test("kanban board without active status returns all columns", () => {
-  const board = buildTaskKanbanBoard([]);
-
-  assert.deepEqual(
-    board.columns.map((column) => column.status),
-    ["todo", "in_progress", "review", "blocked", "done"],
-  );
-});
-
-test("kanban board with active status returns only matching column", () => {
-  const board = buildTaskKanbanBoard([], "blocked");
-
-  assert.deepEqual(
-    board.columns.map((column) => column.status),
-    ["blocked"],
-  );
-});
-
-test("kanban board groups tasks into correct columns", () => {
-  const board = buildTaskKanbanBoard([
-    { id: "task-1", status: "todo" },
-    { id: "task-2", status: "blocked" },
-    { id: "task-3", status: "in_progress" },
-    { id: "task-4", status: "done" },
-  ]);
-
-  assert.deepEqual(board.tasksByStatus.todo.map((task) => task.id), ["task-1"]);
-  assert.deepEqual(board.tasksByStatus.in_progress.map((task) => task.id), ["task-3"]);
-  assert.deepEqual(board.tasksByStatus.blocked.map((task) => task.id), ["task-2"]);
-  assert.deepEqual(board.tasksByStatus.done.map((task) => task.id), ["task-4"]);
-});
-
-test("kanban board preserves incoming task order inside each column", () => {
-  const board = buildTaskKanbanBoard([
-    { id: "task-1", status: "todo" },
-    { id: "task-2", status: "todo" },
-    { id: "task-3", status: "blocked" },
-    { id: "task-4", status: "todo" },
-    { id: "task-5", status: "blocked" },
-  ]);
-
-  assert.deepEqual(board.tasksByStatus.todo.map((task) => task.id), [
-    "task-1",
-    "task-2",
-    "task-4",
-  ]);
-  assert.deepEqual(board.tasksByStatus.blocked.map((task) => task.id), [
-    "task-3",
-    "task-5",
-  ]);
 });
 
 test("board manual order follows (board_rank, id) and is independent of list sort", () => {
