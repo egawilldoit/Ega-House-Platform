@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, cache } from "react";
-import { CalendarDays } from "lucide-react";
 
 import {
   buildProjectProgress,
@@ -299,19 +298,7 @@ export default async function ProjectDetailPage({
   const baseProjectsHref =
     activeView === "active" ? "/tasks/projects" : `/tasks/projects?view=${activeView}`;
   const projectPath = `/tasks/projects/${project.slug}`;
-  // The project calendar is the canonical Tasks calendar with the project
-  // filter applied, so there is exactly one calendar range read and one drag
-  // reschedule owner rather than a second project-only implementation.
-  const projectCalendarHref = buildTaskListUrl("/tasks", {
-    project: project.id,
-    status: activeStatus,
-    priority: activePriority,
-    due: activeDueFilter,
-    sort: activeSort,
-    view: activeView,
-    layout: "calendar",
-    cal: "month",
-  });
+  const projectTasksHref = buildTaskListUrl("/tasks", { project: project.id });
   const deleteHref =
     activeView === "active" ? `${projectPath}/delete` : `${projectPath}/delete?view=${activeView}`;
 
@@ -452,11 +439,10 @@ export default async function ProjectDetailPage({
             </button>
           </form>
           <Link
-            href={projectCalendarHref}
-            className="btn-instrument btn-instrument-muted flex h-8 items-center gap-2 px-4"
+            href={projectTasksHref}
+            className="btn-instrument btn-instrument-muted flex h-8 items-center px-4"
           >
-            <CalendarDays className="h-4 w-4" aria-hidden="true" />
-            Calendar
+            View project tasks
           </Link>
           <Link
             href={baseProjectsHref}

@@ -1,3 +1,4 @@
+import type { CalendarSyncStatusView } from "@ega/application/calendar-sync/service";
 import { ExternalLink } from "lucide-react";
 
 import {
@@ -23,14 +24,16 @@ const HERMES_EXECUTION_DOC =
  */
 export function IntegrationsSettings({
   calendar,
+  syncStatus,
   agents,
 }: {
   calendar: CalendarIntegrationSettingsView;
+  syncStatus: CalendarSyncStatusView | null;
   agents: AgentRegistryList;
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <CalendarIntegrationCard settings={calendar} />
+      <CalendarIntegrationCard settings={calendar} syncStatus={syncStatus} />
       <AgentSettings registry={agents} />
 
       <Card>

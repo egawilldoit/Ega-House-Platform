@@ -22,17 +22,16 @@ type SyncResponse =
   | { ok: true; status: CalendarSyncStatusView }
   | { ok: false; error: string; reason?: string };
 
-const CONNECT_HREF =
-  "/api/integrations/google-calendar/connect?returnTo=/tasks";
-
 function countLabel(value: number) {
   return new Intl.NumberFormat("en").format(value);
 }
 
 export function TaskCalendarSyncPanel({
   initialStatus,
+  returnTo = "/tasks",
 }: {
   initialStatus: CalendarSyncStatusView;
+  returnTo?: "/tasks" | "/settings";
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [busy, setBusy] = useState<SyncAction | null>(null);
@@ -267,7 +266,7 @@ export function TaskCalendarSyncPanel({
 
           {!connected || needsReconnect ? (
             <Link
-              href={CONNECT_HREF}
+              href={`/api/integrations/google-calendar/connect?returnTo=${returnTo}`}
               className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "gap-2")}
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />

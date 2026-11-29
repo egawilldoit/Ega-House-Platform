@@ -73,6 +73,22 @@ test("Calendar sync panel shows connect link and no fabricated counts when disco
   assert.doesNotMatch(markup, /calendar-sync-counts/);
 });
 
+test("Calendar recovery reconnects back to Settings when used there", () => {
+  const initialStatus = status();
+  const markup = renderToStaticMarkup(
+    React.createElement(TaskCalendarSyncPanel, {
+      initialStatus: {
+        ...initialStatus,
+        connection: { ...initialStatus.connection, needsReconnect: true },
+      },
+      returnTo: "/settings",
+    }),
+  );
+
+  assert.match(markup, /Reconnect Google Calendar/);
+  assert.match(markup, /returnTo=\/settings/);
+});
+
 test("Calendar sync panel renders a compact single-line summary when idle and healthy", () => {
   const markup = renderToStaticMarkup(
     React.createElement(TaskCalendarSyncPanel, {

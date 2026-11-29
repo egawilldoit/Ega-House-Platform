@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/card";
 import { getShellIdentity } from "@/lib/workspace-shell";
 import { isAuthServiceError } from "@/lib/services/auth-service";
+import { getWebCalendarSyncStatus } from "@/lib/services/calendar-sync-engine";
 import { getCalendarIntegrationSettings } from "@/lib/services/calendar-settings-service";
 import { listAgentRegistry } from "@/lib/services/agent-registry-service";
 import {
@@ -204,9 +205,10 @@ async function IntegrationsTab({
   error: string | null;
   errorCode?: GoogleCalendarOAuthFailureCode;
 }) {
-  const [calendar, agents] = await Promise.all([
+  const [calendar, agents, sync] = await Promise.all([
     getCalendarIntegrationSettings(),
     listAgentRegistry(),
+    getWebCalendarSyncStatus(process.env.APP_URL?.trim() || "http://localhost").catch(() => null),
   ]);
   const calendarError =
     getGoogleCalendarOAuthFailureMessage(errorCode, error ?? undefined) ??
@@ -220,7 +222,11 @@ async function IntegrationsTab({
           {extraError}
         </div>
       ) : null}
-      <IntegrationsSettings calendar={calendar.data} agents={agents} />
+      <IntegrationsSettings
+        calendar={calendar.data}
+        agents={agents}
+        syncStatus={sync?.ok ? sync.data : null}
+      />
     </div>
   );
 }

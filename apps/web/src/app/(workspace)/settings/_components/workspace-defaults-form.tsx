@@ -5,18 +5,13 @@ import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 
 type WorkspaceDefaults = Pick<
   UserPreferences,
-  "launchPage" | "taskLayout" | "taskOpenMode"
+  "launchPage" | "taskOpenMode"
 >;
 
 const LAUNCH_OPTIONS = [
   { value: "home", label: "Home", description: "Overview and current focus." },
   { value: "today", label: "Today", description: "The daily execution plan." },
   { value: "tasks", label: "Tasks", description: "The full work inventory." },
-] as const;
-
-const LAYOUT_OPTIONS = [
-  { value: "list", label: "List", description: "Dense, sortable rows." },
-  { value: "kanban", label: "Kanban", description: "Status columns you can scan across." },
 ] as const;
 
 const OPEN_MODE_OPTIONS = [
@@ -50,17 +45,6 @@ export function WorkspaceDefaultsForm({
         options={LAUNCH_OPTIONS}
         idPrefix="preferences-launch"
         columns="three"
-        layout="stack"
-      />
-
-      <ChoiceGroup
-        name="taskLayout"
-        legend="Default task layout"
-        description="Used when the Tasks view has no explicit layout in its address."
-        value={preferences.taskLayout}
-        options={LAYOUT_OPTIONS}
-        idPrefix="preferences-layout"
-        columns="two"
         layout="stack"
       />
 
