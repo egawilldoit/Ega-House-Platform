@@ -5,10 +5,11 @@ import {
   type ExpenseCategory,
   type ExpenseNeedVsWant,
 } from "./expenses";
-import type {
-  MoneyDirection,
-  MoneyKind,
-  MoneyPurpose,
+import {
+  parseCreateMovementInput,
+  type MoneyDirection,
+  type MoneyKind,
+  type MoneyPurpose,
 } from "./money";
 import { isIsoDate, isValidIANATimeZone } from "./time-context";
 
@@ -1357,6 +1358,23 @@ function cashKindFor(
   return null;
 }
 
+export function moneyImportMovementInput(snapshotId: string, entry: MoneyImportCandidate) {
+  return {
+    kind: entry.kind,
+    direction: entry.direction,
+    amountMinor: entry.amountMinor,
+    category: entry.category,
+    note: entry.note,
+    merchant: entry.merchant,
+    needVsWant: entry.needVsWant,
+    purpose: entry.purpose,
+    countsInDaily: entry.countsInDaily,
+    bookingDate: entry.bookingDate,
+    occurredAt: null,
+    idempotencyKey: moneyImportMovementKey(snapshotId, entry.sourceRowId),
+  };
+}
+
 function buildLedgerCandidate(input: Readonly<{
   row: MoneyImportSourceRow;
   classification: MoneyImportClassification;
@@ -1642,43 +1660,46 @@ function buildLedgerCandidate(input: Readonly<{
   );
   if (match.discrepancy) discrepancies.push(match.discrepancy);
 
-  return {
-    candidate: candidate(row, {
-      ...base,
-      classification,
-      action: match.action,
+  const planned = candidate(row, {
+    ...base,
+    classification,
+    action: match.action,
+    kind,
+    direction: sourceDirection,
+    amountMinor: magnitude,
+    signedEffectMinor: moneyImportSignedEffectMinor({
       kind,
       direction: sourceDirection,
       amountMinor: magnitude,
-      signedEffectMinor: moneyImportSignedEffectMinor({
-        kind,
-        direction: sourceDirection,
-        amountMinor: magnitude,
-      }),
-      bookingDate: date,
-      category,
-      needVsWant,
-      purpose,
-      countsInDaily,
-      merchant,
-      note,
-      description,
-      provenance,
-      link: match.targetMovementId
-        ? {
-            target: "movement",
-            id: match.targetMovementId,
-            evidence: "matched_target",
-          }
-        : null,
-      targetMovementId: match.targetMovementId,
-      targetMovementIdempotencyKey: match.targetMovementIdempotencyKey,
-      countsTowardCashEquation: true,
-      reason: match.reason,
     }),
-    discrepancies,
-    reportedClosing: null,
-  };
+    bookingDate: date,
+    category,
+    needVsWant,
+    purpose,
+    countsInDaily,
+    merchant,
+    note: sourceNote,
+    description,
+    provenance,
+    link: match.targetMovementId
+      ? {
+          target: "movement",
+          id: match.targetMovementId,
+          evidence: "matched_target",
+        }
+      : null,
+    targetMovementId: match.targetMovementId,
+    targetMovementIdempotencyKey: match.targetMovementIdempotencyKey,
+    countsTowardCashEquation: true,
+    reason: match.reason,
+  });
+  if (planned.action === "insert") {
+    const parsed = parseCreateMovementInput(moneyImportMovementInput(snapshot.snapshotId, planned));
+    if (!parsed.ok) {
+      return unresolved("invalid_movement_input", parsed.message, "invalid_movement_input");
+    }
+  }
+  return { candidate: planned, discrepancies, reportedClosing: null };
 }
 
 function buildCoffeeCandidate(input: Readonly<{
@@ -2720,6 +2741,7 @@ export function buildMoneyImportManifest(
     void targetMovementId;
   }
 
+  const coffeeClaims = new Map<string, string>();
   for (const entry of classified) {
     const { row, classification } = entry;
     if (entry.sheetBlock) continue;
@@ -2732,7 +2754,31 @@ export function buildMoneyImportManifest(
         target,
         monthEnd,
       });
-      const linkedExpenseId = built.candidate.coffeeVisit?.targetMovementId;
+      const visit = built.candidate.coffeeVisit;
+      const linkedExpenseId = visit?.targetMovementId;
+      const existingPurchase = built.candidate.action === "skip"
+        ? target.coffeeVisits.find((item) =>
+            item.visitKey === moneyImportCoffeeVisitKey(snapshot.snapshotId, row.sourceRowId))
+          ?.expenseIds[0]
+        : undefined;
+      const purchaseId = linkedExpenseId ?? existingPurchase;
+      const purchaseClaim = purchaseId
+        ? `existing:${purchaseId}`
+        : visit?.linkedSourceRowId ? `source:${visit.linkedSourceRowId}` : null;
+      if (purchaseClaim) {
+        const previous = coffeeClaims.get(purchaseClaim);
+        if (previous) {
+          pushDiscrepancy({
+            id: `duplicate_coffee_purchase_claim:${row.sourceRowId}`,
+            severity: "blocking",
+            code: "duplicate_coffee_purchase_claim",
+            message: "Only one coffee row may claim a purchase.",
+            sourceRowIds: [previous, row.sourceRowId],
+          });
+        } else {
+          coffeeClaims.set(purchaseClaim, row.sourceRowId);
+        }
+      }
       const existingVisit = linkedExpenseId
         ? target.coffeeVisits.find((visit) => visit.expenseIds.includes(linkedExpenseId))
         : undefined;

@@ -7,6 +7,7 @@ import {
   moneyImportCashEquation,
   moneyImportCoffeeVisitKey,
   moneyImportMovementKey,
+  moneyImportMovementInput,
   moneyImportMovementClassificationMatches,
   moneyImportTargetDrift,
   parseMoneyImportCutover,
@@ -867,23 +868,7 @@ async function executeApply(input: Readonly<{
         const created = await createMovement(
           actor,
           deps.movements,
-          {
-            kind: entry.kind,
-            direction: entry.direction,
-            amountMinor: entry.amountMinor,
-            category: entry.category,
-            note: entry.note,
-            merchant: entry.merchant,
-            needVsWant: entry.needVsWant,
-            purpose: entry.purpose,
-            countsInDaily: entry.countsInDaily,
-            bookingDate: entry.bookingDate,
-            occurredAt: null,
-            idempotencyKey: moneyImportMovementKey(
-              receipt.snapshotId,
-              entry.sourceRowId,
-            ),
-          },
+          moneyImportMovementInput(receipt.snapshotId, entry),
           { periods: deps.periods },
         );
         if (!created.ok) {

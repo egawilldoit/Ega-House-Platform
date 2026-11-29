@@ -1215,6 +1215,49 @@ test("B6 a coffee link to a groceries expense is a blocking preview and never st
   });
 });
 
+test("preview blocks competing coffee purchases and invalid movement text before any writes", async (t) => {
+  for (const blocker of ["duplicate_coffee_purchase_claim", "invalid_movement_input"]) {
+    await t.test(blocker, async () => {
+      const harness = createImportHarness();
+      const input = novemberWorkbookInput();
+      const rows = input.rows as Array<{ sourceRowId: string; rowIndex: number; raw: Record<string, unknown> }>;
+      if (blocker === "duplicate_coffee_purchase_claim") {
+        const coffee = rows.find((row) => row.sourceRowId === "C1")!;
+        rows.push({ ...coffee, sourceRowId: "C2", rowIndex: 3 });
+      } else {
+        rows.find((row) => row.sourceRowId === "L7")!.raw.merchant = "x".repeat(121);
+      }
+      const source = createMoneyImportSnapshot(input);
+      const preview = await previewNovemberImport(IMPORT_ACTOR, harness.deps, previewRequest(source));
+      assert.ok(preview.ok);
+      assert.ok(preview.data.manifest.blockers.includes(blocker));
+      const applied = await applyNovemberImport(
+        IMPORT_ACTOR,
+        harness.deps,
+        applyRequest(source, approvalFrom(preview.data)),
+      );
+      assert.equal(applied.ok, false);
+      assert.deepEqual(writeCounts(harness), { adoption: 0, movement: 0, period: 0, visit: 0 });
+    });
+  }
+});
+
+test("apply preserves a description-only ledger row as the movement note", async () => {
+  const harness = createImportHarness();
+  const input = novemberWorkbookInput();
+  const rows = input.rows as Array<{ sourceRowId: string; raw: Record<string, unknown> }>;
+  const groceries = rows.find((row) => row.sourceRowId === "L7")!;
+  groceries.raw.description = groceries.raw.note;
+  delete groceries.raw.note;
+  const source = createMoneyImportSnapshot(input);
+  const preview = await previewNovemberImport(IMPORT_ACTOR, harness.deps, previewRequest(source));
+  assert.ok(preview.ok);
+  const applied = await applyNovemberImport(IMPORT_ACTOR, harness.deps, applyRequest(source, approvalFrom(preview.data)));
+  assert.ok(applied.ok);
+  assert.equal(applied.data.status, "adopted");
+  assert.equal(harness.state.movements.find((row) => row.category === "groceries")?.note, "Groceries");
+});
+
 test("an extra target movement in the period forces review_needed, never adopted", async () => {
   const harness = createImportHarness();
   const extra = harness.seedMovement({

@@ -402,6 +402,11 @@ export function createImportHarness(): ImportHarness {
     },
     async createVisit(actor, input: MoneyCoffeeVisitCreateInput) {
       state.writes.visit += 1;
+      const purchaseAlreadyLinked = state.visits.some(
+        (visit) => visit.ownerUserId === actor.userId &&
+          visit.lines.some((line) => input.values.expenseIds.includes(line.expenseId)),
+      );
+      if (purchaseAlreadyLinked) return { ok: false, error: { code: "conflict" } };
       const visit: StoredVisit = {
         id: nextId(),
         ownerUserId: actor.userId,
