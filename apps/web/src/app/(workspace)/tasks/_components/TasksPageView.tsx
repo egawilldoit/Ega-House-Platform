@@ -14,13 +14,14 @@ import {
   bulkTaskArchiveAction,
 } from "@/app/(workspace)/tasks/actions";
 import { switchTimerAction } from "@/app/(workspace)/timer/actions";
-import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterPill } from "@/components/ui/filter-pill";
 import { buildTaskListUrl } from "@/lib/task-list";
+import { isTaskCompletedStatus } from "@/lib/task-domain";
 import { formatDisplayCount } from "@/lib/presentation-format";
 import type { TasksPageModel } from "../_lib/tasks-page-model";
+import { buildTaskTriageChips } from "../_lib/task-triage-chips";
 import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
 import { TASK_SUBTASK_ACTIONS } from "@/lib/task-subtask-actions";
 import { TASK_COMMENT_ACTIONS } from "@/lib/task-comment-actions";
@@ -86,6 +87,29 @@ export function TasksPageView({
   };
 
   const hasAnyTasks = summary.total > 0;
+  const hasActiveFilters =
+    parsed.view.filters.length > 0 ||
+    parsed.view.search !== "" ||
+    parsed.view.activeOnly ||
+    Boolean(parsed.projectParam);
+  const triageChips =
+    activeTab === "active"
+      ? buildTaskTriageChips({
+          basePath: "/tasks",
+          filters: taskUrlFilters,
+          activeStatus: parsed.activeStatus,
+          activeDueFilter: parsed.activeDueFilter,
+          counts: {
+            // `tasks=active` excludes completed work, so the count matches the
+            // list the chip links to.
+            active: tasks.filter((task) => !isTaskCompletedStatus(task.status)).length,
+            inProgress: model.inProgressCount,
+            overdue: model.overdueCount,
+            dueToday: model.dueTodayCount,
+            blocked: model.blockedCount,
+          },
+        })
+      : [];
 
   const emptyState = (
     <EmptyState
@@ -155,19 +179,31 @@ export function TasksPageView({
             ))}
           </div>
 
-          <p
-            className="min-w-0 truncate text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-tertiary)]"
+          <div
+            className="flex min-w-0 flex-wrap items-center gap-1.5"
             data-testid="tasks-summary"
+            role="group"
+            aria-label="Task triage filters"
           >
-            {activeTab === "inbox"
-              ? `${formatDisplayCount(inboxIdeas.length)} captured`
-              : `${formatDisplayCount(summary.active)} active · ${formatDisplayCount(
-                  model.inProgressCount,
-                )} in progress · ${formatDisplayCount(model.overdueCount)} overdue`}
-          </p>
-
-          <div className="ml-auto flex items-center gap-2">
-            <TasksNewTaskButton testId="tasks-new-task" />
+            {activeTab === "active" ? (
+              triageChips.map((chip) => (
+                <FilterPill
+                  key={chip.key}
+                  href={chip.href}
+                  label={`${chip.label} ${formatDisplayCount(chip.count)}`}
+                  active={chip.active}
+                  ariaCurrent={chip.active ? "page" : undefined}
+                />
+              ))
+            ) : (
+              <span className="min-w-0 truncate text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-tertiary)]">
+                {activeTab === "inbox"
+                  ? `${formatDisplayCount(inboxIdeas.length)} captured`
+                  : `${formatDisplayCount(summary.active)} active · ${formatDisplayCount(
+                      model.inProgressCount,
+                    )} in progress · ${formatDisplayCount(model.overdueCount)} overdue`}
+              </span>
+            )}
           </div>
         </div>
 
@@ -186,6 +222,15 @@ export function TasksPageView({
         ) : (
           <>
             <TaskFilterBar
+              // The controls are uncontrolled (defaultValue), so a triage chip
+              // navigation must remount them to show the new URL state.
+              key={[
+                parsed.view.search,
+                parsed.activeStatus ?? "",
+                parsed.projectParam ?? "",
+                parsed.activeDueFilter,
+                parsed.view.activeOnly ? "active" : "",
+              ].join("|")}
               view={activeTab === "archived" ? "archived" : "active"}
               search={parsed.view.search}
               status={parsed.activeStatus}
@@ -193,6 +238,8 @@ export function TasksPageView({
               due={parsed.activeDueFilter}
               projects={projects}
               returnTo={activeTab === "archived" ? tabHref("archived") : "/tasks"}
+              hasActiveFilters={hasActiveFilters}
+              activeTasksOnly={parsed.view.activeOnly}
             />
 
             {tasks.length === 0 ? (

@@ -49,6 +49,7 @@ import { getWebTimeContext } from "@/lib/services/time-context-service";
 import {
   getTodayLocalIsoDate,
   isTaskDueSoon,
+  isTaskDueToday,
   isTaskOverdue,
 } from "@/lib/task-due-date";
 import { normalizeTimelineZoom, resolveTimelineRange } from "@/lib/task-timeline";
@@ -375,6 +376,9 @@ export async function getTasksPageModel(
   const dueSoonCount = tasks.filter((t) =>
     isTaskDueSoon(t.due_date, t.status, accountLocalDate ?? undefined),
   ).length;
+  const dueTodayCount = tasks.filter((t) =>
+    isTaskDueToday(t.due_date, t.status, accountLocalDate ?? undefined),
+  ).length;
 
   // The selected task may be outside the current list filters (archived tab,
   // project filter, timeline window), so always load the drawer projection by
@@ -489,6 +493,7 @@ export async function getTasksPageModel(
     blockedCount,
     overdueCount,
     dueSoonCount,
+    dueTodayCount,
     groups,
     filteredTotal,
     loadedCount,

@@ -11,6 +11,7 @@ import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PriorityIcon } from "@/components/ui/priority-icon";
 import { StatusIcon } from "@/components/ui/status-icon";
 import { TaskDueDateLabel } from "@/components/tasks/task-due-date-label";
+import { useUndoToast } from "@/components/ui/use-undo-toast";
 import { formatTaskScheduleSummary } from "@/lib/calendar-schedule-draft";
 import { useDisplayTimezone } from "@/lib/hooks/use-display-timezone";
 import { buildTaskDrawerLink } from "@/lib/task-drawer-url";
@@ -82,12 +83,19 @@ export function TaskList({
 }: TaskListProps) {
   const router = useRouter();
   const accountTimeZone = useDisplayTimezone();
+  const { showUndo } = useUndoToast();
   const listRef = useRef<HTMLUListElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  // Tasks completed from this list leave it immediately. Hiding is keyed by the
+  // list URL so a completed task only disappears from the query it was
+  // completed in; the Undo toast owns the inverse.
+  const [hiddenByList, setHiddenByList] = useState<Record<string, string[]>>({});
   const [isPending, startTransition] = useTransition();
 
-  const visibleIds = tasks.map((task) => task.id);
+  const hiddenTaskIds = hiddenByList[returnTo] ?? [];
+  const visibleTasks = tasks.filter((task) => !hiddenTaskIds.includes(task.id));
+  const visibleIds = visibleTasks.map((task) => task.id);
   const selectedVisibleIds = selectedIds.filter((id) => visibleIds.includes(id));
   const allSelected =
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
@@ -115,9 +123,81 @@ export function TaskList({
     [router],
   );
 
+  const showTask = useCallback(
+    (taskId: string) => {
+      setHiddenByList((current) => ({
+        ...current,
+        [returnTo]: (current[returnTo] ?? []).filter((id) => id !== taskId),
+      }));
+    },
+    [returnTo],
+  );
+
+  const hideTask = useCallback(
+    (taskId: string) => {
+      setHiddenByList((current) => {
+        const ids = current[returnTo] ?? [];
+        return {
+          ...current,
+          [returnTo]: ids.includes(taskId) ? ids : [...ids, taskId],
+        };
+      });
+    },
+    [returnTo],
+  );
+
+  /**
+   * Complete one row from the Active list.
+   *
+   * The row leaves the list immediately. The server still owns the write, and
+   * the Undo toast only reports success after an authorised inverse really
+   * applied; a rejected write restores the row and shows its error instead.
+   */
+  const completeTask = useCallback(
+    (task: TaskRecord) => {
+      const previousStatus = task.status;
+      setMessage(null);
+      hideTask(task.id);
+      startTransition(async () => {
+        const result = await bulkActions.bulkFieldAction({
+          taskIds: [task.id],
+          field: "status",
+          value: "done",
+          returnTo,
+        });
+        if (result.applied === 0) {
+          showTask(task.id);
+          setMessage(result.errorMessage ?? summarize(result));
+          return;
+        }
+        router.refresh();
+        showUndo({
+          message: `Task completed: ${task.title}`,
+          undo: async () => {
+            const reverted = await bulkActions.bulkFieldAction({
+              taskIds: [task.id],
+              field: "status",
+              value: previousStatus,
+              returnTo,
+            });
+            if (reverted.applied === 0) return "failure";
+            showTask(task.id);
+            router.refresh();
+            return "success";
+          },
+        });
+      });
+    },
+    [bulkActions, hideTask, returnTo, router, showTask, showUndo],
+  );
+
   const toggleComplete = useCallback(
     (task: TaskRecord) => {
       const completed = isTaskCompletedStatus(task.status);
+      if (!completed && view === "active") {
+        completeTask(task);
+        return;
+      }
       runBulk(
         () =>
           bulkActions.bulkFieldAction({
@@ -129,11 +209,11 @@ export function TaskList({
         false,
       );
     },
-    [bulkActions, returnTo, runBulk],
+    [bulkActions, completeTask, returnTo, runBulk, view],
   );
 
   const runCompleteSelected = useCallback(() => {
-    const targets = tasks.filter(
+    const targets = visibleTasks.filter(
       (task) =>
         selectedVisibleIds.includes(task.id) &&
         !isTaskCompletedStatus(task.status),
@@ -147,7 +227,7 @@ export function TaskList({
         returnTo,
       }),
     );
-  }, [bulkActions, returnTo, runBulk, selectedVisibleIds, tasks]);
+  }, [bulkActions, returnTo, runBulk, selectedVisibleIds, visibleTasks]);
 
   const runArchiveSelected = useCallback(() => {
     const archived = view === "archived";
@@ -200,12 +280,12 @@ export function TaskList({
     }
     if (event.key === " ") {
       event.preventDefault();
-      const task = tasks[index];
+      const task = visibleTasks[index];
       if (task) toggle(task.id);
       return;
     }
     if (event.key === "Enter") {
-      const task = tasks[index];
+      const task = visibleTasks[index];
       if (task) {
         event.preventDefault();
         router.push(buildTaskDrawerLink(returnTo, task.id), { scroll: false });
@@ -213,7 +293,7 @@ export function TaskList({
     }
   };
 
-  const anyCompleteTarget = tasks.some(
+  const anyCompleteTarget = visibleTasks.some(
     (task) =>
       selectedVisibleIds.includes(task.id) &&
       !isTaskCompletedStatus(task.status),
@@ -298,7 +378,7 @@ export function TaskList({
         className="divide-y divide-[var(--ega-divider)]"
         onKeyDown={handleKeyDown}
       >
-        {tasks.map((task, index) => {
+        {visibleTasks.map((task, index) => {
           const completed = isTaskCompletedStatus(task.status);
           const selected = selectedIds.includes(task.id);
           const drawerHref = buildTaskDrawerLink(returnTo, task.id);

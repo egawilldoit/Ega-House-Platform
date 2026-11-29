@@ -35,6 +35,7 @@ vi.mock("@/components/tasks/task-due-date-label", () => ({
 
 import type { BulkTaskResult } from "@/lib/services/task-bulk-service";
 import type { TaskRecord } from "@/lib/services/task-service";
+import { ToastProvider } from "@/components/ui/toast-provider";
 import { TaskList } from "./task-list";
 
 function buildTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
@@ -123,14 +124,16 @@ async function render(
 ) {
   await act(async () => {
     root.render(
-      <TaskList
-        tasks={tasks}
-        returnTo="/tasks?view=active"
-        view={view}
-        bulkActions={{ bulkFieldAction, bulkArchiveAction }}
-        unarchiveAction={unarchiveAction}
-        timerAction={timerAction}
-      />,
+      <ToastProvider>
+        <TaskList
+          tasks={tasks}
+          returnTo="/tasks?view=active"
+          view={view}
+          bulkActions={{ bulkFieldAction, bulkArchiveAction }}
+          unarchiveAction={unarchiveAction}
+          timerAction={timerAction}
+        />
+      </ToastProvider>,
     );
   });
   return { bulkFieldAction, bulkArchiveAction, unarchiveAction };
@@ -172,7 +175,7 @@ describe("TaskList", () => {
     expect(titleSpan?.getAttribute("title")).toBeNull();
   });
 
-  it("completes a task from its status checkbox", async () => {
+  it("completes a task from its status checkbox and removes it from the active list", async () => {
     const { bulkFieldAction } = await render([buildTask()]);
 
     await click(container.querySelector('[data-testid="task-status-task-1"]')!);
@@ -183,6 +186,56 @@ describe("TaskList", () => {
       value: "done",
       returnTo: "/tasks?view=active",
     });
+    expect(container.querySelectorAll("li[data-task-row]").length).toBe(0);
+    expect(container.textContent).toContain(
+      "Task completed: Draft weekly execution review",
+    );
+  });
+
+  it("undoes a completion and restores the row with its previous status", async () => {
+    const { bulkFieldAction } = await render([
+      buildTask({ status: "in_progress" }),
+    ]);
+
+    await click(container.querySelector('[data-testid="task-status-task-1"]')!);
+    expect(container.querySelectorAll("li[data-task-row]").length).toBe(0);
+
+    const undo = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Undo",
+    );
+    expect(undo).not.toBeUndefined();
+
+    await act(async () => {
+      undo!.click();
+      await Promise.resolve();
+    });
+
+    expect(bulkFieldAction).toHaveBeenNthCalledWith(2, {
+      taskIds: ["task-1"],
+      field: "status",
+      value: "in_progress",
+      returnTo: "/tasks?view=active",
+    });
+    expect(container.querySelectorAll("li[data-task-row]").length).toBe(1);
+    expect(container.textContent).toContain("Draft weekly execution review");
+  });
+
+  it("restores the row when the completion is rejected", async () => {
+    const denied: BulkTaskResult = {
+      operationId: null,
+      field: "status",
+      applied: 0,
+      results: [{ taskId: "task-1", outcome: "error", message: "Not allowed" }],
+      undoable: false,
+      errorMessage: "You cannot complete this task.",
+    };
+    await render([buildTask()], {
+      bulkFieldAction: vi.fn(async () => denied),
+    });
+
+    await click(container.querySelector('[data-testid="task-status-task-1"]')!);
+
+    expect(container.querySelectorAll("li[data-task-row]").length).toBe(1);
   });
 
   it("shows a rejected completion checkbox action even with no rows selected", async () => {
