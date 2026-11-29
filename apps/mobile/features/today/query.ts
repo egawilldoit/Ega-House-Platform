@@ -1,3 +1,5 @@
+import type { UpdateWorkBlockStatusInput } from "@ega/contracts";
+import { getMobileEgaApiClient, unwrapApiResult } from "@/lib/api/ega";
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -88,5 +90,27 @@ export function useClearTodayCompletedMutation() {
         // Best-effort background refresh.
       });
     },
+  });
+}
+
+export function useWorkBlockAssignmentMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ blockId, taskId, remove }: { blockId: string; taskId: string; remove?: boolean }) => {
+      const api = getMobileEgaApiClient().today;
+      return unwrapApiResult(await (remove ? api.unassignBlockTask(blockId, taskId) : api.assignBlockTask(blockId, { taskId })));
+    },
+    onSuccess: () => invalidateTodayAndTaskCaches(queryClient),
+  });
+}
+
+export function useWorkBlockStatusMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ blockId, action }: { blockId: string } & UpdateWorkBlockStatusInput) =>
+      unwrapApiResult(await getMobileEgaApiClient().today.updateBlockStatus(blockId, { action })),
+    onSuccess: () => invalidateTodayAndTaskCaches(queryClient),
   });
 }

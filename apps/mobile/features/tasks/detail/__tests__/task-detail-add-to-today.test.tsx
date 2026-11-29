@@ -49,6 +49,7 @@ jest.mock('@/lib/api/today', () => {
   return {
     ...actual,
     addMobileTaskToToday: jest.fn(),
+    fetchMobileToday: jest.fn(async () => ({})),
   };
 });
 

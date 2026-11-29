@@ -1,3 +1,6 @@
+import type { StartTimerInput } from "@ega/contracts";
+import type { TimerWorkspaceState } from "@ega/contracts/mobile";
+import { getMobileEgaApiClient, unwrapApiResult } from "@/lib/api/ega";
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { taskQueryKeys } from '@/features/tasks/query';
@@ -66,5 +69,24 @@ export function useStopTimerMutation() {
     onError: () => {
       reconcileTimerWorkspace(queryClient);
     },
+  });
+}
+
+export function useWorkBlockTimerMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: StartTimerInput & { sessionId?: string }) => {
+      const timer = getMobileEgaApiClient().timer;
+      return unwrapApiResult(await (input.sessionId
+        ? timer.switch({ ...input, sessionId: input.sessionId })
+        : timer.start(input.taskId, input.workBlockId)));
+    },
+    onSuccess: (response) => {
+      queryClient.setQueryData<TimerWorkspaceState>(timerQueryKeys.workspace(), (current) =>
+        current && { ...current, activeSession: response.activeSession });
+      invalidateTimerDependentCaches(queryClient);
+    },
+    onError: () => reconcileTimerWorkspace(queryClient),
   });
 }

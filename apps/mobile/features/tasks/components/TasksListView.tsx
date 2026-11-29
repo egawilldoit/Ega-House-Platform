@@ -1,3 +1,4 @@
+import { useTodayWorkspaceQuery } from '@/features/today/query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { router } from 'expo-router';
@@ -131,6 +132,11 @@ export function TasksListView() {
   const [updatingTaskIds, setUpdatingTaskIds] = useState<Record<string, boolean>>({});
   const [taskErrors, setTaskErrors] = useState<Record<string, string | undefined>>({});
 
+  const schedule = useTodayWorkspaceQuery().data?.dailySchedule;
+  const workBlockTitles = useMemo(() => {
+    const titles = new Map(schedule?.blocks.map(({ id, title }) => [id, title]));
+    return new Map(schedule?.assignments.map(({ task, blockId }) => [task.id, titles.get(blockId)]));
+  }, [schedule]);
   const rawTasks: MobileTaskListItem[] = tasksQuery.data?.tasks ?? EMPTY_TASKS;
   const counters = tasksQuery.data?.counters ?? null;
 
@@ -322,12 +328,13 @@ export function TasksListView() {
             saving={isUpdating}
             status={item.status}
             title={item.title}
+            workBlockTitle={workBlockTitles.get(item.id)}
           />
           {itemError ? <Text style={styles.inlineErrorText}>{itemError}</Text> : null}
         </View>
       );
     },
-    [updatingTaskIds, taskErrors],
+    [updatingTaskIds, taskErrors, workBlockTitles],
   );
 
   // Perceived performance: skeleton only on cold start (no cached data); stale list stays visible otherwise.

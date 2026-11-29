@@ -14,6 +14,7 @@ export type TaskCardProps = {
   priority: 'low' | 'medium' | 'high' | 'urgent';
   dueLabel: string;
   estimateLabel?: string;
+  workBlockTitle?: string;
   archived?: boolean;
   blockedReason?: string | null;
   saving?: boolean;
@@ -33,6 +34,7 @@ export function TaskCard({
   priority,
   dueLabel,
   estimateLabel,
+  workBlockTitle,
   archived = false,
   blockedReason,
   saving,
@@ -71,6 +73,7 @@ export function TaskCard({
             {goal ? ` · ${goal}` : ''}
           </Text>
 
+          {workBlockTitle ? <Text style={styles.meta}>Today · {workBlockTitle}</Text> : null}
           <View style={styles.chipRow}>
             <Chip kind="status" value={status} label={formatStatus(status)} style={styles.chip} />
             <Chip kind="priority" value={priority} style={styles.chip} showDot />
