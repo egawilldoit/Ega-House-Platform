@@ -1,32 +1,47 @@
-import { addDaysToIsoDate, getLocalDateInTimezone } from "@ega/domain/time-context";
+import {
+  getLocalDateInTimezone,
+  splitIntervalByLocalDay,
+} from "@ega/domain/time-context";
 
 /**
  * Recent-session presentation helpers.
  *
- * History is loaded once on the server (newest-first, capped at 50 rows), then
- * filtered and grouped by the owner's local calendar day. Grouping uses the
- * session start instant in the owner timezone, matching the Timer day windows,
- * so a session is never filed under a different day than the one the owner saw.
+ * History is loaded once on the server for the selected view, then filtered and
+ * grouped by the owner's local calendar day. Grouping uses the session start
+ * instant in the owner timezone, matching the Timer day windows, so a session
+ * is never filed under a different day than the one the owner saw.
  */
 
-export const TIMER_SESSION_RANGE_VALUES = ["all", "today", "7d", "30d"] as const;
+export const TIMER_HISTORY_VIEW_VALUES = ["today", "week", "by_task"] as const;
 
-export type TimerSessionRange = (typeof TIMER_SESSION_RANGE_VALUES)[number];
+export type TimerHistoryView = (typeof TIMER_HISTORY_VIEW_VALUES)[number];
 
-export const TIMER_SESSION_RANGE_OPTIONS: ReadonlyArray<{
-  value: TimerSessionRange;
+export const TIMER_HISTORY_VIEW_OPTIONS: ReadonlyArray<{
+  value: TimerHistoryView;
   label: string;
 }> = [
-  { value: "all", label: "All time" },
   { value: "today", label: "Today" },
-  { value: "7d", label: "Last 7 days" },
-  { value: "30d", label: "Last 30 days" },
+  { value: "week", label: "This Week" },
+  { value: "by_task", label: "By Task" },
 ];
 
-export function parseTimerSessionRange(value: string | null | undefined): TimerSessionRange {
-  return TIMER_SESSION_RANGE_VALUES.includes(value as TimerSessionRange)
-    ? (value as TimerSessionRange)
-    : "all";
+/**
+ * Resolve the session-history view, defaulting to Today.
+ *
+ * `legacyRange` keeps old #442 links working: the range presets map onto the
+ * view that now owns the same window instead of silently falling back to today.
+ */
+export function parseTimerHistoryView(
+  value: string | null | undefined,
+  legacyRange?: string | null,
+): TimerHistoryView {
+  if (TIMER_HISTORY_VIEW_VALUES.includes(value as TimerHistoryView)) {
+    return value as TimerHistoryView;
+  }
+  if (legacyRange === "today") return "today";
+  if (legacyRange === "7d") return "week";
+  if (legacyRange === "30d" || legacyRange === "all") return "by_task";
+  return "today";
 }
 
 /** Owner-local `YYYY-MM-DD` for a session start, or null for an invalid instant. */
@@ -47,33 +62,26 @@ type FilterableSession = {
 export type TimerSessionFilter = {
   /** Exact project name, or null for every project. */
   project: string | null;
-  range: TimerSessionRange;
   /** Effective owner timezone (UTC when the owner has none stored). */
   timezone: string;
-  /** Owner-local today (`YYYY-MM-DD`). */
-  today: string;
+  /** Inclusive owner-local first date (`YYYY-MM-DD`). */
+  fromDate?: string | null;
+  /** Inclusive owner-local last date (`YYYY-MM-DD`). */
+  toDate?: string | null;
 };
-
-function getRangeStartDate(range: TimerSessionRange, today: string): string | null {
-  if (range === "today") return today;
-  if (range === "7d") return addDaysToIsoDate(today, -6);
-  if (range === "30d") return addDaysToIsoDate(today, -29);
-  return null;
-}
 
 export function filterTimerSessionHistory<T extends FilterableSession>(
   rows: T[],
   filter: TimerSessionFilter,
 ): T[] {
-  const rangeStart = getRangeStartDate(filter.range, filter.today);
-
   return rows.filter((row) => {
     if (filter.project && row.projectName !== filter.project) return false;
 
     const localDate = getSessionLocalDate(row.startedAt, filter.timezone);
     if (!localDate) return false;
-    if (!rangeStart) return true;
-    return filter.range === "today" ? localDate === rangeStart : localDate >= rangeStart;
+    if (filter.fromDate && localDate < filter.fromDate) return false;
+    if (filter.toDate && localDate > filter.toDate) return false;
+    return true;
   });
 }
 
@@ -110,4 +118,115 @@ export function groupTimerSessionsByLocalDay<
   }
 
   return groups;
+}
+
+type RollupSession = {
+  taskId: string;
+  taskTitle: string;
+  projectName: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number;
+  handoffNote: string | null;
+};
+
+export type TimerTaskRollup<T extends RollupSession> = {
+  taskId: string;
+  taskTitle: string;
+  projectName: string;
+  totalSeconds: number;
+  sessionCount: number;
+  /** Distinct owner-local days the task actually has tracked time on. */
+  dayCount: number;
+  /** Earliest and latest active local date, for the span label. */
+  firstDate: string | null;
+  lastDate: string | null;
+  /** Newest non-empty handoff note across the task's blocks. */
+  latestHandoffNote: string | null;
+  rows: T[];
+};
+
+function getSessionLocalDays(row: RollupSession, timezone: string): string[] {
+  const startedAtMs = Date.parse(row.startedAt);
+  if (!Number.isFinite(startedAtMs)) return [];
+  const endedAtMs = row.endedAt ? Date.parse(row.endedAt) : Number.NaN;
+  if (Number.isFinite(endedAtMs) && endedAtMs > startedAtMs) {
+    return splitIntervalByLocalDay(timezone, startedAtMs, endedAtMs).map(
+      (part) => part.dayKey,
+    );
+  }
+  return [getLocalDateInTimezone(new Date(startedAtMs), timezone)];
+}
+
+/**
+ * Roll completed blocks up under their parent task for the By Task view.
+ *
+ * A task that spans several days keeps one entry: total time, block count,
+ * distinct active days (from the canonical day-split primitive, so a split or
+ * unsplit representation reports the same days), and the newest handoff note.
+ * Rows stay in the incoming newest-first order for the expandable block list.
+ */
+export function buildTimerTaskRollups<T extends RollupSession>(
+  rows: T[],
+  timezone: string,
+): TimerTaskRollup<T>[] {
+  const rollups = new Map<string, TimerTaskRollup<T>>();
+  const daysByTask = new Map<string, Set<string>>();
+  const latestNoteMsByTask = new Map<string, number>();
+
+  for (const row of rows) {
+    const days = getSessionLocalDays(row, timezone);
+    if (days.length === 0) continue;
+
+    let rollup = rollups.get(row.taskId);
+    if (!rollup) {
+      rollup = {
+        taskId: row.taskId,
+        taskTitle: row.taskTitle,
+        projectName: row.projectName,
+        totalSeconds: 0,
+        sessionCount: 0,
+        dayCount: 0,
+        firstDate: null,
+        lastDate: null,
+        latestHandoffNote: null,
+        rows: [],
+      };
+      rollups.set(row.taskId, rollup);
+    }
+
+    rollup.totalSeconds += Math.max(0, Math.floor(row.durationSeconds));
+    rollup.sessionCount += 1;
+    rollup.rows.push(row);
+
+    const daySet = daysByTask.get(row.taskId) ?? new Set<string>();
+    for (const day of days) daySet.add(day);
+    daysByTask.set(row.taskId, daySet);
+
+    if (row.handoffNote) {
+      const rowEndMs = Date.parse(row.endedAt ?? row.startedAt);
+      const previousNoteMs = latestNoteMsByTask.get(row.taskId);
+      const rowIsNewer =
+        previousNoteMs === undefined ||
+        !Number.isFinite(previousNoteMs) ||
+        (Number.isFinite(rowEndMs) && rowEndMs >= previousNoteMs);
+      if (rowIsNewer) {
+        rollup.latestHandoffNote = row.handoffNote;
+        latestNoteMsByTask.set(row.taskId, rowEndMs);
+      }
+    }
+  }
+
+  for (const rollup of rollups.values()) {
+    const sortedDays = [...(daysByTask.get(rollup.taskId) ?? [])].sort();
+    rollup.dayCount = sortedDays.length;
+    rollup.firstDate = sortedDays[0] ?? null;
+    rollup.lastDate = sortedDays[sortedDays.length - 1] ?? null;
+  }
+
+  return [...rollups.values()].sort(
+    (left, right) =>
+      right.totalSeconds - left.totalSeconds ||
+      left.taskTitle.localeCompare(right.taskTitle),
+  );
 }

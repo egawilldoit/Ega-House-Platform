@@ -5,6 +5,7 @@ import {
   getActiveTimerSession,
   stopTimerSession,
 } from "@/lib/services/timer-service";
+import { getWebTimeContext } from "@/lib/services/time-context-service";
 import { revalidateWorkspaceFor } from "@/lib/workspace/workspace-navigation";
 
 import {
@@ -21,6 +22,10 @@ const dependencies: ActiveTimerActionDependencies = {
   getCurrentUser,
   getActiveTimerSession,
   stopTimerSession,
+  resolveOwnerTimezone: () =>
+    getWebTimeContext()
+      .then((context) => context.timezone)
+      .catch(() => null),
   revalidateTimerSurfaces: () => {
     revalidateWorkspaceFor("timer", { returnTo: "/timer" });
   },

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DashboardSection } from "@/components/ui/dashboard-section";
 import { EmptyState } from "@/components/ui/empty-state";
+import { FilterPill } from "@/components/ui/filter-pill";
 import { Metric } from "@/components/ui/metric";
 import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
@@ -19,6 +20,7 @@ import {
   formatDisplayCount,
   formatDisplayDate,
   formatDisplayDuration,
+  formatDisplayEstimate,
   formatDisplayPercent,
   formatDisplayTimeRange,
 } from "@/lib/presentation-format";
@@ -29,7 +31,11 @@ import {
   switchTimerAction,
   updateSessionTimingAction,
 } from "../actions";
-import { groupTimerSessionsByLocalDay } from "../_lib/session-history";
+import {
+  groupTimerSessionsByLocalDay,
+  TIMER_HISTORY_VIEW_OPTIONS,
+  type TimerHistoryView,
+} from "../_lib/session-history";
 import {
   getTimerStartEmptyStateCopy,
   getTimerStartTaskOptions,
@@ -50,6 +56,18 @@ const DISTRIBUTION_COLORS = [
   "var(--ega-data-slate)",
 ] as const;
 
+const TASK_ROLLUP_BLOCK_LIMIT = 50;
+
+function buildHistoryViewHref(view: TimerHistoryView, project: string | null) {
+  const params = new URLSearchParams({ history: view });
+  if (project) params.set("project", project);
+  return `/timer?${params.toString()}#recent-sessions`;
+}
+
+function formatActiveDays(days: number) {
+  return `${formatDisplayCount(days)} day${days === 1 ? "" : "s"}`;
+}
+
 export function TimerPageView({ model }: { model: TimerPageModel }) {
   const timezone = model.timezone ?? undefined;
   const groupTimezone = model.timezone ?? "UTC";
@@ -63,14 +81,21 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
     todayTotalDurationSeconds,
     weekTotalSeconds,
     sevenDayAvgSeconds,
+    historyView,
+    weekStartDate,
+    weekEndDate,
     sessionHistory,
+    sessionViewTotal,
     sessionHistoryTotal,
     sessionFilters,
     sessionProjectOptions,
+    taskRollups,
     activeSession,
     activeHandoffNote,
     continueCandidate,
     taskTotalDurations,
+    taskActiveDayCounts,
+    taskEstimates,
   } = model;
 
   const recoveredExtraSessionCount = Math.max(0, openSessions.length - 1);
@@ -99,6 +124,17 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
   const taskTrackedTotalSeconds = activeSession
     ? taskTotalDurations[activeSession.task_id]
     : undefined;
+  const activeTaskTodaySeconds = activeSession
+    ? (todayTaskBreakdown.find((row) => row.taskId === activeSession.task_id)
+        ?.durationSeconds ?? 0)
+    : 0;
+  const activeTaskActiveDayCount = activeSession
+    ? (taskActiveDayCounts[activeSession.task_id] ?? 0)
+    : 0;
+  const activeTaskEstimateMinutes = activeSession
+    ? (taskEstimates[activeSession.task_id] ?? null)
+    : null;
+  const hasAnyCompletedSessions = sessionHistoryTotal > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -151,7 +187,10 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
               timezone={timezone}
               taskContextHref={activeTaskContextHref}
               hasSessionConflict={hasSessionConflict}
+              taskTodaySeconds={activeTaskTodaySeconds}
               taskTrackedTotalSeconds={taskTrackedTotalSeconds}
+              taskActiveDayCount={activeTaskActiveDayCount}
+              taskEstimateMinutes={activeTaskEstimateMinutes}
               handoffNote={activeHandoffNote}
             />
           </CardContent>
@@ -323,6 +362,19 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
               <div className="flex flex-col gap-3">
                 {topBreakdown.map((row, index) => {
                   const color = DISTRIBUTION_COLORS[index % DISTRIBUTION_COLORS.length];
+                  const taskTotalSeconds = taskTotalDurations[row.taskId] ?? row.durationSeconds;
+                  const activeDays = taskActiveDayCounts[row.taskId] ?? 0;
+                  const estimateMinutes = taskEstimates[row.taskId] ?? null;
+                  const estimateSeconds =
+                    typeof estimateMinutes === "number" && estimateMinutes > 0
+                      ? estimateMinutes * 60
+                      : null;
+                  const estimatePercent = estimateSeconds
+                    ? Math.min(
+                        100,
+                        Math.max(0, (taskTotalSeconds / estimateSeconds) * 100),
+                      )
+                    : null;
                   return (
                     <div key={row.taskId} className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-3">
@@ -354,7 +406,6 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                           ) : null}
                         </div>
                         <span className="shrink-0 tabular-nums text-[length:var(--text-meta-lg)] font-medium">
-                          {formatDisplayDuration(row.durationSeconds)} ·{" "}
                           {formatDisplayPercent(row.sharePercent)}
                         </span>
                       </div>
@@ -367,6 +418,30 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                           }}
                         />
                       </div>
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <p className="text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]">
+                          {formatDisplayDuration(row.durationSeconds)} today ·{" "}
+                          {formatDisplayDuration(taskTotalSeconds)} total ·{" "}
+                          {formatActiveDays(activeDays)}
+                        </p>
+                        {estimateSeconds && estimatePercent !== null ? (
+                          <p className="text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-tertiary)]">
+                            {formatDisplayDuration(taskTotalSeconds)} /{" "}
+                            {formatDisplayEstimate(estimateMinutes)} estimate
+                          </p>
+                        ) : null}
+                      </div>
+                      {estimateSeconds && estimatePercent !== null ? (
+                        <div className="progress-track" aria-hidden="true">
+                          <div
+                            className="progress-fill"
+                            style={{
+                              width: `${Math.round(estimatePercent)}%`,
+                              background: color,
+                            }}
+                          />
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -379,10 +454,42 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
       <DashboardSection
         id="recent-sessions"
         title="Recent sessions"
-        description="Review recent sessions or correct their timing."
+        description="Switch between today, this week and per-task rollups, or correct a session's timing."
       >
         <Card>
-          {sessionHistoryTotal === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ega-divider)] px-[18px] py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="glass-label">View</span>
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Session history view"
+                data-testid="timer-history-switcher"
+              >
+                {TIMER_HISTORY_VIEW_OPTIONS.map((option) => (
+                  <FilterPill
+                    key={option.value}
+                    href={buildHistoryViewHref(option.value, sessionFilters.project)}
+                    label={option.label}
+                    active={historyView === option.value}
+                    ariaCurrent={historyView === option.value ? "page" : undefined}
+                  />
+                ))}
+              </div>
+            </div>
+            {historyView === "week" ? (
+              <p className="text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]">
+                Week of {formatDisplayDate(weekStartDate, "compact")} –{" "}
+                {formatDisplayDate(weekEndDate, "compact")}
+              </p>
+            ) : null}
+            {sessionFilters.project ? (
+              <p className="text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                Project filter: {sessionFilters.project} · applied to every view
+              </p>
+            ) : null}
+          </div>
+          {!hasAnyCompletedSessions ? (
             <CardContent>
               <EmptyState
                 icon={Clock3}
@@ -394,10 +501,106 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
             <>
               <TimerSessionFilters
                 project={sessionFilters.project}
-                range={sessionFilters.range}
+                historyView={historyView}
                 projects={sessionProjectOptions}
               />
-              {sessionHistory.length === 0 ? (
+              {historyView === "by_task" ? (
+                taskRollups.length === 0 ? (
+                  <CardContent>
+                    <EmptyState
+                      icon={Clock3}
+                      title="No sessions match these filters"
+                      description="Adjust or clear the project filter to bring task rollups back into view."
+                    />
+                  </CardContent>
+                ) : (
+                  <CardContent>
+                    <div className="flex flex-col gap-2" data-testid="timer-task-rollups">
+                      {taskRollups.map((rollup) => (
+                        <details
+                          key={rollup.taskId}
+                          className="group rounded-[var(--radius-md)] border border-[var(--ega-border)]"
+                          data-testid={`timer-task-rollup-${rollup.taskId}`}
+                        >
+                          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span
+                                aria-hidden="true"
+                                className="shrink-0 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)] transition-transform duration-[var(--duration-fast)] group-open:rotate-90 motion-reduce:transition-none"
+                              >
+                                ▸
+                              </span>
+                              <span className="flex min-w-0 flex-col">
+                                <span className="truncate text-[length:var(--text-body)] font-medium text-[color:var(--ega-text)]">
+                                  {rollup.taskTitle}
+                                </span>
+                                <span className="truncate text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                                  {rollup.projectName} ·{" "}
+                                  {formatDisplayCount(rollup.sessionCount)} session
+                                  {rollup.sessionCount === 1 ? "" : "s"} ·{" "}
+                                  {formatActiveDays(rollup.dayCount)}
+                                </span>
+                              </span>
+                            </span>
+                            <span className="shrink-0 tabular-nums text-[length:var(--text-body)] font-semibold">
+                              {formatDisplayDuration(rollup.totalSeconds)}
+                            </span>
+                          </summary>
+                          <div className="flex flex-col gap-2 border-t border-[var(--ega-divider)] px-4 py-3">
+                            <p className="text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+                              {rollup.firstDate === rollup.lastDate || !rollup.lastDate
+                                ? formatDisplayDate(rollup.firstDate, "detail")
+                                : `${formatDisplayDate(rollup.firstDate, "compact")} – ${formatDisplayDate(rollup.lastDate, "compact")}`}
+                            </p>
+                            {rollup.latestHandoffNote ? (
+                              <p className="text-[length:var(--text-meta-lg)] leading-[var(--leading-relaxed)] text-[color:var(--ega-text-secondary)]">
+                                <span className="glass-label">Latest note</span>{" "}
+                                {rollup.latestHandoffNote}
+                              </p>
+                            ) : null}
+                            <ul className="flex flex-col gap-1.5">
+                              {rollup.rows.slice(0, TASK_ROLLUP_BLOCK_LIMIT).map((entry) => (
+                                <li
+                                  key={entry.id}
+                                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-[length:var(--text-meta-lg)]"
+                                >
+                                  <span className="tabular-nums text-[color:var(--ega-text-secondary)]">
+                                    {formatDisplayDate(entry.startedAt, "compact", timezone)} ·{" "}
+                                    {formatDisplayTimeRange(entry.startedAt, entry.endedAt, {
+                                      timezone,
+                                    })}
+                                  </span>
+                                  <span className="shrink-0 tabular-nums font-medium text-[color:var(--ega-text)]">
+                                    {formatDisplayDuration(entry.durationSeconds, "second")}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            {rollup.rows.length > TASK_ROLLUP_BLOCK_LIMIT ? (
+                              <p className="text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+                                Showing the latest {formatDisplayCount(TASK_ROLLUP_BLOCK_LIMIT)}{" "}
+                                of {formatDisplayCount(rollup.sessionCount)} blocks.
+                              </p>
+                            ) : null}
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  </CardContent>
+                )
+              ) : sessionViewTotal === 0 ? (
+                <CardContent>
+                  <EmptyState
+                    icon={Clock3}
+                    title={
+                      historyView === "week"
+                        ? "No sessions logged this week"
+                        : "No sessions logged today"
+                    }
+                    description="Switch views or start a focus session to begin tracking."
+                  />
+                </CardContent>
+              ) : sessionHistory.length === 0 ? (
                 <CardContent>
                   <EmptyState
                     icon={Clock3}

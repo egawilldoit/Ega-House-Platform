@@ -7,6 +7,7 @@ import {
   deleteTimerSession,
   getActiveTimerSession,
   getLatestTaskHandoffNote,
+  getTimerHistorySessions,
   MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS,
   saveTimerSessionHandoffNote,
   startTimerForTask,
@@ -15,6 +16,8 @@ import {
   validateManualTimerSessionInput,
   validateTimerSessionTimestampUpdateInput,
 } from "./timer-service";
+import { calculateExecutionEvidenceForWindow } from "./execution-evidence-service";
+import { buildTimerSessionDaySegments } from "@/lib/timer-domain";
 
 test("validates and normalizes timer session timestamp updates", () => {
   const result = validateTimerSessionTimestampUpdateInput({
@@ -328,10 +331,15 @@ function createTimerServiceSupabaseMock(
     beforeFinalize?: (session: MockTimerSession) => void;
     authUser?: { id: string } | null;
     authError?: { message: string } | null;
+    /** Simulates the multi-row split insert failing. */
+    insertError?: { code: string; message: string } | null;
+    /** Simulates the compensating delete failing. */
+    deleteError?: { code: string; message: string } | null;
   } = {},
 ) {
   const authUser = hooks.authUser === undefined ? { id: "owner-a" } : hooks.authUser;
   const fromCalls: string[] = [];
+  let insertedCount = 0;
   // Fixtures written before the owner predicate implicitly belong to the mock
   // auth user; an explicit null still means an unowned row.
   const sessionOwnerId = (session: MockTimerSession) =>
@@ -442,6 +450,74 @@ function createTimerServiceSupabaseMock(
         return {
           select(columns: string) {
             return createSelectQuery(columns);
+          },
+          insert(payload: Record<string, unknown> | Array<Record<string, unknown>>) {
+            const rows = Array.isArray(payload) ? payload : [payload];
+            if (hooks.insertError) {
+              return {
+                select: async () => ({ data: null, error: hooks.insertError }),
+              };
+            }
+            const inserted = rows.map((row) => {
+              insertedCount += 1;
+              const session = {
+                ...row,
+                id: String(row.id ?? `inserted-${insertedCount}`),
+              } as MockTimerSession;
+              sessions.push(session);
+              return session;
+            });
+            return {
+              select: async () => ({
+                data: inserted.map((session) => ({
+                  id: session.id,
+                  started_at: session.started_at,
+                })),
+                error: null,
+              }),
+            };
+          },
+          delete() {
+            const state = {
+              ids: [] as string[],
+              ownerUserId: null as string | null,
+            };
+            const execute = () => {
+              if (hooks.deleteError) {
+                return { data: null, error: hooks.deleteError };
+              }
+              const removed = sessions.filter(
+                (session) =>
+                  state.ids.includes(session.id) &&
+                  (!state.ownerUserId || sessionOwnerId(session) === state.ownerUserId),
+              );
+              for (const session of removed) {
+                sessions.splice(sessions.indexOf(session), 1);
+              }
+              return {
+                data: removed.map((session) => ({ id: session.id })),
+                error: null,
+              };
+            };
+            const query = {
+              in(column: string, values: string[]) {
+                assert.equal(column, "id");
+                state.ids = values;
+                return query;
+              },
+              eq(column: string, value: string) {
+                assert.equal(column, "owner_user_id");
+                state.ownerUserId = value;
+                return query;
+              },
+              then<TResult>(
+                onFulfilled?: ((value: unknown) => TResult) | null,
+                onRejected?: ((reason: unknown) => TResult) | null,
+              ) {
+                return Promise.resolve(execute()).then(onFulfilled, onRejected);
+              },
+            };
+            return query;
           },
           update(payload: Record<string, unknown>) {
             const state = {
@@ -766,7 +842,7 @@ test("stopTimerSession fails closed without querying or writing when identity is
   }
 });
 
-test("stopTimerSession computes wall-clock duration across local midnight", async () => {
+test("stopTimerSession splits a live session across local midnight into day rows", async () => {
   const mock = createTimerServiceSupabaseMock([
     {
       id: "session-midnight",
@@ -781,12 +857,299 @@ test("stopTimerSession computes wall-clock duration across local midnight", asyn
     sessionId: "session-midnight",
     supabase: mock.supabase,
     nowIso: "2026-08-11T00:30:00.000Z",
+    timezone: "UTC",
   });
 
   assert.equal(result.errorMessage, null);
   assert.equal(result.outcome, "stopped");
-  assert.equal(mock.sessions[0]?.duration_seconds, 3600);
-  assert.equal(mock.sessions[0]?.ended_at, "2026-08-11T00:30:00.000Z");
+  assert.equal(result.stoppedTaskId, "task-1");
+
+  const rows = mock.sessions
+    .filter((session) => session.task_id === "task-1")
+    .sort((left, right) => left.started_at.localeCompare(right.started_at));
+
+  assert.equal(rows.length, 2);
+  assert.deepEqual(
+    rows.map((session) => ({
+      started_at: session.started_at,
+      ended_at: session.ended_at,
+      duration_seconds: session.duration_seconds,
+    })),
+    [
+      {
+        started_at: "2026-08-10T23:30:00.000Z",
+        ended_at: "2026-08-11T00:00:00.000Z",
+        duration_seconds: 1800,
+      },
+      {
+        started_at: "2026-08-11T00:00:00.000Z",
+        ended_at: "2026-08-11T00:30:00.000Z",
+        duration_seconds: 1800,
+      },
+    ],
+  );
+  // Total elapsed is preserved exactly; the final segment keeps the true end.
+  const total = rows.reduce(
+    (sum, session) => sum + Number(session.duration_seconds ?? 0),
+    0,
+  );
+  assert.equal(total, 3600);
+  assert.equal(
+    result.stoppedSessionId,
+    rows[rows.length - 1].id,
+    "handoff notes must attach to the segment that carries the true end",
+  );
+});
+
+test("stopTimerSession splits at the owner-local midnight, not UTC midnight", async () => {
+  const mock = createTimerServiceSupabaseMock([
+    {
+      id: "session-la",
+      task_id: "task-1",
+      // 23:00 on Aug 10 in Los Angeles (PDT, UTC-7).
+      started_at: "2026-08-11T06:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+  ]);
+
+  const result = await stopTimerSession({
+    sessionId: "session-la",
+    supabase: mock.supabase,
+    nowIso: "2026-08-11T08:00:00.000Z",
+    timezone: "America/Los_Angeles",
+  });
+
+  assert.equal(result.errorMessage, null);
+  const rows = mock.sessions
+    .filter((session) => session.task_id === "task-1")
+    .sort((left, right) => left.started_at.localeCompare(right.started_at));
+
+  assert.deepEqual(
+    rows.map((session) => [session.started_at, session.ended_at]),
+    [
+      ["2026-08-11T06:00:00.000Z", "2026-08-11T07:00:00.000Z"],
+      ["2026-08-11T07:00:00.000Z", "2026-08-11T08:00:00.000Z"],
+    ],
+  );
+
+  // The same instants in UTC stay on one day: the owner timezone is what
+  // decides the split, so this must remain a single-row stop.
+  const utcMock = createTimerServiceSupabaseMock([
+    {
+      id: "session-utc",
+      task_id: "task-1",
+      started_at: "2026-08-11T06:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+  ]);
+  await stopTimerSession({
+    sessionId: "session-utc",
+    supabase: utcMock.supabase,
+    nowIso: "2026-08-11T08:00:00.000Z",
+    timezone: "UTC",
+  });
+  assert.equal(utcMock.sessions.length, 1);
+  assert.equal(utcMock.sessions[0]?.duration_seconds, 7200);
+});
+
+test("stopTimerSession writes one row per local day for a multi-day span", async () => {
+  const mock = createTimerServiceSupabaseMock([
+    {
+      id: "session-long",
+      task_id: "task-1",
+      started_at: "2026-08-10T22:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+  ]);
+
+  const result = await stopTimerSession({
+    sessionId: "session-long",
+    supabase: mock.supabase,
+    nowIso: "2026-08-13T02:00:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(result.outcome, "stopped");
+  const rows = mock.sessions
+    .filter((session) => session.task_id === "task-1")
+    .sort((left, right) => left.started_at.localeCompare(right.started_at));
+
+  assert.equal(rows.length, 4);
+  assert.deepEqual(
+    rows.map((session) => session.duration_seconds),
+    [7200, 86400, 86400, 7200],
+  );
+  // No overlaps, no gaps, and the true end is last.
+  for (let index = 1; index < rows.length; index += 1) {
+    assert.equal(rows[index].started_at, rows[index - 1].ended_at);
+  }
+  assert.equal(rows[rows.length - 1].ended_at, "2026-08-13T02:00:00.000Z");
+  assert.equal(
+    rows.reduce((sum, session) => sum + Number(session.duration_seconds), 0),
+    52 * 3600,
+  );
+});
+
+test("stopTimerSession leaves the timer running when the split insert fails", async () => {
+  const mock = createTimerServiceSupabaseMock(
+    [
+      {
+        id: "session-unwritten",
+        task_id: "task-1",
+        started_at: "2026-08-10T23:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+    { insertError: { code: "57014", message: "canceling statement" } },
+  );
+
+  const result = await stopTimerSession({
+    sessionId: "session-unwritten",
+    supabase: mock.supabase,
+    nowIso: "2026-08-11T00:30:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(
+    result.errorMessage,
+    "Unable to split this session across midnight right now. The timer is still running.",
+  );
+  assert.equal(result.outcome, null);
+  assert.equal(mock.sessions.length, 1);
+  assert.equal(mock.sessions[0]?.ended_at, null);
+});
+
+test("stopTimerSession splits a DST-transition night with the correct elapsed total", async () => {
+  const mock = createTimerServiceSupabaseMock([
+    {
+      id: "session-dst",
+      task_id: "task-1",
+      // Mar 7 23:00 EST → Mar 8 10:00 EDT; the local day is 23 hours long.
+      started_at: "2026-03-08T04:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+  ]);
+
+  const result = await stopTimerSession({
+    sessionId: "session-dst",
+    supabase: mock.supabase,
+    nowIso: "2026-03-08T14:00:00.000Z",
+    timezone: "America/New_York",
+  });
+
+  assert.equal(result.errorMessage, null);
+  const rows = mock.sessions
+    .filter((session) => session.task_id === "task-1")
+    .sort((left, right) => left.started_at.localeCompare(right.started_at));
+
+  // Local midnight is 05:00Z (EST → EDT happens at 07:00Z).
+  assert.deepEqual(
+    rows.map((session) => [session.started_at, session.ended_at]),
+    [
+      ["2026-03-08T04:00:00.000Z", "2026-03-08T05:00:00.000Z"],
+      ["2026-03-08T05:00:00.000Z", "2026-03-08T14:00:00.000Z"],
+    ],
+  );
+  // 10 real hours: 1 before local midnight + 9 after (the skipped wall hour).
+  assert.equal(
+    rows.reduce((sum, session) => sum + Number(session.duration_seconds), 0),
+    10 * 3600,
+  );
+});
+
+test("splitting a midnight-crossing session never changes a window total", () => {
+  const startedAtIso = "2026-08-10T23:30:00.000Z";
+  const endedAtIso = "2026-08-11T00:30:00.000Z";
+  const unsplitRows = [
+    {
+      task_id: "task-1",
+      started_at: startedAtIso,
+      ended_at: endedAtIso,
+      duration_seconds: 3600,
+    },
+  ];
+  const splitRows = buildTimerSessionDaySegments({
+    startedAtIso,
+    endedAtIso,
+    timezone: "UTC",
+  }).map((segment) => ({
+    task_id: "task-1",
+    started_at: segment.startedAtIso,
+    ended_at: segment.endedAtIso,
+    duration_seconds: segment.durationSeconds,
+  }));
+
+  const todayWindow = {
+    startIso: "2026-08-11T00:00:00.000Z",
+    endIso: "2026-08-11T23:59:59.999Z",
+  };
+  const weekWindow = {
+    startIso: "2026-08-10T00:00:00.000Z",
+    endIso: "2026-08-17T00:00:00.000Z",
+  };
+
+  for (const window of [todayWindow, weekWindow]) {
+    const unsplitTotal = calculateExecutionEvidenceForWindow(unsplitRows, window, {
+      nowIso: "2026-08-12T12:00:00.000Z",
+    }).totalTrackedSeconds;
+    const splitTotal = calculateExecutionEvidenceForWindow(splitRows, window, {
+      nowIso: "2026-08-12T12:00:00.000Z",
+    }).totalTrackedSeconds;
+    assert.equal(splitTotal, unsplitTotal);
+  }
+
+  // Today only counts the in-day half; the week counts the whole session.
+  assert.equal(
+    calculateExecutionEvidenceForWindow(unsplitRows, todayWindow, {
+      nowIso: "2026-08-12T12:00:00.000Z",
+    }).totalTrackedSeconds,
+    1800,
+  );
+  assert.equal(
+    calculateExecutionEvidenceForWindow(splitRows, weekWindow, {
+      nowIso: "2026-08-12T12:00:00.000Z",
+    }).totalTrackedSeconds,
+    3600,
+  );
+});
+
+test("stopTimerSession rolls the split back when a concurrent stop won the race", async () => {
+  const mock = createTimerServiceSupabaseMock(
+    [
+      {
+        id: "session-raced",
+        task_id: "task-1",
+        started_at: "2026-08-10T23:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+    {
+      beforeFinalize: (session) => {
+        session.ended_at = "2026-08-11T00:00:00.000Z";
+        session.duration_seconds = 1800;
+      },
+    },
+  );
+
+  const result = await stopTimerSession({
+    sessionId: "session-raced",
+    supabase: mock.supabase,
+    nowIso: "2026-08-11T00:30:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(result.outcome, "already_stopped");
+  // The trailing day row written before losing the race is removed again.
+  assert.equal(mock.sessions.length, 1);
+  assert.equal(mock.sessions[0]?.id, "session-raced");
 });
 
 test("stopped sessions remain fixed across later aggregate requests", async () => {
@@ -2141,8 +2504,9 @@ function createManualSessionSupabaseMock(options: {
       from(table: string) {
         if (table === "task_sessions") {
           return {
-            insert(payload: Record<string, unknown>) {
-              insertedSessions.push(payload);
+            insert(payload: Record<string, unknown> | Array<Record<string, unknown>>) {
+              const rows = Array.isArray(payload) ? payload : [payload];
+              insertedSessions.push(...rows);
               return Promise.resolve({ error: options.insertError ?? null });
             },
           };
@@ -2281,6 +2645,107 @@ test("createManualSession duration mode ends at the current local time in the ow
   assert.equal(mock.insertedSessions[0]?.ended_at, "2026-04-21T19:00:00.000Z");
 });
 
+test("createManualSession splits a duration that crosses local midnight", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-08-11",
+      mode: "duration",
+      duration: "90m",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-08-11T00:30:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(
+    mock.insertedSessions.map((row) => ({
+      started_at: row.started_at,
+      ended_at: row.ended_at,
+      duration_seconds: row.duration_seconds,
+    })),
+    [
+      {
+        started_at: "2026-08-10T23:00:00.000Z",
+        ended_at: "2026-08-11T00:00:00.000Z",
+        duration_seconds: 3600,
+      },
+      {
+        started_at: "2026-08-11T00:00:00.000Z",
+        ended_at: "2026-08-11T00:30:00.000Z",
+        duration_seconds: 1800,
+      },
+    ],
+  );
+});
+
+test("createManualSession splits a three-day duration into one row per local day", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-08-13",
+      mode: "duration",
+      duration: "54h",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-08-13T12:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(mock.insertedSessions.length, 3);
+  assert.deepEqual(
+    mock.insertedSessions.map((row) => [row.started_at, row.ended_at]),
+    [
+      ["2026-08-11T06:00:00.000Z", "2026-08-12T00:00:00.000Z"],
+      ["2026-08-12T00:00:00.000Z", "2026-08-13T00:00:00.000Z"],
+      ["2026-08-13T00:00:00.000Z", "2026-08-13T12:00:00.000Z"],
+    ],
+  );
+  // Consecutive rows share exact boundaries: no double count, no gap.
+  for (let index = 1; index < mock.insertedSessions.length; index += 1) {
+    assert.equal(
+      mock.insertedSessions[index].started_at,
+      mock.insertedSessions[index - 1].ended_at,
+    );
+  }
+  assert.equal(
+    mock.insertedSessions.reduce(
+      (sum, row) => sum + Number(row.duration_seconds),
+      0,
+    ),
+    54 * 3600,
+  );
+  assert(
+    mock.insertedSessions.every((row) => Number(row.duration_seconds) > 0),
+    "no segment may carry a negative or zero duration",
+  );
+});
+
+test("manual session validation still keeps explicit times inside the selected date", () => {
+  const result = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-08-11",
+      mode: "times",
+      startTime: "23:00",
+      endTime: "00:30",
+    },
+    { timezone: "UTC", nowIso: "2026-08-12T12:00:00.000Z" },
+  );
+
+  assert.equal(result.errorMessage, "End time must be after the start time.");
+});
+
 test("createManualSession never trusts a client-supplied duration", async () => {
   const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
 
@@ -2369,7 +2834,8 @@ test("manual session validation rejects invalid durations and reversed shorthand
   );
   assert.equal(invalid.errorMessage, "Enter a duration such as 45m, 1h 30m, or 90m.");
 
-  // At 00:30 local, a 90-minute duration starts on the previous local day.
+  // At 00:30 local, a 90-minute duration reaches back onto the previous local
+  // day. That is now allowed: persistence splits it into one row per day.
   const beforeDay = validateManualTimerSessionInput(
     {
       taskId: "task-1",
@@ -2379,7 +2845,9 @@ test("manual session validation rejects invalid durations and reversed shorthand
     },
     { timezone: "UTC", nowIso: "2026-04-21T00:30:00.000Z" },
   );
-  assert.equal(beforeDay.errorMessage, "Session must stay within the selected date.");
+  assert.equal(beforeDay.errorMessage, null);
+  assert.equal(beforeDay.data?.startedAtIso, "2026-04-20T23:00:00.000Z");
+  assert.equal(beforeDay.data?.endedAtIso, "2026-04-21T00:30:00.000Z");
 });
 
 test("manual session validation rejects unparseable input", () => {
@@ -2523,4 +2991,249 @@ test("createManualSession surfaces an insert failure without claiming success", 
   );
 
   assert.equal(result.errorMessage, "Unable to log this session right now.");
+});
+
+test("manual duration mode refuses an unbounded multi-day span", () => {
+  const withinLimit = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-08-31",
+      mode: "duration",
+      duration: "744h",
+    },
+    { timezone: "UTC", nowIso: "2026-08-31T12:00:00.000Z" },
+  );
+  assert.equal(withinLimit.errorMessage, null);
+
+  const beyondLimit = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-08-31",
+      mode: "duration",
+      duration: "745h",
+    },
+    { timezone: "UTC", nowIso: "2026-08-31T12:00:00.000Z" },
+  );
+  assert.equal(beyondLimit.errorMessage, "Sessions can span at most 31 days.");
+});
+
+type MockHistoryRow = {
+  id: string;
+  task_id: string;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number | null;
+  handoff_note?: string | null;
+  tasks?: { id: string; title: string; projects: { name: string } | null } | null;
+};
+
+function createHistorySupabaseMock(
+  rows: MockHistoryRow[],
+  options: { error?: { code: string; message: string } } = {},
+) {
+  const selectColumns: string[] = [];
+  const pageSizes: number[] = [];
+
+  const supabase = {
+    from(table: string) {
+      assert.equal(table, "task_sessions");
+      let columns = "";
+      const filters = {
+        endedNotNull: false,
+        startedGte: null as string | null,
+        startedLt: null as string | null,
+        afterId: null as string | null,
+        limit: 0,
+      };
+
+      const execute = () => {
+        if (options.error) return { data: null, error: options.error };
+        let data = rows.filter((row) => {
+          if (filters.endedNotNull && row.ended_at === null) return false;
+          if (filters.startedGte && !(Date.parse(row.started_at) >= Date.parse(filters.startedGte))) {
+            return false;
+          }
+          if (filters.startedLt && !(Date.parse(row.started_at) < Date.parse(filters.startedLt))) {
+            return false;
+          }
+          if (filters.afterId !== null && !(row.id > filters.afterId)) return false;
+          return true;
+        });
+        data = [...data].sort((left, right) => left.id.localeCompare(right.id));
+        pageSizes.push(filters.limit);
+        return { data: data.slice(0, filters.limit), error: null };
+      };
+
+      const query = {
+        select(value: string) {
+          columns = value;
+          selectColumns.push(value);
+          return query;
+        },
+        not(column: string, operator: string, value: null) {
+          assert.equal(column, "ended_at");
+          assert.equal(operator, "is");
+          assert.equal(value, null);
+          filters.endedNotNull = true;
+          return query;
+        },
+        gte(column: string, value: string) {
+          assert.equal(column, "started_at");
+          filters.startedGte = value;
+          return query;
+        },
+        lt(column: string, value: string) {
+          assert.equal(column, "started_at");
+          filters.startedLt = value;
+          return query;
+        },
+        gt(column: string, value: string) {
+          assert.equal(column, "id");
+          filters.afterId = value;
+          return query;
+        },
+        order(column: string, orderOptions: { ascending: boolean }) {
+          assert.equal(column, "id");
+          assert.equal(orderOptions.ascending, true);
+          return query;
+        },
+        limit(value: number) {
+          filters.limit = value;
+          return query;
+        },
+        then<TResult>(
+          onFulfilled?: ((value: unknown) => TResult) | null,
+          onRejected?: ((reason: unknown) => TResult) | null,
+        ) {
+          assert.match(columns, /handoff_note/);
+          return Promise.resolve(execute()).then(onFulfilled, onRejected);
+        },
+      };
+      return query;
+    },
+  };
+
+  return { supabase: supabase as never, selectColumns, pageSizes };
+}
+
+test("history read maps completed rows with their task, project and latest note", async () => {
+  const mock = createHistorySupabaseMock([
+    {
+      id: "0001",
+      task_id: "task-1",
+      started_at: "2026-09-21T09:00:00.000Z",
+      ended_at: "2026-09-21T10:00:00.000Z",
+      duration_seconds: 3600,
+      handoff_note: "Continue with the review.",
+      tasks: { id: "task-1", title: "Ship it", projects: { name: "LIFE" } },
+    },
+    {
+      id: "0002",
+      task_id: "task-1",
+      started_at: "2026-09-22T09:00:00.000Z",
+      ended_at: "2026-09-22T09:30:00.000Z",
+      duration_seconds: 1800,
+      handoff_note: null,
+      tasks: { id: "task-1", title: "Ship it", projects: null },
+    },
+    {
+      id: "0003",
+      task_id: "task-2",
+      started_at: "2026-09-23T09:00:00.000Z",
+      ended_at: "2026-09-23T09:00:00.000Z",
+      duration_seconds: 0,
+      handoff_note: null,
+      tasks: null,
+    },
+    {
+      // Still open: history must not include it.
+      id: "0004",
+      task_id: "task-2",
+      started_at: "2026-09-23T10:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+    {
+      // Unparseable start cannot be filed under a local day.
+      id: "0005",
+      task_id: "task-2",
+      started_at: "not-a-date",
+      ended_at: "2026-09-23T11:00:00.000Z",
+      duration_seconds: 60,
+    },
+  ]);
+
+  const result = await getTimerHistorySessions({
+    supabase: mock.supabase,
+    nowIso: "2026-09-24T00:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(
+    result.data?.map((row) => ({
+      id: row.id,
+      taskTitle: row.taskTitle,
+      projectName: row.projectName,
+      durationSeconds: row.durationSeconds,
+      handoffNote: row.handoffNote,
+    })),
+    [
+      {
+        id: "0003",
+        taskTitle: "Untitled task",
+        projectName: "Unknown project",
+        durationSeconds: 0,
+        handoffNote: null,
+      },
+      {
+        id: "0002",
+        taskTitle: "Ship it",
+        projectName: "Unknown project",
+        durationSeconds: 1800,
+        handoffNote: null,
+      },
+      {
+        id: "0001",
+        taskTitle: "Ship it",
+        projectName: "LIFE",
+        durationSeconds: 3600,
+        handoffNote: "Continue with the review.",
+      },
+    ],
+  );
+});
+
+test("history read applies the view window and pages past the page cap", async () => {
+  const rows = Array.from({ length: 501 }, (_, index) => ({
+    id: String(index).padStart(4, "0"),
+    task_id: "task-1",
+    started_at: "2026-09-22T09:00:00.000Z",
+    ended_at: "2026-09-22T09:01:00.000Z",
+    duration_seconds: 60,
+    handoff_note: null,
+    tasks: { id: "task-1", title: "Ship it", projects: { name: "LIFE" } },
+  }));
+  const mock = createHistorySupabaseMock(rows);
+
+  const result = await getTimerHistorySessions({
+    supabase: mock.supabase,
+    window: {
+      startIso: "2026-09-22T00:00:00.000Z",
+      endIso: "2026-09-23T00:00:00.000Z",
+    },
+  });
+
+  assert.equal(result.data?.length, 501);
+  assert.deepEqual(mock.pageSizes, [500, 500]);
+});
+
+test("history read reports a dependency failure instead of partial rows", async () => {
+  const mock = createHistorySupabaseMock([], {
+    error: { code: "57014", message: "canceling statement" },
+  });
+
+  const result = await getTimerHistorySessions({ supabase: mock.supabase });
+
+  assert.equal(result.data, null);
+  assert.equal(result.errorMessage, "Failed to load timer history.");
 });

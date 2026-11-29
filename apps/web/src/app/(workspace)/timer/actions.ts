@@ -115,7 +115,13 @@ export async function switchTimerAction(formData: FormData) {
 export async function stopTimerAction(formData: FormData) {
   const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
   const submittedSessionId = String(formData.get("sessionId") ?? "").trim();
-  const result = await stopTimerSession({ sessionId: submittedSessionId });
+  // The owner timezone decides where a session that crossed midnight is split.
+  // A missing context falls back to UTC inside the split helper.
+  const timeContext = await getWebTimeContext().catch(() => null);
+  const result = await stopTimerSession({
+    sessionId: submittedSessionId,
+    timezone: timeContext?.timezone,
+  });
   if (result.errorMessage) {
     redirectToTimer(returnPath, { errorMessage: result.errorMessage });
   }
@@ -136,7 +142,11 @@ export async function stopTimerAction(formData: FormData) {
 export async function cancelTimerAction(formData: FormData) {
   const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
   const submittedSessionId = String(formData.get("sessionId") ?? "").trim();
-  const result = await stopTimerSession({ sessionId: submittedSessionId });
+  const timeContext = await getWebTimeContext().catch(() => null);
+  const result = await stopTimerSession({
+    sessionId: submittedSessionId,
+    timezone: timeContext?.timezone,
+  });
   if (result.errorMessage) {
     redirectToTimer(returnPath, { errorMessage: result.errorMessage });
   }

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildTimerTaskRollups,
   filterTimerSessionHistory,
   groupTimerSessionsByLocalDay,
-  parseTimerSessionRange,
+  parseTimerHistoryView,
 } from "./session-history";
 
 const rows = [
@@ -28,70 +29,73 @@ const rows = [
   },
 ];
 
-test("parseTimerSessionRange accepts known presets and falls back to all time", () => {
-  assert.equal(parseTimerSessionRange("today"), "today");
-  assert.equal(parseTimerSessionRange("7d"), "7d");
-  assert.equal(parseTimerSessionRange("30d"), "30d");
-  assert.equal(parseTimerSessionRange("all"), "all");
-  assert.equal(parseTimerSessionRange(undefined), "all");
-  assert.equal(parseTimerSessionRange("bogus"), "all");
+test("parseTimerHistoryView defaults to Today and accepts the three views", () => {
+  assert.equal(parseTimerHistoryView(undefined), "today");
+  assert.equal(parseTimerHistoryView("bogus"), "today");
+  assert.equal(parseTimerHistoryView("today"), "today");
+  assert.equal(parseTimerHistoryView("week"), "week");
+  assert.equal(parseTimerHistoryView("by_task"), "by_task");
 });
 
-test("today filter uses the owner-local calendar day", () => {
+test("parseTimerHistoryView maps legacy #442 range links onto a view", () => {
+  assert.equal(parseTimerHistoryView(undefined, "today"), "today");
+  assert.equal(parseTimerHistoryView(undefined, "7d"), "week");
+  assert.equal(parseTimerHistoryView(undefined, "30d"), "by_task");
+  assert.equal(parseTimerHistoryView(undefined, "all"), "by_task");
+  // An explicit view always wins over the legacy alias.
+  assert.equal(parseTimerHistoryView("today", "30d"), "today");
+});
+
+test("the Today view window uses the owner-local calendar day", () => {
   const base = {
     project: null,
-    range: "today" as const,
-    today: "2026-11-27",
+    timezone: "America/Los_Angeles",
+    fromDate: "2026-11-27",
+    toDate: "2026-11-27",
   };
 
   // 02:00Z on Nov 28 is still Nov 27 in Los Angeles.
-  const losAngeles = filterTimerSessionHistory(rows, {
-    ...base,
-    timezone: "America/Los_Angeles",
-  });
   assert.deepEqual(
-    losAngeles.map((row) => row.id),
+    filterTimerSessionHistory(rows, base).map((row) => row.id),
     ["utc-tomorrow", "today"],
   );
 
-  const utc = filterTimerSessionHistory(rows, { ...base, timezone: "UTC" });
   assert.deepEqual(
-    utc.map((row) => row.id),
+    filterTimerSessionHistory(rows, { ...base, timezone: "UTC" }).map((row) => row.id),
     ["today"],
   );
 });
 
-test("7-day range includes the local today and six prior calendar days", () => {
+test("the This Week window keeps inclusive start/end local dates", () => {
   const filtered = filterTimerSessionHistory(rows, {
     project: null,
-    range: "7d",
     timezone: "UTC",
-    today: "2026-11-27",
+    fromDate: "2026-11-23",
+    toDate: "2026-11-29",
   });
 
   assert.deepEqual(
     filtered.map((row) => row.id),
     ["utc-tomorrow", "today"],
   );
+});
 
-  const thirtyDays = filterTimerSessionHistory(rows, {
+test("no window keeps the whole store for By Task rollups", () => {
+  const filtered = filterTimerSessionHistory(rows, {
     project: null,
-    range: "30d",
     timezone: "UTC",
-    today: "2026-11-27",
   });
+
   assert.deepEqual(
-    thirtyDays.map((row) => row.id),
+    filtered.map((row) => row.id),
     ["utc-tomorrow", "today", "eight-days-ago"],
   );
 });
 
-test("project filter narrows by exact project name", () => {
+test("project filter narrows every view by exact project name", () => {
   const filtered = filterTimerSessionHistory(rows, {
     project: "LIFE",
-    range: "all",
     timezone: "UTC",
-    today: "2026-11-27",
   });
 
   assert.deepEqual(
@@ -130,9 +134,7 @@ test("history helpers both drop sessions with an unparseable start instant", () 
   };
   const filter = {
     project: null,
-    range: "all" as const,
     timezone: "UTC",
-    today: "2026-11-27",
   };
 
   assert.deepEqual(
@@ -149,4 +151,128 @@ test("history helpers both drop sessions with an unparseable start instant", () 
     groups.flatMap((group) => group.rows.map((row) => row.id)),
     rows.map((row) => row.id),
   );
+});
+
+const rollupSession = (overrides: Record<string, unknown> = {}) => ({
+  id: "session-1",
+  taskId: "task-1",
+  taskTitle: "Multi-day task",
+  projectName: "EGA House",
+  startedAt: "2026-11-20T22:00:00.000Z",
+  endedAt: "2026-11-23T02:00:00.000Z",
+  durationSeconds: 52 * 3600,
+  handoffNote: null,
+  ...overrides,
+});
+
+test("By Task rollups sum blocks, count sessions and span every active day", () => {
+  const rollups = buildTimerTaskRollups(
+    [
+      rollupSession(),
+      rollupSession({
+        id: "session-2",
+        startedAt: "2026-11-24T09:00:00.000Z",
+        endedAt: "2026-11-24T10:00:00.000Z",
+        durationSeconds: 3600,
+      }),
+    ],
+    "UTC",
+  );
+
+  assert.equal(rollups.length, 1);
+  assert.equal(rollups[0].totalSeconds, 52 * 3600 + 3600);
+  assert.equal(rollups[0].sessionCount, 2);
+  // Nov 20 → Nov 23 is four calendar days even though it is one session row.
+  assert.equal(rollups[0].dayCount, 5);
+  assert.equal(rollups[0].firstDate, "2026-11-20");
+  assert.equal(rollups[0].lastDate, "2026-11-24");
+  assert.deepEqual(
+    rollups[0].rows.map((row) => row.id),
+    ["session-1", "session-2"],
+  );
+});
+
+test("a split multi-day block reports the same day span as the unsplit row", () => {
+  const unsplit = buildTimerTaskRollups([rollupSession()], "UTC");
+  const split = buildTimerTaskRollups(
+    [
+      rollupSession({
+        id: "split-0",
+        endedAt: "2026-11-21T00:00:00.000Z",
+        durationSeconds: 2 * 3600,
+      }),
+      rollupSession({
+        id: "split-1",
+        startedAt: "2026-11-21T00:00:00.000Z",
+        endedAt: "2026-11-22T00:00:00.000Z",
+        durationSeconds: 24 * 3600,
+      }),
+      rollupSession({
+        id: "split-2",
+        startedAt: "2026-11-22T00:00:00.000Z",
+        endedAt: "2026-11-23T00:00:00.000Z",
+        durationSeconds: 24 * 3600,
+      }),
+      rollupSession({
+        id: "split-3",
+        startedAt: "2026-11-23T00:00:00.000Z",
+        endedAt: "2026-11-23T02:00:00.000Z",
+        durationSeconds: 2 * 3600,
+      }),
+    ],
+    "UTC",
+  );
+
+  assert.equal(unsplit[0].dayCount, 4);
+  assert.equal(split[0].dayCount, 4);
+  assert.equal(unsplit[0].totalSeconds, split[0].totalSeconds);
+  assert.equal(split[0].sessionCount, 4);
+});
+
+test("By Task rollups keep the newest non-empty handoff note and sort by total", () => {
+  const rollups = buildTimerTaskRollups(
+    [
+      rollupSession({
+        id: "older-note",
+        endedAt: "2026-11-21T00:00:00.000Z",
+        durationSeconds: 3600,
+        handoffNote: "Older note",
+      }),
+      rollupSession({
+        id: "newest-note",
+        endedAt: "2026-11-23T02:00:00.000Z",
+        durationSeconds: 3600,
+        handoffNote: "Newest note",
+      }),
+      rollupSession({
+        id: "no-note",
+        endedAt: "2026-11-23T03:00:00.000Z",
+        durationSeconds: 3600,
+        handoffNote: null,
+      }),
+      rollupSession({
+        id: "other-task",
+        taskId: "task-2",
+        taskTitle: "Bigger task",
+        durationSeconds: 10 * 3600,
+      }),
+    ],
+    "UTC",
+  );
+
+  assert.deepEqual(
+    rollups.map((rollup) => rollup.taskId),
+    ["task-2", "task-1"],
+  );
+  assert.equal(rollups[1].latestHandoffNote, "Newest note");
+  assert.equal(rollups[0].latestHandoffNote, null);
+});
+
+test("By Task rollups drop rows with an unparseable start", () => {
+  const rollups = buildTimerTaskRollups(
+    [rollupSession({ startedAt: "not-a-date", endedAt: null })],
+    "UTC",
+  );
+
+  assert.deepEqual(rollups, []);
 });

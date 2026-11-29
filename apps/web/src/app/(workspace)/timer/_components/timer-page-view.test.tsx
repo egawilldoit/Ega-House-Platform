@@ -42,6 +42,7 @@ const completedSession = {
   startedAt: "2026-09-22T15:52:00.000Z",
   endedAt: "2026-09-22T17:55:00.000Z",
   durationSeconds: 3600 + 20 * 60 + 23,
+  handoffNote: null,
 };
 
 const activeSession = {
@@ -88,11 +89,18 @@ function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
     todayTotalDurationSeconds: 11 * 3600,
     weekTotalSeconds,
     sevenDayAvgSeconds,
+    historyView: "today",
+    weekStartDate: "2026-09-21",
+    weekEndDate: "2026-09-27",
     sessionHistory: [completedSession],
+    sessionViewTotal: 1,
     sessionHistoryTotal: 1,
-    sessionFilters: { project: null, range: "all" },
+    sessionFilters: { project: null },
     sessionProjectOptions: ["LIFE"],
+    taskRollups: [],
     taskTotalDurations: { "task-1": weekTotalSeconds },
+    taskActiveDayCounts: { "task-1": 4 },
+    taskEstimates: {},
     activeSession: null,
     activeHandoffNote: null,
     continueCandidate: null,
@@ -139,7 +147,7 @@ test("TimerPageView renders the dense recent-session evidence table", () => {
   assert.match(markup, /LIFE/);
   assert.match(markup, /Sep 22/);
   assert.match(markup, /3:52 PM – 5:55 PM/);
-  assert.match(markup, /Review recent sessions or correct their timing\./);
+  assert.match(markup, /Switch between today, this week and per-task rollups/);
 });
 
 test("TimerPageView keeps the desktop table outside a scroll container so its header sticks to the page", () => {
@@ -170,6 +178,7 @@ test("TimerPageView renders one sticky header with calendar-day subtotal divider
     <TimerPageView
       model={buildModel({
         sessionHistory: [completedSession, olderSession],
+        sessionViewTotal: 2,
         sessionHistoryTotal: 2,
       })}
     />,
@@ -197,6 +206,7 @@ test("TimerPageView groups session days in the owner timezone, not UTC", () => {
       model={buildModel({
         timezone: "America/Los_Angeles",
         sessionHistory: [completedSession, lateEveningInLosAngeles],
+        sessionViewTotal: 2,
         sessionHistoryTotal: 2,
       })}
     />,
@@ -225,15 +235,19 @@ test("TimerPageView renders every loaded history row instead of slicing per grou
   assert.equal((markup.match(/id="session-row-/g) ?? []).length, 25);
 });
 
-test("TimerPageView renders project and date-range filters above the table", () => {
+test("TimerPageView renders the history switcher and project filter above the table", () => {
   const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
 
+  assert.match(markup, /data-testid="timer-history-switcher"/);
+  assert.match(markup, /aria-label="Session history view"/);
+  assert.match(markup, /href="\/timer\?history=today#recent-sessions"/);
+  assert.match(markup, /href="\/timer\?history=week#recent-sessions"/);
+  assert.match(markup, /href="\/timer\?history=by_task#recent-sessions"/);
   assert.match(markup, /data-testid="timer-session-filters"/);
   assert.match(markup, /name="project"/);
-  assert.match(markup, /name="range"/);
+  assert.match(markup, /name="history" value="today"/);
   assert.match(markup, /All projects/);
-  assert.match(markup, /All time/);
-  assert.match(markup, /Last 7 days/);
+  assert.doesNotMatch(markup, /name="range"/, "the view now owns the window");
 });
 
 test("TimerPageView removes the duplicate idle-card task link", () => {
@@ -320,7 +334,8 @@ test("TimerPageView wires the session editor to the update action and passes row
   assert.match(source, /sessionId=\{entry\.id\}/);
   assert.match(source, /startedAt=\{entry\.startedAt\}/);
   assert.match(source, /endedAt=\{entry\.endedAt\}/);
-  assert.doesNotMatch(source, /<details/);
+  // Day-grouped blocks stay visible; only the By Task rollup is a disclosure.
+  assert.equal((source.match(/<details/g) ?? []).length, 1);
 });
 
 test("TimerPageView keeps the idle start-session region as the hero", () => {
@@ -570,19 +585,25 @@ test("TimerPageView keeps exactly one stop control in the active state", () => {
   assert.doesNotMatch(markup, /Stop timer/);
 });
 
-test("TimerPageView scopes the active hero total to the active task", () => {
+test("TimerPageView scopes the active hero effort line to the active task", () => {
   const markup = renderToStaticMarkup(
     <TimerPageView
       model={buildModel({
         openSessions: [activeSession],
         activeSession,
         taskTotalDurations: { "task-1": 95 * 60 + 30 },
+        taskActiveDayCounts: { "task-1": 4 },
+        todayTaskBreakdown: [
+          { taskId: "task-1", taskTitle: "Ship the workspace refinement", durationSeconds: 35 * 60 },
+        ],
       })}
     />,
   );
 
-  assert.match(markup, /Task tracked total/);
-  assert.match(markup, />1h 36m</);
+  assert.match(markup, /data-testid="active-task-effort"/);
+  assert.match(markup, /35m today/);
+  assert.match(markup, /1h 36m total/);
+  assert.match(markup, /4 days/);
   assert.equal(
     (markup.match(/>Tracked total</g) ?? []).length,
     0,
@@ -602,7 +623,7 @@ test("TimerPageView never relabels week tracked time as task-scoped", () => {
     />,
   );
 
-  assert.doesNotMatch(markup, /Task tracked total/);
+  assert.doesNotMatch(markup, /data-testid="active-task-effort"/);
   assert.equal((markup.match(/>Tracked total</g) ?? []).length, 0);
   assert.match(markup, />189h 9m</);
 });
@@ -652,7 +673,8 @@ test("TimerPageView renders positive sub-minute work inline as <1m with its perc
   const text = markup.replace(/<!-- -->/g, "");
 
   assert.match(text, /Finish EGA MCP V1/);
-  assert.match(text, /&lt;1m · 0\.5%/);
+  assert.match(text, /&lt;1m today/);
+  assert.match(text, /0\.5%/);
   assert.ok(!markup.includes(">0m<"), "positive sub-minute work rendered as 0m");
 });
 
@@ -682,8 +704,10 @@ test("TimerPageView color-matches each Today's focus bar to its row and drops th
     "the task title must not be duplicated by a legend",
   );
   assert.equal((focusSection.match(/>Review the timer copy</g) ?? []).length, 1);
-  assert.match(focusSection, /30m · 75%/);
-  assert.match(focusSection, /10m · 25%/);
+  assert.match(focusSection, /30m today/);
+  assert.match(focusSection, /10m today/);
+  assert.match(focusSection, />75%</);
+  assert.match(focusSection, />25%</);
 
   // The row dot and its bar share the rotating distribution color.
   assert.equal(
@@ -709,4 +733,144 @@ test("TimerPageView uses the idle hero width for task metadata", () => {
   assert.match(markup, /1 open task available/);
   assert.match(markup, /lg:grid-cols-\[minmax\(0,1fr\)_18rem\]/);
   assert.doesNotMatch(markup, /max-w-xl/, "the selector must not leave half the hero unused");
+});
+
+test("TimerPageView defaults the history switcher to Today", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+  const todayLink = markup.match(/<a[^>]*href="\/timer\?history=today#recent-sessions"[^>]*>/)?.[0];
+
+  assert.ok(todayLink);
+  assert.match(todayLink!, /aria-current="page"/);
+  assert.match(todayLink!, /filter-pill-active/);
+});
+
+test("TimerPageView groups This Week by day with daily subtotals", () => {
+  const mondaySession = {
+    ...completedSession,
+    id: "session-mon",
+    startedAt: "2026-09-21T09:00:00.000Z",
+    endedAt: "2026-09-21T10:00:00.000Z",
+    durationSeconds: 3600,
+    handoffNote: null,
+  };
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        historyView: "week",
+        sessionHistory: [completedSession, mondaySession],
+        sessionViewTotal: 2,
+      })}
+    />,
+  );
+  const text = markup.replace(/<!-- -->/g, "");
+
+  assert.match(markup, /Week of Sep 21 – Sep 27/);
+  assert.equal((markup.match(/data-session-day-divider=/g) ?? []).length, 2);
+  assert.match(text, /Sep 22 · 1h 20m/);
+  assert.match(text, /Sep 21 · 1h/);
+});
+
+test("TimerPageView renders By Task rollups with totals, counts, day span and blocks", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        historyView: "by_task",
+        taskRollups: [
+          {
+            taskId: "task-1",
+            taskTitle: "Ship the workspace refinement",
+            projectName: "LIFE",
+            totalSeconds: 8 * 3600,
+            sessionCount: 3,
+            dayCount: 4,
+            firstDate: "2026-09-18",
+            lastDate: "2026-09-22",
+            latestHandoffNote: "Resume at the session-boundary test.",
+            rows: [
+              { ...completedSession, id: "rollup-a" },
+              { ...completedSession, id: "rollup-b" },
+            ],
+          },
+        ],
+        sessionViewTotal: 2,
+      })}
+    />,
+  );
+
+  assert.match(markup, /data-testid="timer-task-rollups"/);
+  assert.match(markup, /<details/);
+  assert.match(markup, /<summary/);
+  assert.match(markup, /8h/);
+  assert.match(markup, /3 sessions/);
+  assert.match(markup, /4 days/);
+  assert.match(markup, /Sep 18 – Sep 22/);
+  assert.match(markup, /Latest note/);
+  assert.match(markup, /Resume at the session-boundary test\./);
+  // Individual blocks are inspectable inside the disclosure.
+  assert.equal((markup.match(/id="(?:session|rollup)-/g) ?? []).length, 0);
+  assert.match(markup, /Sep 22 · 3:52 PM – 5:55 PM/);
+});
+
+test("TimerPageView carries the project filter through the view switcher", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView model={buildModel({ sessionFilters: { project: "LIFE" } })} />,
+  );
+
+  assert.match(markup, /href="\/timer\?history=today&amp;project=LIFE#recent-sessions"/);
+  assert.match(markup, /href="\/timer\?history=week&amp;project=LIFE#recent-sessions"/);
+  assert.match(markup, /href="\/timer\?history=by_task&amp;project=LIFE#recent-sessions"/);
+  assert.match(markup, /name="history" value="today"/);
+  assert.match(markup, /Project filter: LIFE · applied to every view/);
+});
+
+test("TimerPageView shows an estimate bar only when the task has an estimate, capped at 100%", () => {
+  const withEstimate = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        openSessions: [activeSession],
+        activeSession,
+        todayTaskBreakdown: [],
+        taskTotalDurations: { "task-1": 40 * 3600 },
+        taskActiveDayCounts: { "task-1": 9 },
+        taskEstimates: { "task-1": 30 * 60 },
+      })}
+    />,
+  );
+  const withoutEstimate = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        openSessions: [activeSession],
+        activeSession,
+        todayTaskBreakdown: [],
+        taskTotalDurations: { "task-1": 40 * 3600 },
+        taskActiveDayCounts: { "task-1": 9 },
+        taskEstimates: {},
+      })}
+    />,
+  );
+
+  assert.match(withEstimate, /40h \/ 30h estimate/);
+  assert.match(withEstimate, /width:100%/);
+  assert.doesNotMatch(withoutEstimate, /estimate/);
+  assert.equal(
+    (withoutEstimate.match(/progress-fill/g) ?? []).length,
+    0,
+    "no estimate means no effort ratio bar",
+  );
+});
+
+test("Today's focus rows show today, lifetime and active days, with the estimate ratio", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        taskTotalDurations: { "task-1": 21 * 3600 + 53 * 60 },
+        taskActiveDayCounts: { "task-1": 4 },
+        taskEstimates: { "task-1": 30 * 60 },
+      })}
+    />,
+  );
+  const text = markup.replace(/<!-- -->/g, "");
+
+  assert.match(text, /1h 20m today · 21h 53m total · 4 days/);
+  assert.match(text, /21h 53m \/ 30h estimate/);
 });

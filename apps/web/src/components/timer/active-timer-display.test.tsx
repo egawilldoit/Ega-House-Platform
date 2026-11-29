@@ -43,7 +43,13 @@ function hoursBeforeNow(hours: number, minutes = 0) {
 
 async function renderDisplay(
   session: ReturnType<typeof buildSession>,
-  props: { handoffNote?: string | null } = {},
+  props: {
+    handoffNote?: string | null;
+    taskTodaySeconds?: number;
+    taskTrackedTotalSeconds?: number;
+    taskActiveDayCount?: number;
+    taskEstimateMinutes?: number | null;
+  } = {},
 ) {
   await act(async () => {
     root.render(
@@ -158,5 +164,61 @@ describe("ActiveTimerDisplay forgotten-stop banner", () => {
     expect(
       form!.querySelector<HTMLInputElement>('input[name="returnTo"]')?.value,
     ).toBe("/timer");
+  });
+});
+
+describe("ActiveTimerDisplay dual-horizon effort", () => {
+  it("shows today, lifetime total and active days for the task", async () => {
+    await renderDisplay(buildSession(hoursBeforeNow(1)), {
+      taskTodaySeconds: 35 * 60,
+      taskTrackedTotalSeconds: 21 * 3600 + 53 * 60,
+      taskActiveDayCount: 4,
+      taskEstimateMinutes: null,
+    });
+
+    const effort = container.querySelector('[data-testid="active-task-effort"]');
+    expect(effort?.textContent).toContain("35m today");
+    expect(effort?.textContent).toContain("21h 53m total");
+    expect(effort?.textContent).toContain("4 days");
+    // No estimate: the effort line renders without a ratio bar.
+    expect(container.querySelectorAll(".progress-fill")).toHaveLength(0);
+  });
+
+  it("renders the estimate ratio bar capped at 100%", async () => {
+    await renderDisplay(buildSession(hoursBeforeNow(1)), {
+      taskTodaySeconds: 600,
+      taskTrackedTotalSeconds: 40 * 3600,
+      taskActiveDayCount: 9,
+      taskEstimateMinutes: 30 * 60,
+    });
+
+    const effort = container.querySelector('[data-testid="active-task-effort"]');
+    expect(effort?.textContent).toContain("40h / 30h estimate");
+    const fill = container.querySelector<HTMLElement>(".progress-fill");
+    expect(fill).not.toBeNull();
+    expect(fill!.style.width).toBe("100%");
+  });
+
+  it("renders the proportional estimate bar below the estimate", async () => {
+    await renderDisplay(buildSession(hoursBeforeNow(1)), {
+      taskTodaySeconds: 600,
+      taskTrackedTotalSeconds: 12 * 3600,
+      taskActiveDayCount: 3,
+      taskEstimateMinutes: 24 * 60,
+    });
+
+    const fill = container.querySelector<HTMLElement>(".progress-fill");
+    expect(fill).not.toBeNull();
+    expect(fill!.style.width).toBe("50%");
+  });
+
+  it("omits the effort line entirely when the task total is unknown", async () => {
+    await renderDisplay(buildSession(hoursBeforeNow(1)), {
+      taskTodaySeconds: 600,
+      taskActiveDayCount: 3,
+      taskEstimateMinutes: 60,
+    });
+
+    expect(container.querySelector('[data-testid="active-task-effort"]')).toBeNull();
   });
 });

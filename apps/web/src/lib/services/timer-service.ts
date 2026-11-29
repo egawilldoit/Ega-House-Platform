@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import {
   formatDurationLabel,
   getCurrentDayWindow,
+  getTaskActiveDayCountMap,
+  getTaskEstimateMinutesMap,
   getTaskSessionDurationSeconds,
   getTaskTotalDurationMap,
 } from "@/lib/task-session";
@@ -18,6 +20,7 @@ import {
 import { isTaskCanceledStatus, isTaskCompletedStatus } from "@/lib/task-domain";
 import {
   classifyTimerResumeGap,
+  buildTimerSessionDaySegments,
   parseDurationMinutes,
   type TimerResumeKind,
 } from "@/lib/timer-domain";
@@ -132,6 +135,10 @@ export type TimerWorkspaceData = {
   /** Mean tracked seconds per local day across the last 7 local days (today + 6 prior). */
   sevenDayAvgSeconds: number;
   taskTotalDurations: Record<string, number>;
+  /** Distinct owner-local days with tracked time, for the active/focus tasks. */
+  taskActiveDayCounts: Record<string, number>;
+  /** Positive `tasks.estimate_minutes`, for the active/focus tasks. */
+  taskEstimates: Record<string, number>;
 };
 
 type SessionConflictResolution = {
@@ -267,6 +274,13 @@ type ManualTimerSessionValidationResult =
  */
 export const MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS = 2 * 60;
 
+/**
+ * Upper bound on a single retroactive block. Duration mode may reach back
+ * across local midnight, which means one request can now write one row per
+ * day; this keeps an untrusted duration from turning into an unbounded insert.
+ */
+export const MANUAL_SESSION_MAX_SPAN_DAYS = 31;
+
 function parseWallTimeInTimezone(args: {
   date: string;
   time: string;
@@ -304,7 +318,10 @@ function parseWallTimeInTimezone(args: {
  * Wall times are owner-local and converted with the canonical Time Context
  * primitive; the client never supplies a UTC instant or a duration. Shorthand
  * duration mode anchors the end at the current local clock time on the chosen
- * date and derives the start, then checks the result is inside that local day.
+ * date and derives the start, then checks the result ends inside that local
+ * day. A duration that reaches back across local midnight is allowed because
+ * persistence splits it into per-day rows; explicit start/end times stay
+ * inside the selected date.
  */
 export function validateManualTimerSessionInput(
   input: ManualTimerSessionInput,
@@ -434,12 +451,34 @@ export function validateManualTimerSessionInput(
     return { errorMessage: "End time cannot be in the future.", data: null };
   }
 
-  if (startedAtMs < dayStartMs || endedAtMs > dayEndMs) {
+  if (
+    mode === "duration" &&
+    endedAtMs - startedAtMs > MANUAL_SESSION_MAX_SPAN_DAYS * 24 * 60 * 60 * 1000
+  ) {
     return {
-      errorMessage: "Session must stay within the selected date.",
+      errorMessage: `Sessions can span at most ${MANUAL_SESSION_MAX_SPAN_DAYS} days.`,
       data: null,
     };
   }
+
+  if (mode === "times") {
+    // Explicit start/end times are entered for one calendar date; a manual
+    // session that crosses midnight is logged by choosing the earlier date's
+    // start and letting the duration mode (or a live session) span the day.
+    if (startedAtMs < dayStartMs || endedAtMs > dayEndMs) {
+      return {
+        errorMessage: "Session must stay within the selected date.",
+        data: null,
+      };
+    }
+  } else if (endedAtMs > dayEndMs) {
+    return {
+      errorMessage: "Session must end within the selected date.",
+      data: null,
+    };
+  }
+  // Duration mode may reach back across local midnight (or several days); the
+  // persistence step splits it into one row per owner-local day.
 
   return {
     errorMessage: null,
@@ -455,9 +494,12 @@ export function validateManualTimerSessionInput(
 /**
  * Persist a retroactive completed session.
  *
- * The row is inserted with `ended_at`, so it cannot collide with the partial
+ * Every row is inserted with `ended_at`, so it cannot collide with the partial
  * unique index that allows one *open* session per owner: logging past work is
- * allowed while a live timer keeps running.
+ * allowed while a live timer keeps running. A session that crosses one or more
+ * owner-local midnights is written as one completed row per local day by the
+ * same split primitive the live stop path uses, so the two entry points can
+ * never disagree about what a "day" of tracked time is.
  */
 export async function createManualSession(
   input: ManualTimerSessionInput,
@@ -518,14 +560,33 @@ export async function createManualSession(
 
   // Review is allowed here: the session is retroactive evidence of work that
   // already happened, unlike starting a live timer from a task awaiting review.
-  const { error: insertError } = await supabase.from("task_sessions").insert({
-    owner_user_id: ownerUserId,
-    task_id: validationResult.data.taskId,
-    started_at: validationResult.data.startedAtIso,
-    ended_at: validationResult.data.endedAtIso,
-    // Always server-derived; a client-supplied duration is never accepted.
-    duration_seconds: validationResult.data.durationSeconds,
+  const segments = buildTimerSessionDaySegments({
+    startedAtIso: validationResult.data.startedAtIso,
+    endedAtIso: validationResult.data.endedAtIso,
+    timezone: options.timezone,
   });
+  const rowsToInsert =
+    segments.length > 0
+      ? segments.map((segment) => ({
+          owner_user_id: ownerUserId,
+          task_id: validationResult.data.taskId,
+          started_at: segment.startedAtIso,
+          ended_at: segment.endedAtIso,
+          // Always server-derived; a client-supplied duration is never accepted.
+          duration_seconds: segment.durationSeconds,
+        }))
+      : [
+          {
+            owner_user_id: ownerUserId,
+            task_id: validationResult.data.taskId,
+            started_at: validationResult.data.startedAtIso,
+            ended_at: validationResult.data.endedAtIso,
+            duration_seconds: validationResult.data.durationSeconds,
+          },
+        ];
+
+  // One statement: a multi-day session is persisted atomically or not at all.
+  const { error: insertError } = await supabase.from("task_sessions").insert(rowsToInsert);
 
   if (insertError) {
     return { errorMessage: "Unable to log this session right now." };
@@ -895,7 +956,13 @@ async function findTimerSessionById(args: {
 }
 
 export async function stopTimerSession(
-  options?: { sessionId?: string; supabase?: SupabaseServerClient; nowIso?: string },
+  options?: {
+    sessionId?: string;
+    supabase?: SupabaseServerClient;
+    nowIso?: string;
+    /** Owner timezone for the midnight split; UTC only when none is stored. */
+    timezone?: string;
+  },
 ): Promise<StopTimerSessionResult> {
   const sessionId = options?.sessionId?.trim();
   if (!sessionId) {
@@ -958,6 +1025,123 @@ export async function stopTimerSession(
   }
 
   const endedAtIso = options?.nowIso ?? new Date().toISOString();
+
+  // A committed stop never leaves one row spanning local midnight: the first
+  // day stays on the open row and every later day becomes a completed row.
+  // The trailing rows are inserted first (one statement, all-or-nothing) while
+  // the session is still open, then the open row is fenced and finalized. A
+  // failed insert leaves the live session untouched; a lost finalize race
+  // deletes the trailing rows again, so a concurrent stop stays idempotent.
+  const segments = buildTimerSessionDaySegments({
+    startedAtIso: session.started_at,
+    endedAtIso,
+    timezone: options?.timezone,
+  });
+  const trailingSegments = segments.slice(1);
+
+  if (trailingSegments.length > 0) {
+    const { data: insertedRows, error: insertError } = await supabase
+      .from("task_sessions")
+      .insert(
+        trailingSegments.map((segment) => ({
+          owner_user_id: ownerUserId,
+          task_id: session.task_id,
+          started_at: segment.startedAtIso,
+          ended_at: segment.endedAtIso,
+          duration_seconds: segment.durationSeconds,
+        })),
+      )
+      .select("id, started_at");
+
+    if (insertError || !insertedRows || insertedRows.length !== trailingSegments.length) {
+      return {
+        errorMessage:
+          "Unable to split this session across midnight right now. The timer is still running.",
+        stoppedTaskId: null,
+        stoppedSessionId: null,
+        outcome: null,
+      };
+    }
+
+    const insertedIds = insertedRows.map((row) => row.id);
+    const finalizeResult = await finalizeOpenSessionById({
+      supabase,
+      sessionId: session.id,
+      startedAtIso: session.started_at,
+      endedAtIso: segments[0].endedAtIso,
+      ownerUserId,
+    });
+
+    if (finalizeResult.errorMessage || !finalizeResult.finalized) {
+      // Roll the trailing days back: without the first day finalized the stop
+      // did not happen, and a half-recorded span would double-count on retry.
+      const { error: rollbackError } = await supabase
+        .from("task_sessions")
+        .delete()
+        .in("id", insertedIds)
+        .eq("owner_user_id", ownerUserId);
+      if (rollbackError) {
+        return {
+          errorMessage:
+            "Unable to stop this session cleanly. Refresh the timer before trying again.",
+          stoppedTaskId: null,
+          stoppedSessionId: null,
+          outcome: null,
+        };
+      }
+
+      if (finalizeResult.errorMessage) {
+        return {
+          errorMessage: "Unable to stop timer right now.",
+          stoppedTaskId: null,
+          stoppedSessionId: null,
+          outcome: null,
+        };
+      }
+
+      const { data: reread, error: rereadError } = await findTimerSessionById({
+        supabase,
+        sessionId,
+        ownerUserId,
+      });
+      if (rereadError) {
+        return {
+          errorMessage: "Unable to load the timer session.",
+          stoppedTaskId: null,
+          stoppedSessionId: null,
+          outcome: null,
+        };
+      }
+      if (reread?.ended_at) {
+        return {
+          errorMessage: null,
+          stoppedTaskId: reread.task_id,
+          stoppedSessionId: reread.id,
+          outcome: "already_stopped",
+        };
+      }
+      return {
+        errorMessage: "That timer session is no longer running.",
+        stoppedTaskId: null,
+        stoppedSessionId: null,
+        outcome: null,
+      };
+    }
+
+    return {
+      errorMessage: null,
+      stoppedTaskId: session.task_id,
+      // The last segment carries the true end instant, so handoff notes attach
+      // to the row an owner would inspect as "this stop". Bulk-insert row order
+      // is not guaranteed, so pick the latest start explicitly.
+      stoppedSessionId:
+        insertedRows.reduce((latest, row) =>
+          Date.parse(row.started_at) > Date.parse(latest.started_at) ? row : latest,
+        ).id ?? session.id,
+      outcome: "stopped",
+    };
+  }
+
   const finalizeResult = await finalizeOpenSessionById({
     supabase,
     sessionId: session.id,
@@ -1464,6 +1648,24 @@ export async function getTimerWorkspaceData(options?: {
   const todayTaskBreakdown = aggregateSummary.todayTaskBreakdown;
   const todayTotalDurationSeconds = aggregateSummary.todayTotalDurationSeconds;
 
+  // Only the tasks the Timer page actually shows need a day count and an
+  // estimate, so both reads stay bounded and grouped instead of lifetime-wide.
+  const spotlightTaskIds = [
+    ...new Set([
+      ...openSessionsResult.data.map((session) => session.task_id),
+      ...todayTaskBreakdown.slice(0, 6).map((row) => row.taskId),
+    ]),
+  ];
+  const [taskActiveDayCounts, taskEstimates] = await Promise.all([
+    getTaskActiveDayCountMap(
+      supabase,
+      spotlightTaskIds,
+      options?.timezone ?? "UTC",
+      nowIso,
+    ),
+    getTaskEstimateMinutesMap(supabase, spotlightTaskIds),
+  ]);
+
   // Window sums are clipped per session by the canonical evidence rule, so a
   // session crossing a boundary contributes only its in-window seconds and is
   // never double-counted inside either KPI.
@@ -1505,7 +1707,96 @@ export async function getTimerWorkspaceData(options?: {
     sevenDayAvgSeconds,
     sessionHistory,
     taskTotalDurations,
+    taskActiveDayCounts,
+    taskEstimates,
   } satisfies TimerWorkspaceData;
+}
+
+const TIMER_HISTORY_PAGE_SIZE = 500;
+
+export type TimerHistorySession = {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  projectName: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number;
+  handoffNote: string | null;
+};
+
+/**
+ * Completed sessions for one history view, mapped for presentation.
+ *
+ * Bounds are applied to `started_at` because every history view files a
+ * session under the owner-local day it began on. Only the sessions a view
+ * actually shows are read (Today/This Week), while By Task omits the window to
+ * produce lifetime rollups. Paging is cursor-based on the immutable id so a
+ * busy week is never silently truncated.
+ */
+export async function getTimerHistorySessions(options?: {
+  supabase?: SupabaseServerClient;
+  nowIso?: string;
+  /** Inclusive start / exclusive end bound on `started_at`. */
+  window?: { startIso: string; endIso: string };
+}): Promise<{
+  data: TimerHistorySession[] | null;
+  errorMessage: string | null;
+}> {
+  const supabase = await resolveSupabaseClient(options?.supabase);
+  const nowIso = options?.nowIso ?? new Date().toISOString();
+  const rows: TimerHistorySession[] = [];
+  let afterId: string | null = null;
+
+  for (;;) {
+    let query = supabase
+      .from("task_sessions")
+      .select(
+        "id, task_id, started_at, ended_at, duration_seconds, handoff_note, tasks(id, title, projects(name))",
+      )
+      .not("ended_at", "is", null)
+      .order("id", { ascending: true })
+      .limit(TIMER_HISTORY_PAGE_SIZE);
+    if (options?.window) {
+      query = query
+        .gte("started_at", options.window.startIso)
+        .lt("started_at", options.window.endIso);
+    }
+    if (afterId !== null) query = query.gt("id", afterId);
+
+    const { data, error } = await query;
+    if (error) {
+      return { data: null, errorMessage: "Failed to load timer history." };
+    }
+
+    const page = data ?? [];
+    for (const session of page) {
+      // Grouping is by the local start day, so an unparseable start cannot be
+      // placed anywhere; a valid zero-length row is kept as evidence.
+      if (!Number.isFinite(Date.parse(session.started_at))) continue;
+      rows.push({
+        id: session.id,
+        taskId: session.task_id,
+        taskTitle: session.tasks?.title ?? "Untitled task",
+        projectName: session.tasks?.projects?.name ?? "Unknown project",
+        startedAt: session.started_at,
+        endedAt: session.ended_at,
+        durationSeconds: getTaskSessionDurationSeconds(session, nowIso),
+        handoffNote: session.handoff_note,
+      });
+    }
+
+    if (page.length < TIMER_HISTORY_PAGE_SIZE) break;
+    afterId = page[page.length - 1].id;
+  }
+
+  rows.sort(
+    (left, right) =>
+      Date.parse(right.startedAt) - Date.parse(left.startedAt) ||
+      right.id.localeCompare(left.id),
+  );
+
+  return { data: rows, errorMessage: null };
 }
 
 export async function getActiveTimerSession(options?: {
