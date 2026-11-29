@@ -25,7 +25,7 @@ export function WorkBlockAction({
       <input type="hidden" name="blockId" value={blockId} />
       <input type="hidden" name="status" value={status} />
       {sessionId ? <input type="hidden" name="confirmedSessionId" value={sessionId} /> : null}
-      <PendingSubmitButton size="sm" variant="secondary">{label}</PendingSubmitButton>
+      <PendingSubmitButton type="submit" size="sm" variant="secondary">{label}</PendingSubmitButton>
     </form>
   );
 }

@@ -36,7 +36,7 @@ export function TodaySessionTaskPicker({ blockId }: { blockId: string }) {
         </form>
         {result?.error ? <p className="p-2 text-sm" role="alert">{result.error}</p> : null}
         {result?.tasks.length ? (
-          <MenuList label="Existing tasks" value={null} items={result.tasks.map(({ id, title }) => ({ id, label: title }))}
+          <MenuList label="Existing tasks" value={null} items={result.tasks.map(({ id, title }) => ({ id, label: title, disabled: pending }))}
             onSelect={(task) => {
               if (pending) return;
               startTransition(async () => {

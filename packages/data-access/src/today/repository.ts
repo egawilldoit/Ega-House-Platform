@@ -169,6 +169,29 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
       : { ok: true, value: result.data.map(mapBlock) };
   }
 
+  async listCompletedRoutineBlocks(
+    actor: AuthenticatedActor,
+    startDate: string,
+    endDate: string,
+  ): Promise<RepositoryResult<Pick<DailyWorkBlock, "routineBlockId" | "title" | "localDate">[]>> {
+    const blocks: Pick<DailyWorkBlock, "routineBlockId" | "title" | "localDate">[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const result = await this.supabase.from("daily_work_blocks")
+        .select("routine_block_id, title, local_date")
+        .eq("owner_user_id", actor.userId).eq("status", "completed")
+        .in("kind", ["core", "optional"]).gte("local_date", startDate).lte("local_date", endDate)
+        .order("local_date").order("id").range(offset, offset + pageSize - 1);
+      if (result.error) return { ok: false, error: sanitizeSupabaseError(result.error) };
+      blocks.push(...result.data.map((row) => ({
+        routineBlockId: asNullableString(row.routine_block_id),
+        title: String(row.title),
+        localDate: String(row.local_date),
+      })));
+      if (result.data.length < pageSize) return { ok: true, value: blocks };
+    }
+  }
+
   async materialize(actor: AuthenticatedActor, date: string, blocks: WorkBlockFields[]): Promise<RepositoryResult<DailyWorkBlock[]>> {
     const result = await this.supabase.rpc("materialize_daily_work_blocks", {
       day_key: date,

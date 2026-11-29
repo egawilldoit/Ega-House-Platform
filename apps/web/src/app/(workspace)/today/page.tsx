@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import "@/styles/today-workbench.css";
 
@@ -22,7 +23,9 @@ import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
 import { getCurrentWorkBlock, TodayScheduleRail, TodayWorkBlockHeader } from "@/components/today/today-schedule-rail";
-import { TodayBlockBudget, TodayNowPanel } from "@/components/today/today-cockpit-panels";
+import { TodayBlockBudget } from "@/components/today/today-block-budget";
+import { TodayNowPanel } from "@/components/today/today-cockpit-panels";
+import { TodayWeeklyObjectives } from "@/components/today/today-weekly-objectives";
 import { TodayKpiRow } from "@/components/today/today-kpi-row";
 import { TodayOperatorPlan } from "@/components/today/today-operator-plan";
 import { MorningStartupPanel } from "@/components/today/morning-startup-panel";
@@ -184,8 +187,9 @@ export default async function TodayPage({
   // Only the canonical plan, identity, and shell metrics are eager. Identity and
   // shell metrics are request-memoized, so the workspace layout, Today, and the
   // operator snapshot share one verification and one metrics query per request.
+  const snapshotClock = new Date();
   const [todayResult, user, shellMetrics] = await Promise.all([
-    getOperatorSnapshotData({ includeDailySchedule: true }),
+    getOperatorSnapshotData({ includeDailySchedule: true, now: snapshotClock }),
     getCurrentUser(),
     getWorkspaceShellMetrics(),
   ]);
@@ -457,12 +461,19 @@ export default async function TodayPage({
               ownerId={user?.id ?? ""}
               workBlockId={workBlock?.kind === "break" ? undefined : workBlock?.id}
               blockBudget={workBlock && blockBudget ? <TodayBlockBudget block={workBlock} budget={blockBudget}
-                taskTitles={taskTitles} now={now} /> : undefined}
+                taskTitles={taskTitles} now={snapshotClock.getTime()}
+                runningTaskId={runningWorkBlockId === workBlock.id ? activeTimer?.taskId : undefined}
+                dayEnd={Date.parse(snapshot.dayWindow.endUtcIso)} /> : undefined}
               workBlockHeader={workBlock ? (
                 <TodayWorkBlockHeader block={workBlock} timezone={snapshot.timezone}
                   runningSessionId={runningWorkBlockId === workBlock.id ? activeTimer?.sessionId : undefined} />
               ) : undefined}
             />
+            {workBlocks.length ? (
+              <Suspense fallback={null}>
+                <TodayWeeklyObjectives date={snapshot.date} timezone={snapshot.timezone} />
+              </Suspense>
+            ) : null}
             <TodayKpiRow
               summary={todayData.summary}
               hasActiveTimer={Boolean(activeTimer)}

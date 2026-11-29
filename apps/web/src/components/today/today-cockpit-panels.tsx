@@ -1,5 +1,3 @@
-import type { WorkBlockBudget } from "@ega/application";
-import type { DailyWorkBlock } from "@ega/domain";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -12,7 +10,6 @@ import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 import type { TodayPlannerTask } from "@/lib/services/today-planner-service";
 import { buildTaskDrawerLink } from "@/lib/task-drawer-url";
 import { isTaskCompletedStatus } from "@/lib/task-domain";
-import { TodayBudgetReached } from "./today-budget-reached";
 import { TodayCockpitShortcuts } from "./today-cockpit-shortcuts";
 
 type FocusTask = Pick<TodayPlannerTask, "id" | "title" | "projectName"> & { completed: boolean };
@@ -168,57 +165,6 @@ export function TodayNowPanel({
           </ul>
         ) : <p className="row-meta mt-2">Queue is empty.</p>}
       </section>
-    </div>
-  );
-}
-
-
-const taskSegmentColors = [
-  "bg-[var(--tw-accent)]", "bg-[var(--status-healthy)]",
-  "bg-[var(--ega-text-secondary)]", "bg-[var(--ega-text-tertiary)]",
-];
-
-export function TodayBlockBudget({ block, budget, taskTitles, now }: {
-  block: DailyWorkBlock;
-  budget: WorkBlockBudget;
-  taskTitles: Record<string, string>;
-  now: number;
-}) {
-  const start = Date.parse(block.startsAt);
-  const end = Date.parse(block.endsAt);
-  const windowPercent = Math.min(100, Math.max(0, Math.round((now - start) / (end - start) * 100)));
-  const total = Math.max(block.budgetMinutes * 60, budget.trackedSeconds, 1);
-  const segments = Object.entries(budget.taskSeconds);
-  return (
-    <div className="my-3 grid gap-2">
-      <div className="flex items-baseline justify-between gap-2 text-sm tabular-nums">
-        <span>{Math.floor(budget.trackedSeconds / 60)} min of {block.budgetMinutes} min used</span>
-        <span>{budget.overtimeSeconds > 0 ? `+${Math.ceil(budget.overtimeSeconds / 60)} min over` : `${Math.ceil(budget.remainingSeconds / 60)} min left`}</span>
-      </div>
-      <div className="flex h-2 overflow-hidden rounded-full bg-[var(--ega-border)]" aria-hidden="true">
-        {segments.map(([taskId, seconds], index) => (
-          <span key={taskId} title={taskTitles[taskId] ?? "Other task"}
-            className={taskSegmentColors[index % taskSegmentColors.length]}
-            style={{ width: `${seconds / total * 100}%` }} />
-        ))}
-      </div>
-      {segments.length ? (
-        <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs" aria-label="Tracked time by task">
-          {segments.map(([taskId, seconds], index) => (
-            <li key={taskId} className="inline-flex items-center gap-1">
-              <span aria-hidden="true" className={`size-2 rounded-full ${taskSegmentColors[index % taskSegmentColors.length]}`} />
-              {taskTitles[taskId] ?? "Other task"} · {seconds < 60 ? "<1" : Math.floor(seconds / 60)} min
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <span className="row-meta">Scheduled window</span>
-      <div className="relative h-1.5 rounded-full bg-[var(--ega-border)]" role="progressbar"
-        aria-label="Scheduled window elapsed" aria-valuemin={0} aria-valuemax={100} aria-valuenow={windowPercent}>
-        <span className="absolute h-full rounded-full bg-[var(--ega-text-tertiary)]" style={{ width: `${windowPercent}%` }} />
-        <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--ega-text)]" style={{ left: `${windowPercent}%` }} />
-      </div>
-      {block.budgetMinutes > 0 && budget.remainingSeconds === 0 ? <TodayBudgetReached key={block.id} /> : null}
     </div>
   );
 }
