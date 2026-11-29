@@ -1167,7 +1167,7 @@ export class SupabaseMoneyRepository implements MoneyMovementRepository {
 
   async readLedgerSnapshot(
     actor: AuthenticatedActor,
-    query: Pick<MoneyListRecordQuery, "from" | "to" | "kind"> & { periodId?: string },
+    query: Pick<MoneyListRecordQuery, "from" | "to" | "kind">,
     maxRows: number,
   ): Promise<RepositoryResult<{ rows: MoneyLedgerRow[]; count: number }>> {
     let request = this.supabase
@@ -1178,7 +1178,6 @@ export class SupabaseMoneyRepository implements MoneyMovementRepository {
 
     if (query.from) request = request.gte("booking_date", query.from);
     if (query.to) request = request.lte("booking_date", query.to);
-    if (query.periodId) request = request.eq("period_id", query.periodId);
     if (query.kind) request = request.eq("kind", query.kind);
 
     const { data, count, error } = await request

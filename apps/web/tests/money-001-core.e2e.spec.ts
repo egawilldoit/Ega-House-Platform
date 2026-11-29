@@ -807,6 +807,28 @@ test("today's expense appears in the current projection without moving the activ
     "data-minor",
     String(expectedReferenceMinor - 5_000),
   );
+
+  const legacy = await owner.from("personal_expenses").insert({
+    owner_user_id: owners.ownerA.id,
+    kind: "expense",
+    direction: "out",
+    amount_minor: 1_000,
+    currency: "MAD",
+    category: "coffee",
+    purpose: "flexible",
+    counts_in_daily: true,
+    need_vs_want: "want",
+    booking_date: today,
+    period_id: null,
+    idempotency_key: "e2e-unassigned-workbook-expense",
+    create_fingerprint: "b".repeat(64),
+  }).select("period_id").single();
+  expect(legacy.error).toBeNull();
+  expect(legacy.data).toEqual({ period_id: null });
+  await page.reload();
+  const trends = page.getByRole("region", { name: "Spending trends and progress" });
+  await expect(trends.getByText("Flexible spend", { exact: true }).locator(".."))
+    .toContainText("60.00 MAD");
 });
 
 test.describe("owner timezone wall-time entry", () => {

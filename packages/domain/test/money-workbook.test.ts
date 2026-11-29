@@ -41,6 +41,7 @@ test("November counts civil dates with verified zero spend and keeps coffee spen
       expense("2026-11-03", { purpose: "fixed", countsInDaily: false }),
       expense("2026-11-06", { category: "groceries", needVsWant: "need", amountMinor: 1_400 }),
       expense("2026-11-08", { category: "groceries", needVsWant: null }),
+      expense("2026-11-08", { category: "groceries", countsInDaily: false, amountMinor: 10_000 }),
       expense("2026-11-08", { kind: "reconciliation_adjustment", amountMinor: 2_000 }),
       expense("2026-11-09", { amountMinor: 40_000 }),
     ],

@@ -10,7 +10,7 @@ export async function getMoneyWorkbook(
   ledger: {
     readLedgerSnapshot(
       actor: AuthenticatedActor,
-      query: { from: string; to: string; periodId: string; kind: "expense" },
+      query: { from: string; to: string; kind: "expense" },
       maxRows: number,
     ): Promise<RepositoryResult<{ rows: MoneyLedgerRow[]; count: number }>>;
   },
@@ -23,7 +23,7 @@ export async function getMoneyWorkbook(
   const [ledgerRead, reserve] = await Promise.all([
     cutoff >= period.startDate && cutoff <= state.localToday
       ? ledger.readLedgerSnapshot(actor, {
-          from: period.startDate, to: cutoff, periodId: period.id, kind: "expense",
+          from: period.startDate, to: cutoff, kind: "expense",
         }, 50_000).catch(() => null)
       : null,
     reserveRead,
