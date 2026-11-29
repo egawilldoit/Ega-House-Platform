@@ -86,3 +86,28 @@ export async function markMcpGrantFailed(
     throw new Error("Failed to compensate EGA MCP authorization grant.");
   }
 }
+
+export async function upgradeWorkspaceManagerGrant(
+  admin: SupabaseClient<McpDatabase>,
+  input: { ownerUserId: string; grantId: string; resourceUri: string },
+): Promise<boolean> {
+  const profile = "workspace_money_writer";
+  const timestamp = resolveTimestamp();
+  const { data, error } = await admin
+    .from("mcp_authorization_grants")
+    .update({
+      permission_profile: profile,
+      permissions: getPermissionsForProfile(profile),
+      approved_at: timestamp,
+      updated_at: timestamp,
+    })
+    .eq("id", input.grantId)
+    .eq("owner_user_id", input.ownerUserId)
+    .eq("resource_uri", input.resourceUri)
+    .eq("status", "active")
+    .eq("permission_profile", "workspace_manager")
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error("Failed to update EGA MCP authorization grant.");
+  return data !== null;
+}

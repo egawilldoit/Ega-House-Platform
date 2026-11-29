@@ -14,7 +14,7 @@ export function ConsentApprovalLabel() {
       const selected = form.querySelector<HTMLInputElement>(
         'input[name="permission_profile"]:checked',
       );
-      setWorkspaceManagerSelected(selected?.value === "workspace_manager");
+      setWorkspaceManagerSelected(selected?.value === "workspace_money_writer");
     };
 
     updateLabel();
@@ -25,7 +25,7 @@ export function ConsentApprovalLabel() {
   return (
     <span ref={labelRef}>
       {workspaceManagerSelected
-        ? "Approve workspace management"
+        ? "Approve Workspace and Money management"
         : "Approve read-only access"}
     </span>
   );

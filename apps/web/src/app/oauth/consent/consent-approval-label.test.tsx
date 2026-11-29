@@ -34,7 +34,7 @@ describe("ConsentApprovalLabel", () => {
           <input
             type="radio"
             name="permission_profile"
-            value="workspace_manager"
+            value="workspace_money_writer"
           />
           <button type="submit">
             <ConsentApprovalLabel />
@@ -46,7 +46,7 @@ describe("ConsentApprovalLabel", () => {
     expect(container.textContent).toContain("Approve read-only access");
 
     const workspaceRadio = container.querySelector<HTMLInputElement>(
-      'input[value="workspace_manager"]',
+      'input[value="workspace_money_writer"]',
     );
     expect(workspaceRadio).not.toBeNull();
 
@@ -55,7 +55,7 @@ describe("ConsentApprovalLabel", () => {
       workspaceRadio!.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    expect(container.textContent).toContain("Approve workspace management");
+    expect(container.textContent).toContain("Approve Workspace and Money management");
     expect(container.textContent).not.toContain("Approve read-only access");
   });
 });

@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
 
+import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 import { getSupabaseCookieOptions } from "@/lib/supabase/cookie-options";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -15,6 +16,14 @@ function getEnv(name: "NEXT_PUBLIC_SUPABASE_URL" | "NEXT_PUBLIC_SUPABASE_PUBLISH
 }
 
 export async function createClient() {
+  return createRequestClient<Database>();
+}
+
+export async function createMcpSettingsClient() {
+  return createRequestClient<McpDatabase>();
+}
+
+async function createRequestClient<Schema>() {
   const cookieStore = await cookies();
   const headersList = await headers();
   const hostname =
@@ -22,7 +31,7 @@ export async function createClient() {
   const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
   const supabasePublishableKey = getEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
 
-  return createServerClient<Database>(supabaseUrl, supabasePublishableKey, {
+  return createServerClient<Schema>(supabaseUrl, supabasePublishableKey, {
     cookieOptions: getSupabaseCookieOptions(hostname),
     cookies: {
       getAll() {
