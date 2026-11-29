@@ -88,6 +88,19 @@ describe("EGA-654 navigation structure", () => {
     expect(searchTrigger).toContain("COMMAND_PALETTE_EVENT");
   });
 
+  it("mounts the global live timer pill in the workspace top bar", () => {
+    const layout = read("app", "(workspace)", "layout.tsx");
+    const shell = read("components", "layout", "workspace-shell.tsx");
+    const topBar = read("components", "layout", "top-bar.tsx");
+
+    // The layout is the single workspace frame, so the pill survives client
+    // navigation between every workspace route.
+    expect(layout).toContain("<TopBarTimerPill />");
+    expect(layout).toContain("topBarTimer={identity.id ? <TopBarTimerPill /> : null}");
+    expect(shell).toContain("topBarTimer={topBarTimer}");
+    expect(topBar).toContain("{topBarTimer}");
+  });
+
   it("EGA-654: sidebar state and accessibility contract agree", () => {
     const sidebar = read("components", "layout", "sidebar.tsx");
     expect(sidebar).toContain('data-collapsed={collapsed ? "true" : "false"}');

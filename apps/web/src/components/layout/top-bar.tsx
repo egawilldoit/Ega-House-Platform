@@ -12,6 +12,8 @@ type TopBarProps = {
   metrics: WorkspaceShellMetrics;
   identity: ShellIdentity;
   mobileNavigation?: ReactNode;
+  /** Global live timer pill supplied by the workspace layout. */
+  topBarTimer?: ReactNode;
   /** Global client actions supplied by the provider tree, never page content. */
   topBarExtra?: ReactNode;
 };
@@ -24,7 +26,7 @@ type TopBarProps = {
  * The notification control carries a stable `data-has-unread` state so styling
  * never depends on dynamic accessible text.
  */
-export function TopBar({ metrics, identity, mobileNavigation, topBarExtra }: TopBarProps) {
+export function TopBar({ metrics, identity, mobileNavigation, topBarTimer, topBarExtra }: TopBarProps) {
   const canonicalUrl = useCanonicalUrl();
   const unreadCount = metrics.unreadNotificationCount;
 
@@ -33,6 +35,7 @@ export function TopBar({ metrics, identity, mobileNavigation, topBarExtra }: Top
       <div className="app-topbar-context">{mobileNavigation}</div>
 
       <div className="app-topbar-actions">
+        {topBarTimer}
         {topBarExtra}
         <ThemeControl />
         <NotificationBell initialUnreadCount={unreadCount} />

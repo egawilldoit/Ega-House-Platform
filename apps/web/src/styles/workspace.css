@@ -657,6 +657,111 @@
   gap: 8px;
 }
 
+/* Compact global timer: title, live elapsed and stop. The title truncates so
+   action controls never shift; the clock stays visible at narrow widths. */
+.topbar-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 3px 0 9px;
+  border: 1px solid var(--ega-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--ega-surface);
+  color: var(--ega-text);
+}
+
+.topbar-timer-pill__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 15rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.topbar-timer-pill__title:hover .topbar-timer-pill__label,
+.topbar-timer-pill__title:focus-visible .topbar-timer-pill__label {
+  text-decoration: underline;
+}
+
+.topbar-timer-pill__title:focus-visible,
+.topbar-timer-pill__stop:focus-visible {
+  outline: var(--ega-focus-outline);
+  outline-offset: 2px;
+}
+
+.topbar-timer-pill__dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--signal-live);
+}
+
+.topbar-timer-pill__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-meta-lg);
+  font-weight: 600;
+}
+
+.topbar-timer-pill__clock {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.topbar-timer-pill__stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--ega-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-default),
+    border-color var(--duration-fast) var(--ease-default),
+    color var(--duration-fast) var(--ease-default);
+}
+
+.topbar-timer-pill__stop:hover {
+  border-color: var(--status-overdue-border);
+  background: var(--status-overdue-bg);
+  color: var(--status-overdue);
+}
+
+.topbar-timer-pill__stop:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.topbar-timer-pill__stop svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (max-width: 1080px) {
+  .topbar-timer-pill__label {
+    display: none;
+  }
+
+  .topbar-timer-pill__title {
+    max-width: none;
+  }
+}
+
 .topbar-icon-button {
   position: relative;
   display: inline-flex;

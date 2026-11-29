@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   calculateTimerAggregates,
+  deleteTimerSession,
   getActiveTimerSession,
   startTimerForTask,
   stopTimerSession,
@@ -889,9 +890,15 @@ function createTimerStartSupabaseMock(options: {
   task?: { id: string; status: string; archived_at: string | null } | null;
   openSessions?: MockTimerSession[];
   insertError?: { code: string; message: string } | null;
+  updateError?: { code: string; message: string } | null;
 }) {
   const insertedSessions: Array<Record<string, unknown>> = [];
-  const openSessions = options.openSessions ?? [];
+  const finalizedSessions: Array<{
+    sessionId: string;
+    endedAt: string;
+    durationSeconds: number;
+  }> = [];
+  const sessions = (options.openSessions ?? []).map((session) => ({ ...session }));
 
   return {
     supabase: {
@@ -912,13 +919,59 @@ function createTimerStartSupabaseMock(options: {
                 },
                 limit() {
                   return Promise.resolve({
-                    data: openSessions.map((session) => ({
-                      id: session.id,
-                      task_id: session.task_id,
-                      started_at: session.started_at,
-                    })),
+                    data: sessions
+                      .filter((session) => session.ended_at === null)
+                      .map((session) => ({
+                        id: session.id,
+                        task_id: session.task_id,
+                        started_at: session.started_at,
+                      })),
                     error: null,
                   });
+                },
+              };
+            },
+            update(payload: Record<string, unknown>) {
+              const state = { sessionId: "", requireOpen: false };
+              return {
+                eq(column: string, value: string) {
+                  assert.equal(column, "id");
+                  state.sessionId = value;
+                  return this;
+                },
+                is(column: string, value: null) {
+                  assert.equal(column, "ended_at");
+                  assert.equal(value, null);
+                  state.requireOpen = true;
+                  return this;
+                },
+                select(columns: string) {
+                  assert.equal(columns, "id");
+                  return {
+                    maybeSingle: async () => {
+                      if (options.updateError) {
+                        return { data: null, error: options.updateError };
+                      }
+                      const session = sessions.find(
+                        (item) =>
+                          item.id === state.sessionId &&
+                          (!state.requireOpen || item.ended_at === null),
+                      );
+                      if (!session) {
+                        return { data: null, error: null };
+                      }
+                      session.ended_at = String(payload.ended_at ?? "");
+                      session.duration_seconds = Number(
+                        payload.duration_seconds ?? 0,
+                      );
+                      finalizedSessions.push({
+                        sessionId: session.id,
+                        endedAt: session.ended_at,
+                        durationSeconds: session.duration_seconds,
+                      });
+                      return { data: { id: session.id }, error: null };
+                    },
+                  };
                 },
               };
             },
@@ -956,6 +1009,8 @@ function createTimerStartSupabaseMock(options: {
       },
     } as never,
     insertedSessions,
+    finalizedSessions,
+    sessions,
   };
 }
 
@@ -1058,6 +1113,247 @@ test("startTimerForTask translates a 23505 insert conflict into the already-runn
   assert.equal(mock.insertedSessions.length, 1);
 });
 
+test("startTimerForTask keeps the explicit stop-first contract without the switch option", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "todo", archived_at: null },
+    openSessions: [
+      {
+        id: "session-open",
+        task_id: "task-old",
+        started_at: "2026-04-21T09:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, "A timer is already running. Stop it first.");
+  assert.deepEqual(mock.finalizedSessions, []);
+  assert.deepEqual(mock.insertedSessions, []);
+});
+
+test("startTimerForTask switch finalizes the active interval before inserting the new one", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "in_progress", archived_at: null },
+    openSessions: [
+      {
+        id: "session-open",
+        task_id: "task-old",
+        started_at: "2026-04-21T09:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal("outcome" in result ? result.outcome : null, "switched");
+  assert.deepEqual(mock.finalizedSessions, [
+    {
+      sessionId: "session-open",
+      endedAt: "2026-04-21T10:00:00.000Z",
+      durationSeconds: 1800,
+    },
+  ]);
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-new", started_at: "2026-04-21T10:00:00.000Z" },
+  ]);
+  assert.equal(mock.sessions[0]?.ended_at, "2026-04-21T10:00:00.000Z");
+  assert.equal(mock.sessions[0]?.duration_seconds, 1800);
+});
+
+test("startTimerForTask switch preserves guards for the incoming task", async () => {
+  for (const [task, expectedError] of [
+    [
+      { id: "task-new", status: "review", archived_at: null },
+      "Move this task to In progress before starting a timer.",
+    ],
+    [
+      {
+        id: "task-new",
+        status: "todo",
+        archived_at: "2026-04-21T09:00:00.000Z",
+      },
+      "Archived tasks cannot start timers.",
+    ],
+    [
+      { id: "task-new", status: "done", archived_at: null },
+      "Completed tasks cannot start timers.",
+    ],
+  ] as const) {
+    const mock = createTimerStartSupabaseMock({
+      task,
+      openSessions: [
+        {
+          id: "session-open",
+          task_id: "task-old",
+          started_at: "2026-04-21T09:30:00.000Z",
+          ended_at: null,
+          duration_seconds: null,
+        },
+      ],
+    });
+
+    const result = await startTimerForTask("task-new", {
+      supabase: mock.supabase,
+      nowIso: "2026-04-21T10:00:00.000Z",
+      switchFromActive: true,
+    });
+
+    assert.equal(result.errorMessage, expectedError);
+    assert.deepEqual(mock.finalizedSessions, []);
+    assert.deepEqual(mock.insertedSessions, []);
+    assert.equal(mock.sessions[0]?.ended_at, null);
+  }
+});
+
+test("startTimerForTask switch still rejects multiple open sessions", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "todo", archived_at: null },
+    openSessions: [
+      {
+        id: "session-a",
+        task_id: "task-a",
+        started_at: "2026-04-21T09:00:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+      {
+        id: "session-b",
+        task_id: "task-b",
+        started_at: "2026-04-21T09:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+  });
+
+  assert.equal(
+    result.errorMessage,
+    "Multiple open sessions detected. Resolve the conflict before starting a new timer.",
+  );
+  assert.deepEqual(mock.finalizedSessions, []);
+  assert.deepEqual(mock.insertedSessions, []);
+});
+
+test("startTimerForTask switch reports the conflict when a concurrent start wins the unique index", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "todo", archived_at: null },
+    openSessions: [
+      {
+        id: "session-open",
+        task_id: "task-old",
+        started_at: "2026-04-21T09:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+    insertError: {
+      code: "23505",
+      message:
+        'duplicate key value violates unique constraint "task_sessions_owner_open_unique"',
+    },
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+  });
+
+  assert.equal(result.errorMessage, "A timer is already running. Stop it first.");
+  // The old interval still closes exactly once; the failed insert never opens.
+  assert.equal(mock.finalizedSessions.length, 1);
+  assert.equal(mock.insertedSessions.length, 1);
+});
+
+test("startTimerForTask switch does not insert when finalizing the active session fails", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "todo", archived_at: null },
+    openSessions: [
+      {
+        id: "session-open",
+        task_id: "task-old",
+        started_at: "2026-04-21T09:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+    updateError: { code: "PGRST301", message: "JWT expired" },
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+  });
+
+  assert.equal(result.errorMessage, "Unable to stop timer right now.");
+  assert.deepEqual(mock.insertedSessions, []);
+});
+
+test("startTimerForTask switch on the already-active task is a no-op", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-old", status: "in_progress", archived_at: null },
+    openSessions: [
+      {
+        id: "session-open",
+        task_id: "task-old",
+        started_at: "2026-04-21T09:30:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-old", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal("outcome" in result ? result.outcome : null, "already_active");
+  assert.deepEqual(mock.finalizedSessions, []);
+  assert.deepEqual(mock.insertedSessions, []);
+});
+
+test("startTimerForTask switch with no active session starts normally", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "todo", archived_at: null },
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal("outcome" in result ? result.outcome : null, "started");
+  assert.deepEqual(mock.finalizedSessions, []);
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-new", started_at: "2026-04-21T10:00:00.000Z" },
+  ]);
+});
+
 test("startTimerForTask keeps the generic failure for non-conflict insert errors", async () => {
   const mock = createTimerStartSupabaseMock({
     task: { id: "task-1", status: "todo", archived_at: null },
@@ -1139,4 +1435,184 @@ test("web Timer today window is DST-safe across the fall-back day", async () => 
   const window = getCurrentDayWindow(now, "America/New_York");
   assert.equal(window.startIso, "2026-11-01T04:00:00.000Z");
   assert.equal(window.endIso, now.toISOString());
+});
+
+function createDeleteSessionSupabaseMock(options: {
+  session?: MockTimerSession | null;
+  authUser?: { id: string } | null;
+  authError?: { message: string } | null;
+  deleteError?: { code: string; message: string } | null;
+  deleteReturnsRow?: boolean;
+}) {
+  const authUser = options.authUser === undefined ? { id: "owner-a" } : options.authUser;
+  const deletedIds: string[] = [];
+  const selectFilters = { id: null as string | null, ownerUserId: null as string | null };
+
+  return {
+    deletedIds,
+    supabase: {
+      auth: {
+        getUser: async () => {
+          if (options.authError) {
+            return { data: { user: null }, error: options.authError };
+          }
+          return { data: { user: authUser }, error: null };
+        },
+      },
+      from(table: string) {
+        assert.equal(table, "task_sessions");
+        return {
+          select(columns: string) {
+            assert.equal(columns, "id, task_id, started_at, ended_at, duration_seconds");
+            return {
+              eq(column: string, value: string) {
+                if (column === "id") {
+                  selectFilters.id = value;
+                } else {
+                  assert.equal(column, "owner_user_id");
+                  selectFilters.ownerUserId = value;
+                }
+                return this;
+              },
+              maybeSingle: async () => {
+                const session = options.session ?? null;
+                if (
+                  !session ||
+                  session.id !== selectFilters.id ||
+                  (selectFilters.ownerUserId !== null &&
+                    (session.owner_user_id ?? "owner-a") !== selectFilters.ownerUserId)
+                ) {
+                  return { data: null, error: null };
+                }
+                return { data: session, error: null };
+              },
+            };
+          },
+          delete() {
+            const state = { id: null as string | null, ownerUserId: null as string | null };
+            return {
+              eq(column: string, value: string) {
+                if (column === "id") {
+                  state.id = value;
+                } else {
+                  assert.equal(column, "owner_user_id");
+                  state.ownerUserId = value;
+                }
+                return this;
+              },
+              select(columns: string) {
+                assert.equal(columns, "id");
+                return {
+                  maybeSingle: async () => {
+                    if (options.deleteError) {
+                      return { data: null, error: options.deleteError };
+                    }
+                    if (options.deleteReturnsRow === false) {
+                      return { data: null, error: null };
+                    }
+                    deletedIds.push(String(state.id));
+                    return { data: { id: state.id }, error: null };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    } as never,
+  };
+}
+
+test("deleteTimerSession deletes a completed owner-scoped session", async () => {
+  const mock = createDeleteSessionSupabaseMock({
+    session: {
+      id: "session-done",
+      task_id: "task-1",
+      started_at: "2026-04-21T09:30:00.000Z",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      duration_seconds: 1800,
+    },
+  });
+
+  const result = await deleteTimerSession({
+    sessionId: "session-done",
+    supabase: mock.supabase,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(mock.deletedIds, ["session-done"]);
+});
+
+test("deleteTimerSession refuses to delete an open interval", async () => {
+  const mock = createDeleteSessionSupabaseMock({
+    session: {
+      id: "session-open",
+      task_id: "task-1",
+      started_at: "2026-04-21T09:30:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+  });
+
+  const result = await deleteTimerSession({
+    sessionId: "session-open",
+    supabase: mock.supabase,
+  });
+
+  assert.equal(result.errorMessage, "Stop the timer before deleting this session.");
+  assert.deepEqual(mock.deletedIds, []);
+});
+
+test("deleteTimerSession rejects an unauthenticated caller before reading the row", async () => {
+  const mock = createDeleteSessionSupabaseMock({
+    authUser: null,
+    session: {
+      id: "session-done",
+      task_id: "task-1",
+      started_at: "2026-04-21T09:30:00.000Z",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      duration_seconds: 1800,
+    },
+  });
+
+  const result = await deleteTimerSession({
+    sessionId: "session-done",
+    supabase: mock.supabase,
+  });
+
+  assert.equal(result.errorMessage, "Your session expired. Sign in again to delete sessions.");
+  assert.deepEqual(mock.deletedIds, []);
+});
+
+test("deleteTimerSession surfaces an unavailable delete without claiming success", async () => {
+  const mock = createDeleteSessionSupabaseMock({
+    session: {
+      id: "session-done",
+      task_id: "task-1",
+      started_at: "2026-04-21T09:30:00.000Z",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      duration_seconds: 1800,
+    },
+    deleteError: { code: "PGRST301", message: "JWT expired" },
+  });
+
+  const result = await deleteTimerSession({
+    sessionId: "session-done",
+    supabase: mock.supabase,
+  });
+
+  assert.equal(result.errorMessage, "Unable to delete this session right now.");
+  assert.deepEqual(mock.deletedIds, []);
+});
+
+test("deleteTimerSession reports a missing owner-scoped row", async () => {
+  const mock = createDeleteSessionSupabaseMock({ session: null });
+
+  const result = await deleteTimerSession({
+    sessionId: "session-other-owner",
+    supabase: mock.supabase,
+  });
+
+  assert.equal(result.errorMessage, "No timer session matches this request.");
+  assert.deepEqual(mock.deletedIds, []);
 });

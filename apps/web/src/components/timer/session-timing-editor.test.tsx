@@ -96,7 +96,9 @@ function dialog() {
 }
 
 function triggerButton() {
-  return container.querySelector<HTMLButtonElement>('[aria-label="Correct session timing"]');
+  return container.querySelector<HTMLButtonElement>(
+    '[aria-label^="Edit session timing for"]',
+  );
 }
 
 async function openDialog() {

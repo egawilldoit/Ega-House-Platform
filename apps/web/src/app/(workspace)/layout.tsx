@@ -10,6 +10,7 @@ import {
   QuickNotesPanel,
 } from "@/components/quick-notes/quick-notes-launcher";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
+import { TopBarTimerPill } from "@/components/layout/top-bar-timer-pill";
 import { WorkspaceKeyboardShortcuts } from "@/components/layout/workspace-keyboard-shortcuts";
 import { GlobalQuickActionControllers } from "@/components/layout/global-quick-action-controllers";
 import { ToastProvider } from "@/components/ui/toast-provider";
@@ -117,6 +118,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
           projects={[]}
           metrics={metrics as never}
           identity={identity as never}
+          topBarTimer={identity.id ? <TopBarTimerPill /> : null}
           topBarExtra={identity.id ? <QuickNotesLauncher /> : null}
         >
           {children}

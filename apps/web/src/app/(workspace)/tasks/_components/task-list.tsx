@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, CalendarDays, Check, RotateCcw } from "lucide-react";
+import { Archive, ArchiveRestore, CalendarDays, Check, Play, RotateCcw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,8 @@ type TaskListProps = {
   view: "active" | "archived";
   bulkActions: TaskListBulkActions;
   unarchiveAction?: (formData: FormData) => void | Promise<void>;
+  /** One-click ▶ start; the timer action switches any running session. */
+  timerAction?: (formData: FormData) => void | Promise<void>;
   taskUpdateTaskId?: string | null;
   taskUpdateError?: string | null;
 };
@@ -74,6 +76,7 @@ export function TaskList({
   view,
   bulkActions,
   unarchiveAction,
+  timerAction,
   taskUpdateTaskId = null,
   taskUpdateError = null,
 }: TaskListProps) {
@@ -373,6 +376,21 @@ export function TaskList({
                       {task.title}
                     </OverflowTitle>
                   </Link>
+                  {timerAction && view === "active" && !completed ? (
+                    <form action={timerAction} className="shrink-0">
+                      <input type="hidden" name="taskId" value={task.id} />
+                      <input type="hidden" name="returnTo" value={returnTo} />
+                      <button
+                        type="submit"
+                        aria-label={`Start timer for ${task.title}`}
+                        title={`Start timer for ${task.title}`}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]"
+                        data-testid={`task-start-timer-${task.id}`}
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </form>
+                  ) : null}
                   <Badge tone="muted">
                     {task.projects?.name ?? "No project"}
                   </Badge>

@@ -1,12 +1,14 @@
 import { Fragment } from "react";
-import { Clock3 } from "lucide-react";
+import { Clock3, Play } from "lucide-react";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
 import { ActiveTimerDisplay } from "@/components/timer/active-timer-display";
+import { DeleteSessionButton } from "@/components/timer/delete-session-button";
 import { SessionTimingEditor } from "@/components/timer/session-timing-editor";
 import { TimerStopOutcomePrompt } from "@/components/timer/timer-stop-outcome-prompt";
 import { TimerSyncStatus } from "@/components/timer/timer-sync-status";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DashboardSection } from "@/components/ui/dashboard-section";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -20,7 +22,13 @@ import {
   formatDisplayPercent,
   formatDisplayTimeRange,
 } from "@/lib/presentation-format";
-import { resolveSessionConflictAction, startTimerAction, updateSessionTimingAction } from "../actions";
+import {
+  deleteTimerSessionAction,
+  resolveSessionConflictAction,
+  startTimerAction,
+  switchTimerAction,
+  updateSessionTimingAction,
+} from "../actions";
 import { groupTimerSessionsByLocalDay } from "../_lib/session-history";
 import {
   getTimerStartEmptyStateCopy,
@@ -76,6 +84,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
         : 0,
   }));
   const sessionControlTaskOptions = getTimerStartTaskOptions(tasks).slice(0, 100);
+  const startableTaskIds = new Set(sessionControlTaskOptions.map((task) => task.id));
   const taskComboboxOptions = rankTimerTaskOptions(tasks, {
     recentTaskIds: sessionHistory.map((session) => session.taskId),
     trackedSecondsById: taskTotalDurations,
@@ -186,7 +195,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                   <ul className="flex flex-col gap-1">
                     {sessionControlTaskOptions.slice(0, 3).map((task) => (
                       <li key={task.id} className="min-w-0">
-                        <form action={startTimerAction} className="min-w-0">
+                        <form action={switchTimerAction} className="min-w-0">
                           <input type="hidden" name="taskId" value={task.id} />
                           <input type="hidden" name="returnTo" value="/timer" />
                           <button
@@ -279,7 +288,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                   return (
                     <div key={row.taskId} className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
                           <span
                             aria-hidden="true"
                             className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
@@ -288,7 +297,24 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                           <span className="min-w-0 truncate text-[length:var(--text-body)]">
                             {row.taskTitle}
                           </span>
-                        </span>
+                          {startableTaskIds.has(row.taskId) &&
+                          row.taskId !== activeSession?.task_id ? (
+                            <form action={switchTimerAction} className="shrink-0">
+                              <input type="hidden" name="taskId" value={row.taskId} />
+                              <input type="hidden" name="returnTo" value="/timer" />
+                              <Button
+                                type="submit"
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Track ${row.taskTitle} again`}
+                                title={`Track ${row.taskTitle} again`}
+                                className="h-6 w-6 !px-0 text-[color:var(--ega-text-tertiary)]"
+                              >
+                                <Play className="h-3 w-3" aria-hidden="true" />
+                              </Button>
+                            </form>
+                          ) : null}
+                        </div>
                         <span className="shrink-0 tabular-nums text-[length:var(--text-meta-lg)] font-medium">
                           {formatDisplayDuration(row.durationSeconds)} ·{" "}
                           {formatDisplayPercent(row.sharePercent)}
@@ -423,6 +449,24 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                                 </td>
                                 <td className="max-[761px]:contents">
                                   <div className="flex items-center justify-end gap-1.5">
+                                    <form action={switchTimerAction} className="shrink-0">
+                                      <input
+                                        type="hidden"
+                                        name="taskId"
+                                        value={entry.taskId}
+                                      />
+                                      <input type="hidden" name="returnTo" value="/timer" />
+                                      <Button
+                                        type="submit"
+                                        variant="muted"
+                                        size="sm"
+                                        aria-label={`Resume ${entry.taskTitle}`}
+                                        title="Resume this task"
+                                        className="h-7 w-7 !px-0 max-[761px]:h-10 max-[761px]:w-10"
+                                      >
+                                        <Play className="h-4 w-4" aria-hidden="true" />
+                                      </Button>
+                                    </form>
                                     {entry.endedAt ? (
                                       <SessionTimingEditor
                                         sessionId={entry.id}
@@ -434,6 +478,12 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                                         action={updateSessionTimingAction}
                                       />
                                     ) : null}
+                                    <DeleteSessionButton
+                                      sessionId={entry.id}
+                                      taskTitle={entry.taskTitle}
+                                      returnTo="/timer"
+                                      action={deleteTimerSessionAction}
+                                    />
                                   </div>
                                 </td>
                               </tr>

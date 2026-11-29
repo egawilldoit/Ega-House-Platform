@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useActionState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Clock3, X } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import type { UpdateSessionTimingFormState } from "@/app/(workspace)/timer/actions";
@@ -299,12 +299,12 @@ export function SessionTimingEditor({
           type="button"
           variant="muted"
           size="sm"
-          aria-label="Correct session timing"
+          aria-label={`Edit session timing for ${taskTitle}`}
           onClick={(event) => event.currentTarget.focus()}
-          title="Correct session timing"
+          title="Edit session timing"
           className="h-7 w-7 !px-0 max-[761px]:h-10 max-[761px]:w-10"
         >
-          <Clock3 className="h-4 w-4" aria-hidden="true" />
+          <Pencil className="h-4 w-4" aria-hidden="true" />
         </Button>
       </DialogPrimitive.Trigger>
 

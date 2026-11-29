@@ -242,12 +242,67 @@ test("TimerPageView removes the duplicate idle-card task link", () => {
 test("TimerPageView keeps timing correction behind a compact per-row trigger", () => {
   const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
 
-  assert.match(markup, /aria-label="Correct session timing"/);
+  assert.match(markup, /aria-label="Edit session timing for Ship the workspace refinement"/);
+  assert.match(markup, /title="Edit session timing"/);
   assert.ok(!markup.includes("Correct timing"), "the full per-row button returned");
   // The centered editor dialog is not mounted while closed.
   assert.ok(!markup.includes('name="date"'), "editor fields must not render outside the dialog");
   assert.ok(!markup.includes('name="startTime"'), "editor fields must not render outside the dialog");
   assert.ok(!markup.includes('name="endTime"'), "editor fields must not render outside the dialog");
+});
+
+test("TimerPageView gives each recent session explicit resume, edit and delete actions", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.match(markup, /aria-label="Resume Ship the workspace refinement"/);
+  assert.match(markup, /title="Resume this task"/);
+  assert.match(markup, /name="taskId" value="task-1"/);
+  assert.match(markup, /name="returnTo" value="\/timer"/);
+  assert.match(
+    markup,
+    /aria-label="Edit session timing for Ship the workspace refinement"/,
+  );
+  assert.match(markup, /aria-label="Delete session for Ship the workspace refinement"/);
+  assert.match(markup, /title="Delete session"/);
+  // Deletion is gated, so closed rows never render the destructive form.
+  assert.doesNotMatch(markup, /data-testid="delete-session-confirm-session-1"/);
+});
+
+test("TimerPageView wires every ▶ trigger to the switch flow and keeps the combobox on start", () => {
+  const source = readFileSync(
+    resolve(process.cwd(), "src/app/(workspace)/timer/_components/TimerPageView.tsx"),
+    "utf8",
+  );
+
+  assert.match(source, /switchTimerAction/);
+  assert.match(source, /deleteTimerSessionAction/);
+  // Ready to track, Today's focus and Recent sessions all switch.
+  assert.ok(
+    (source.match(/action=\{switchTimerAction\}/g) ?? []).length >= 3,
+    "the one-click ▶ paths must use the switch action",
+  );
+  // The idle combobox keeps the conservative start path.
+  assert.match(source, /action=\{startTimerAction\}/);
+});
+
+test("TimerPageView makes a Today's focus row restartable in one click", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.match(markup, /aria-label="Track Ship the workspace refinement again"/);
+  assert.match(markup, /title="Track Ship the workspace refinement again"/);
+});
+
+test("TimerPageView hides the Today's focus restart for the already-active task", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        openSessions: [activeSession],
+        activeSession,
+      })}
+    />,
+  );
+
+  assert.doesNotMatch(markup, /aria-label="Track Ship the workspace refinement again"/);
 });
 
 test("TimerPageView wires the session editor to the update action and passes row context", () => {
@@ -542,13 +597,15 @@ test("TimerPageView color-matches each Today's focus bar to its row and drops th
   const focusSection = text.slice(focusStart, text.indexOf("Recent sessions"));
 
   // Each task renders exactly once in the section: the row owns the label,
-  // duration, and percent, so there is no duplicate legend list.
+  // duration, and percent, so there is no duplicate legend list. The compact
+  // ▶ control names its task through aria-label/title, which is not a visible
+  // duplicate.
   assert.equal(
-    (focusSection.match(/Ship the workspace refinement/g) ?? []).length,
+    (focusSection.match(/>Ship the workspace refinement</g) ?? []).length,
     1,
     "the task title must not be duplicated by a legend",
   );
-  assert.equal((focusSection.match(/Review the timer copy/g) ?? []).length, 1);
+  assert.equal((focusSection.match(/>Review the timer copy</g) ?? []).length, 1);
   assert.match(focusSection, /30m · 75%/);
   assert.match(focusSection, /10m · 25%/);
 

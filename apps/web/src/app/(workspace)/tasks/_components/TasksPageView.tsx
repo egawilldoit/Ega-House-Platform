@@ -13,6 +13,7 @@ import {
   bulkTaskFieldAction,
   bulkTaskArchiveAction,
 } from "@/app/(workspace)/tasks/actions";
+import { switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -207,6 +208,7 @@ export function TasksPageView({
                   bulkArchiveAction: bulkTaskArchiveAction,
                 }}
                 unarchiveAction={unarchiveTaskAction}
+                timerAction={activeTab === "active" ? switchTimerAction : undefined}
                 taskUpdateTaskId={taskUpdateTaskId}
                 taskUpdateError={taskUpdateError}
               />
