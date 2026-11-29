@@ -298,7 +298,7 @@ export default async function ProjectDetailPage({
   const baseProjectsHref =
     activeView === "active" ? "/tasks/projects" : `/tasks/projects?view=${activeView}`;
   const projectPath = `/tasks/projects/${project.slug}`;
-  const projectTasksHref = buildTaskListUrl("/tasks", { project: project.id });
+  const projectTasksHref = buildTaskListUrl("/tasks", { project: project.id, view: activeView });
   const deleteHref =
     activeView === "active" ? `${projectPath}/delete` : `${projectPath}/delete?view=${activeView}`;
 
