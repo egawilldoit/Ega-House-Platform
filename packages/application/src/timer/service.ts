@@ -31,6 +31,7 @@ export type TimerActiveSession = Readonly<{
   startedAt: string;
   elapsedLabel: string;
   taskTitle: string;
+  workBlockId?: string;
 }>;
 
 export type TimerSummary = Readonly<{
@@ -127,6 +128,7 @@ function toActiveSession(
     startedAt: session.startedAt,
     elapsedLabel: formatDurationLabel(getSessionDurationSeconds(session, nowIso)),
     taskTitle: session.taskTitle ?? "Untitled task",
+    ...(session.workBlockId ? { workBlockId: session.workBlockId } : {}),
   };
 }
 

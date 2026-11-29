@@ -16,7 +16,7 @@ import {
 
 type Row = Record<string, unknown>;
 
-const SESSION_SELECT = "id, task_id, started_at, ended_at, duration_seconds, tasks(title)";
+const SESSION_SELECT = "id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id";
 
 function asRow(value: unknown): Row {
   return (value ?? {}) as Row;
@@ -31,6 +31,7 @@ function mapSession(row: Row): TimerSessionRecord {
     endedAt: row.ended_at === null || row.ended_at === undefined ? null : String(row.ended_at),
     durationSeconds: typeof row.duration_seconds === "number" ? row.duration_seconds : null,
     taskTitle: tasks?.title ?? null,
+    ...(typeof row.work_block_id === "string" ? { workBlockId: row.work_block_id } : {}),
   };
 }
 

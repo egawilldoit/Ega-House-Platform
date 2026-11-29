@@ -269,6 +269,7 @@ test("timer start persists the verified work block for the authenticated owner",
   fake.push("task_sessions", { data: {
     id: "session",
     task_id: WORK_BLOCK_TASK_ID,
+    work_block_id: WORK_BLOCK_ID,
     started_at: `${PARITY_TODAY}T12:00:00Z`,
     ended_at: null,
   }, error: null });
@@ -279,6 +280,7 @@ test("timer start persists the verified work block for the authenticated owner",
     body: JSON.stringify({ taskId: WORK_BLOCK_TASK_ID, workBlockId: WORK_BLOCK_ID, ownerUserId: "ignored" }),
   });
   assert.equal(response.status, 201);
+  assert.equal((await response.json()).activeSession.workBlockId, WORK_BLOCK_ID);
   const insert = fake.calls.flatMap(({ steps }) => steps).find(({ method }) => method === "insert");
   assert.deepEqual(insert?.args, [{
     owner_user_id: "user-123",

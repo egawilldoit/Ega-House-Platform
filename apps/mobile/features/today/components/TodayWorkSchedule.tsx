@@ -6,7 +6,7 @@ import { mobileTheme } from '@/components/mobile/theme';
 import { Button } from '@/components/mobile/ui/Button';
 import { Card } from '@/components/mobile/ui/Card';
 import { useStopTimerMutation, useTimerWorkspaceQuery, useWorkBlockTimerMutation } from '@/features/timer/query';
-import { useWorkBlockStatusMutation } from '@/features/today/query';
+import { useTodayWorkspaceQuery, useWorkBlockStatusMutation } from '@/features/today/query';
 
 function minutes(seconds: number) {
   return `${Math.floor(seconds / 60)}m`;
@@ -22,8 +22,10 @@ export function TodayWorkSchedule({ schedule, budgets }: {
   const changeStatus = useWorkBlockStatusMutation();
   const [error, setError] = useState<string | null>(null);
   const activeBlock = schedule.blocks.find((block) => block.status === 'active');
-  const budget = activeBlock && budgets?.byBlock[activeBlock.id];
   const activeSession = timer.data?.activeSession;
+  const isTrackingActiveBlock = Boolean(activeBlock && activeSession?.workBlockId === activeBlock.id);
+  useTodayWorkspaceQuery(isTrackingActiveBlock);
+  const budget = activeBlock && budgets?.byBlock[activeBlock.id];
   const busy = startTimer.isPending || stopTimer.isPending || changeStatus.isPending;
   const progress = activeBlock && budget && activeBlock.budgetMinutes > 0
     ? Math.min(100, budget.trackedSeconds / (activeBlock.budgetMinutes * 60) * 100)
@@ -40,7 +42,7 @@ export function TodayWorkSchedule({ schedule, budgets }: {
   }
 
   function end(block: DailyWorkBlockDto, action: 'finish_early' | 'skip') {
-    if (!activeSession || block.status !== 'active') {
+    if (!activeSession || activeSession.workBlockId !== block.id) {
       void update(block, action);
       return;
     }
@@ -74,8 +76,8 @@ export function TodayWorkSchedule({ schedule, budgets }: {
               {task.status !== 'done' ? (
                 <Button
                   size="sm"
-                  title={activeSession?.taskId === task.id ? 'Running' : activeSession ? 'Switch timer' : 'Start timer'}
-                  disabled={busy || !timer.data || activeSession?.taskId === task.id}
+                  title={isTrackingActiveBlock && activeSession?.taskId === task.id ? 'Running' : activeSession ? 'Switch timer' : 'Start timer'}
+                  disabled={busy || !timer.data || (isTrackingActiveBlock && activeSession?.taskId === task.id)}
                   onPress={() => {
                     setError(null);
                     startTimer.mutate({ taskId: task.id, workBlockId: activeBlock.id, sessionId: activeSession?.sessionId }, {

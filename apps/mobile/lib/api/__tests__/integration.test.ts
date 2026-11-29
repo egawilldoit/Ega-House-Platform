@@ -88,7 +88,7 @@ function configureIntegrationSession() {
 
 const activeQueryClients: QueryClient[] = [];
 
-function renderTodayWorkspaceQuery() {
+function renderTodayWorkspaceQuery(refreshBudget = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -97,7 +97,7 @@ function renderTodayWorkspaceQuery() {
   let latestResult: TodayQueryResult | null = null;
 
   const Probe = () => {
-    latestResult = useTodayWorkspaceQuery();
+    latestResult = useTodayWorkspaceQuery(refreshBudget);
     return null;
   };
 
@@ -209,6 +209,33 @@ describe('today workspace query over the mobile API seam', () => {
       expect(getLatestResult()?.isSuccess).toBe(true);
     } finally {
       unmount();
+    }
+  });
+
+  it('refreshes the server budget for an open Today view after 30 seconds', async () => {
+    jest.useFakeTimers();
+    const budget = { trackedSeconds: 0, taskSeconds: {}, remainingSeconds: 60, overtimeSeconds: 0, earlyReleasedMinutes: 0 };
+    let payload: MobileTodayResponse = { ...TODAY_PAYLOAD, budgets: {
+      byBlock: { block: budget }, plannedMinutes: 1, remainingSeconds: 60,
+      coreCompleted: 0, coreTotal: 1, attributedSeconds: 0, unallocatedSeconds: 0,
+    } };
+    const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify(payload), { status: 200 }),
+    );
+    const { getLatestResult, unmount } = renderTodayWorkspaceQuery(true);
+    try {
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(getLatestResult()?.data?.budgets?.byBlock.block.remainingSeconds).toBe(60);
+      payload = { ...payload, budgets: { ...payload.budgets!, byBlock: {
+        block: { ...budget, trackedSeconds: 30, remainingSeconds: 30 },
+      } } };
+      await act(async () => { await jest.advanceTimersByTimeAsync(29_999); });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(getLatestResult()?.data?.budgets?.byBlock.block.remainingSeconds).toBe(30);
+    } finally {
+      await unmount();
+      jest.useRealTimers();
     }
   });
 

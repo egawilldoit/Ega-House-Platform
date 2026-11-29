@@ -26,10 +26,11 @@ function invalidateTodayAndTaskCaches(queryClient: QueryClient) {
   });
 }
 
-export function useTodayWorkspaceQuery() {
+export function useTodayWorkspaceQuery(refreshBudget = false) {
   return useQuery({
     queryKey: todayQueryKeys.workspace(),
     queryFn: fetchMobileToday,
+    refetchInterval: refreshBudget ? 30_000 : false,
     // Keep last synced Today visible during refetch (invalidation after task/timer mutation, focus refetch).
     // Shows stale sections + suggestions + Refreshing banner instead of blank skeleton; `isPending && !data` still skeletons on cold.
     placeholderData: (previousData) => previousData,

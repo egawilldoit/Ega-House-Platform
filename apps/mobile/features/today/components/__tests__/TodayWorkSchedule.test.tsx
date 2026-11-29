@@ -10,16 +10,19 @@ jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () 
 const mockStop = jest.fn(async () => undefined);
 const mockStatus = jest.fn(async () => undefined);
 const mockStart = jest.fn();
+const mockRefresh = jest.fn();
+let mockSession = { sessionId: "session", taskId: "other", taskTitle: "Running task", workBlockId: "block" as string | undefined };
 
 jest.mock('@/features/timer/query', () => ({
   useTimerWorkspaceQuery: () => ({
-    data: { activeSession: { sessionId: 'session', taskId: 'other', taskTitle: 'Running task' } },
+    data: { activeSession: mockSession },
   }),
   useStopTimerMutation: () => ({ mutateAsync: mockStop }),
   useWorkBlockTimerMutation: () => ({ mutate: mockStart }),
 }));
 
 jest.mock('@/features/today/query', () => ({
+  useTodayWorkspaceQuery: (refresh: boolean) => mockRefresh(refresh),
   useWorkBlockStatusMutation: () => ({ mutateAsync: mockStatus }),
 }));
 
@@ -54,5 +57,22 @@ it('attaches the block when switching and stops the running timer only after con
   } finally {
     act(() => renderer?.unmount());
     alert.mockRestore();
+  }
+});
+
+it('allows switching the same unattributed task into the active block', () => {
+  mockSession = { ...mockSession, taskId: 'task', workBlockId: undefined };
+  let renderer: ReturnType<typeof create> | undefined;
+  try {
+    act(() => { renderer = create(<TodayWorkSchedule schedule={schedule} />); });
+    const button = renderer?.root.findAllByType(Button).find(({ props }) => props.title === 'Switch timer');
+    expect(button?.props.disabled).toBe(false);
+    expect(mockRefresh).toHaveBeenLastCalledWith(false);
+    mockSession = { ...mockSession, workBlockId: 'block' };
+    act(() => renderer?.update(<TodayWorkSchedule schedule={schedule} />));
+    expect(renderer?.root.findAllByType(Button).find(({ props }) => props.title === 'Running')?.props.disabled).toBe(true);
+    expect(mockRefresh).toHaveBeenLastCalledWith(true);
+  } finally {
+    act(() => renderer?.unmount());
   }
 });
