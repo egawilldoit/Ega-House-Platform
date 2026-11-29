@@ -197,6 +197,8 @@
   --topbar-height: 56px;
   --content-max: 1600px;
   --content-gutter: 24px;
+  /* Desktop task-detail panel width; the workspace reserves it while open. */
+  --task-drawer-width: 560px;
   --radius-card: var(--radius-lg);
 
   /* ── Density scale (appearance preference) ───────────── */

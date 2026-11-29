@@ -462,7 +462,7 @@ export function TaskDrawerHost({
           />
         </dd>
         <dt className="text-[color:var(--ega-text-tertiary)]">Estimate</dt>
-        <dd className="text-[color:var(--ega-text)]">
+        <dd className="flex items-center gap-1 text-[color:var(--ega-text)]">
           <PropertyField
             action={updateFieldAction}
             taskId={task.id}
@@ -472,8 +472,8 @@ export function TaskDrawerHost({
             value={task.estimate_minutes !== null ? String(task.estimate_minutes) : ""}
             type="number"
           />
-          <span className="ml-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-            minutes
+          <span className="text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+            min
           </span>
         </dd>
         <dt className="text-[color:var(--ega-text-tertiary)]">Tracked</dt>

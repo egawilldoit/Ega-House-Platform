@@ -51,6 +51,22 @@ describe("TaskDrawer", () => {
     expect(dialog?.textContent).toContain("Properties");
   });
 
+  it("marks the desktop panel so the workspace reserves its width", () => {
+    render();
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute("data-task-drawer")).toBe("panel");
+    // The panel is non-modal on desktop: no scrim, so the list stays usable.
+    expect(
+      document.body.querySelector('[class*="bg-[var(--ega-overlay)]"]'),
+    ).toBeNull();
+  });
+
+  it("marks full-page mode so the workspace reserves no width", () => {
+    render({ mode: "full" });
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute("data-task-drawer")).toBe("full");
+  });
+
   it("closes from the close button", () => {
     const { onClose } = render();
     const closeButton = document.body.querySelector('[aria-label="Close task details"]');
