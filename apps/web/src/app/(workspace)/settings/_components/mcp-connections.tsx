@@ -1,14 +1,13 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 import { getMcpRuntimeConfig, isMcpWritesActive } from "@/lib/mcp/config";
-import { createClient } from "@/lib/supabase/server";
+import { createMcpSettingsClient } from "@/lib/supabase/server";
 
 import { enableMoneyForMcpConnection } from "../_actions/mcp-connection-actions";
 
 export async function McpConnections() {
   if (!isMcpWritesActive()) return null;
-  const client = await createClient<McpDatabase>();
+  const client = await createMcpSettingsClient();
   const { data, error } = await client
     .from("mcp_authorization_grants")
     .select("id, client_name, approved_at, permission_profile")
