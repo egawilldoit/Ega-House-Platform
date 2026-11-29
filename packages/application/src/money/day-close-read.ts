@@ -110,6 +110,7 @@ export async function loadMoneyDayCloseViews(
   period: MoneyPeriod,
   opening: Pick<MoneyOpening, "amountMinor"> | null,
   resolvedDate: string,
+  includeRetainedCloseHistory = false,
 ): Promise<
   ApplicationResult<
     Readonly<{
@@ -153,6 +154,7 @@ export async function loadMoneyDayCloseViews(
     );
   }
   const closes = result.value;
+  const recentCloses = includeRetainedCloseHistory ? closes : closes.slice(0, 12);
   const forDate = exact.value;
   const latest = closes[0] ?? null;
   // A tracking period's future dates are not yet tracked, so the current day
@@ -184,7 +186,7 @@ export async function loadMoneyDayCloseViews(
     return applicationSuccess({
       dayClose: view.data,
       lastClose: view.data,
-      recentCloses: closes.slice(0, 12),
+      recentCloses,
       ...coverage,
     });
   }
@@ -199,7 +201,7 @@ export async function loadMoneyDayCloseViews(
   return applicationSuccess({
     dayClose: dayClose?.data ?? null,
     lastClose: lastClose?.data ?? null,
-    recentCloses: closes.slice(0, 12),
+    recentCloses,
     ...coverage,
   });
 }

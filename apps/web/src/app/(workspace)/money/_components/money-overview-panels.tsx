@@ -194,20 +194,25 @@ export function MoneyCapsPanel({
 }
 
 /** Complete-or-refused owner-local CSV export range. */
-export function MoneyExportPanel({ localToday }: { localToday: string }) {
+export function MoneyExportPanel({ localToday, kind, period }: {
+  localToday: string;
+  kind: string | null;
+  period?: { startDate: string; endDate: string } | null;
+}) {
   return (
-    <section aria-labelledby="money-export-heading" className="mt-6 rounded-lg border border-ega-border p-5">
+    <section id="money-export" aria-labelledby="money-export-heading" className="mt-6 rounded-lg border border-ega-border p-5">
       <h2 id="money-export-heading" className="text-[length:var(--text-section)] font-semibold tracking-[var(--tracking-tight)]">
-        Export expenses
+        Export CSV
       </h2>
       <form action="/money/export" method="get" className="mt-3 flex flex-wrap items-end gap-3">
+        {kind ? <input type="hidden" name="kind" value={kind} /> : null}
         <label className="flex flex-col gap-1 text-[length:var(--text-meta)]">
           From
           <input
             type="date"
             name="from"
             required
-            defaultValue={`${localToday.slice(0, 7)}-01`}
+            defaultValue={period?.startDate ?? `${localToday.slice(0, 7)}-01`}
             className="rounded border border-ega-border bg-transparent px-2 py-1 text-[length:var(--text-body)]"
           />
         </label>
@@ -217,17 +222,20 @@ export function MoneyExportPanel({ localToday }: { localToday: string }) {
             type="date"
             name="to"
             required
-            defaultValue={localToday}
+            defaultValue={period?.endDate ?? localToday}
             className="rounded border border-ega-border bg-transparent px-2 py-1 text-[length:var(--text-body)]"
           />
         </label>
-        <button type="submit" className="btn-instrument flex h-8 items-center px-3 text-sm">
-          Download CSV
+        <button type="submit" name="scope" value="all" className="btn-instrument flex min-h-11 items-center px-3 text-sm">
+          Download ledger CSV
+        </button>
+        <button type="submit" className="btn-instrument flex min-h-11 items-center px-3 text-sm">
+          Download expenses only
         </button>
       </form>
       <p className="mt-2 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-        Owner-local dates, up to 93 days. The download is complete for the range or the
-        request is refused; it is never silently cut off at 10,000 rows.
+        Owner-local dates, up to 93 days. Ledger export uses the selected movement kind and includes all merchants.
+        If the range cannot be downloaded in one complete read, choose a shorter range.
       </p>
     </section>
   );

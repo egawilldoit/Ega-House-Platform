@@ -16,6 +16,8 @@ type MoneyHistoryProps = {
   movements: readonly MoneyLedgerRow[] | null;
   totals: MoneyMovementTotals | null;
   totalsUnavailable: boolean;
+  compact: boolean;
+  search?: string;
   hasMore: boolean;
   offset: number;
   kind: MoneyKind | null;
@@ -73,6 +75,8 @@ export function MoneyHistory({
   movements,
   totals,
   totalsUnavailable,
+  compact,
+  search,
   hasMore,
   offset,
   kind,
@@ -85,7 +89,7 @@ export function MoneyHistory({
   trackingPeriod,
 }: MoneyHistoryProps) {
   const pageHref = (nextOffset: number) =>
-    moneyHref({ periodId, offset: nextOffset, kind, scope });
+    moneyHref({ periodId, offset: nextOffset, kind, scope, search });
   return (
     <section
       aria-labelledby="money-history-heading"
@@ -96,9 +100,11 @@ export function MoneyHistory({
           id="money-history-heading"
           className="text-[length:var(--text-section)] font-semibold tracking-[var(--tracking-tight)]"
         >
-          Movement history
+          {compact ? "Recent activity" : "Movement history"}
         </h2>
-        <div className="text-right">
+        {compact ? (
+          <a className="text-sm underline" href={moneyHref({ periodId, offset: 0, kind, scope })}>Open Ledger</a>
+        ) : <div className="text-right">
           <p className="text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
             One chronological ledger for every kind. {historyScopeLabel}
           </p>
@@ -109,18 +115,24 @@ export function MoneyHistory({
                 periodId,
                 offset: 0,
                 kind,
+                search,
                 scope: scope === "all" ? "period" : "all",
               })}
             >
               {scope === "all" ? "Show this period" : "Show all history"}
             </a>
           ) : null}
-        </div>
+        </div>}
       </div>
 
-      <form method="get" action="/money" className="mt-3 flex flex-wrap items-end gap-3">
+      {!compact ? <form method="get" action="/money" className="mt-3 flex flex-wrap items-end gap-3">
+        <input type="hidden" name="tab" value="ledger" />
         {periodId ? <input type="hidden" name="periodId" value={periodId} /> : null}
         {scope === "all" ? <input type="hidden" name="scope" value="all" /> : null}
+        <label className="flex flex-col gap-1 text-[length:var(--text-meta)]">
+          Merchant
+          <input className="input-instrument min-h-11" name="q" defaultValue={search ?? ""} maxLength={120} />
+        </label>
         <label className="flex flex-col gap-1 text-[length:var(--text-meta)]">
           Kind
           <select name="kind" defaultValue={kind ?? ""} className="input-instrument h-9 text-sm">
@@ -132,14 +144,14 @@ export function MoneyHistory({
         <button type="submit" className="btn-instrument flex h-9 items-center px-3 text-sm">
           Apply filter
         </button>
-        {kind ? (
+        {kind || search ? (
           <a className="underline text-[length:var(--text-meta)]" href={moneyHref({ periodId, offset: 0, kind: null, scope })}>
             Clear filter
           </a>
         ) : null}
-      </form>
+      </form> : null}
 
-      {totals ? (
+      {compact ? null : totals ? (
         <div className="mt-4">
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div>
@@ -177,7 +189,7 @@ export function MoneyHistory({
       ) : movements.length === 0 ? (
         <div className="mt-4 rounded border border-ega-border p-4">
           <p className="text-[color:var(--ega-text-secondary)]">
-            {kind
+            {search ? "No movements match this merchant." : kind
               ? periodId && scope === "period"
                 ? "No movements of this kind are recorded in this period."
                 : "No movements of this kind are recorded."
@@ -202,7 +214,7 @@ export function MoneyHistory({
               </tr>
             </thead>
             <tbody>
-              {movements.map((row) => {
+              {(compact ? movements.slice(0, 5) : movements).map((row) => {
                 const effect = movementEffect(row);
                 const expense = toEditableExpense(row);
                 const canChangeBookingDate = moneyBookingDateEditable({
@@ -256,7 +268,7 @@ export function MoneyHistory({
         </div>
       )}
 
-      {movements !== null ? (
+      {!compact && movements !== null ? (
         <nav aria-label="Movement history pages" className="mt-4 flex justify-between">
           <span>{offset > 0 ? <a className="underline" href={pageHref(Math.max(0, offset - MONEY_PAGE_SIZE))}>Previous</a> : null}</span>
           <span>{hasMore ? <a className="underline" href={pageHref(offset + MONEY_PAGE_SIZE)}>Next</a> : null}</span>

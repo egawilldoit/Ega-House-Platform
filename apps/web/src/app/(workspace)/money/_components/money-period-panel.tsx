@@ -591,7 +591,7 @@ export function MoneyPeriodPanel({
               <li key={entry.id} className="flex flex-wrap items-baseline gap-x-3">
                 <a
                   className="underline"
-                  href={`/money?periodId=${encodeURIComponent(entry.id)}`}
+                  href={`/money?tab=plan&periodId=${encodeURIComponent(entry.id)}`}
                 >
                   {entry.startDate}–{entry.endDate}
                 </a>

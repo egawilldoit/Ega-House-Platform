@@ -27,12 +27,14 @@ export type MoneyHistoryParams = Readonly<{
   periodId?: string;
   /** `all` explicitly includes movements outside the selected period. */
   scope?: string;
+  q?: string;
 }>;
 
 export type MoneyHistoryState = Readonly<{
   offset: number;
   kind: MoneyKind | null;
   scope: "period" | "all";
+  search?: string;
 }>;
 
 function parsePagerOffset(raw: string | undefined): number {
@@ -51,7 +53,9 @@ export function resolveMoneyHistoryState(params: MoneyHistoryParams): MoneyHisto
     params.offset ??
     params.expenseOffset ??
     params.movementOffset;
+  const search = typeof params.q === "string" ? params.q.trim().slice(0, 120) : "";
   return {
+    ...(search ? { search } : {}),
     offset: parsePagerOffset(legacyOffset),
     kind: parseMoneyHistoryKind(params.kind),
     scope: params.scope === "all" ? "all" : "period",
@@ -73,12 +77,13 @@ export function moneyHref(state: Readonly<{
   offset: number;
   kind: MoneyKind | null;
   scope?: "period" | "all";
+  search?: string;
 }>): string {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ tab: "ledger" });
   if (state.periodId) params.set("periodId", state.periodId);
   if (state.offset > 0) params.set("offset", String(state.offset));
   if (state.kind) params.set("kind", state.kind);
   if (state.scope === "all") params.set("scope", "all");
-  const query = params.toString();
-  return query ? `/money?${query}` : "/money";
+  if (state.search) params.set("q", state.search);
+  return `/money?${params}`;
 }

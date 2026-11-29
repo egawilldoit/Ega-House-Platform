@@ -40,8 +40,8 @@ test("money page honors owner timezone and the shared ledger reads", () => {
 test("one primary summary shows recorded cash, safe to spend and the daily reference", () => {
   assert.match(source, /MoneyPrimarySummary/);
   assert.match(source, /getCurrentMoneyReserves\(actor/);
-  assert.match(source, /cutoffDate: moneyState\.dateResolution\.projectionCutoffDate/);
-  assert.match(source, /localToday: moneyState\.localToday/);
+  assert.match(source, /cutoffDate: cockpitState\.dateResolution\.projectionCutoffDate/);
+  assert.match(source, /localToday: cockpitState\.localToday/);
   assert.match(source, /reserve=\{reserveResult\}/);
   assert.match(summarySource, /money-recorded-cash/);
   assert.match(summarySource, /data-minor=\{cash\.recordedCashMinor\}/);
@@ -75,11 +75,11 @@ test("one quick entry posts every movement kind through the shared movement use 
 
 test("one unified history lists every kind through a single paginated movement query", () => {
   assert.match(source, /listMovements\(/);
-  assert.match(source, /limit:\s*String\(MONEY_PAGE_SIZE\)/);
+  assert.match(source, /limit:\s*String\(tab === "cockpit" \? 5 : MONEY_PAGE_SIZE\)/);
   assert.match(source, /offset:\s*String\(offset\)/);
-  assert.match(source, /scope === "period" && moneyState\?\.period/);
-  assert.match(source, /from:\s*moneyState\.period\.startDate/);
-  assert.match(source, /to:\s*moneyState\.period\.endDate/);
+  assert.match(source, /scope === "period" && periodSelection\?\.period/);
+  assert.match(source, /from:\s*periodSelection\.period\.startDate/);
+  assert.match(source, /to:\s*periodSelection\.period\.endDate/);
   assert.match(historySource, /Show all history/);
   assert.match(source, /\.\.\.\(kind \? \{ kind \} : \{\}\)/);
   assert.match(source, /MoneyHistory/);
@@ -95,17 +95,15 @@ test("one unified history lists every kind through a single paginated movement q
 });
 
 test("advanced capabilities remain reachable as secondary sections", () => {
-  for (const target of [
-    "#money-savings",
-    "#money-budget",
-    "#money-export",
-    "#money-period",
-    "#money-close",
-    "#money-rollover",
-    "/money/recurring",
-  ]) {
-    assert.match(source, new RegExp(target.replace("#", "#")));
-  }
+  const navigationSource = readFileSync(
+    resolve(import.meta.dirname, "./_components/money-navigation.tsx"),
+    "utf8",
+  );
+  assert.match(navigationSource, /aria-current/);
+  assert.match(navigationSource, /Cockpit/);
+  assert.match(navigationSource, /Ledger/);
+  assert.match(navigationSource, /Plan & Period/);
+  assert.match(navigationSource, /\/money\/recurring/);
   assert.match(source, /MoneyReservesPanel/);
   assert.match(source, /MoneyBudgetPlanPanel/);
   assert.match(source, /MoneyCapsPanel/);
@@ -115,7 +113,7 @@ test("advanced capabilities remain reachable as secondary sections", () => {
   assert.match(source, /MoneyRolloverPanel/);
   assert.match(source, /MoneyRolloverVariancePanel/);
   assert.match(overviewSource, /action="\/money\/export"/);
-  assert.match(overviewSource, /Download CSV/);
+  assert.match(overviewSource, /Download ledger CSV/);
 });
 
 test("day close is optional and the page exposes unverified days", () => {
@@ -133,8 +131,8 @@ test("day close is optional and the page exposes unverified days", () => {
 
 test("finalization previews a tracking or ended source with retained acknowledgment", () => {
   assert.match(source, /getMoneyRolloverPreviewForPeriod\(/);
-  assert.match(source, /moneyState\.period\.lifecycle === "ended"/);
-  assert.match(source, /moneyState\.period\.lifecycle === "tracking"/);
+  assert.match(source, /period\.lifecycle === "ended"/);
+  assert.match(source, /period\.lifecycle === "tracking"/);
   assert.match(source, /rolloverMoneyPeriodAction/);
   assert.match(source, /listMoneyRolloverBridges\(/);
   assert.match(source, /bridges=\{rolloverBridges\}/);

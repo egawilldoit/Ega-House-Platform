@@ -123,6 +123,14 @@ test("Money survives reload, exports only the owner, then edits and deletes", as
   expect(csv).toContain("E2E owner A coffee");
   expect(csv).not.toContain("E2E private B expense");
 
+  const ledger = await page.request.get(`/money/export?scope=all&from=${day}&to=${day}`);
+  expect(ledger.ok()).toBe(true);
+  expect(ledger.headers()["x-ega-export-rows"]).toBe("1");
+  expect(await ledger.text()).toContain(`${expense.id},${day},`);
+  expect(await ledger.text()).not.toContain("E2E private B expense");
+  const incomeOnly = await page.request.get(`/money/export?scope=all&kind=income&from=${day}&to=${day}`);
+  expect(incomeOnly.headers()["x-ega-export-rows"]).toBe("0");
+
   await row.getByRole("button", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit expense", exact: true });
   await edit.getByLabel("Amount (MAD)", { exact: true }).fill("15.75");
@@ -157,6 +165,111 @@ test("Money survives reload, exports only the owner, then edits and deletes", as
   const deleted = await a.from("personal_expenses").select("deleted_at").eq("id", expense.id).single();
   expect(deleted.error).toBeNull();
   expect(deleted.data?.deleted_at).toBeTruthy();
+});
+
+test("ledger CSV refuses capped reads and returns one snapshot during another write", async ({ page, owners }) => {
+  const { default: postgres } = await import("postgres");
+  const { readLocalEnvironment } = await import("../../../scripts/e2e/local-env.cjs");
+  const env = readLocalEnvironment();
+  const sql = postgres(env.DATABASE_URL, { max: 1, onnotice: () => {} });
+  const day = "2026-11-05";
+  const exportUrl = `/money/export?scope=all&from=${day}&to=${day}`;
+  const ownerId = owners.ownerA.id;
+  await signInPwaOwner(page, owners.ownerA, "/money?tab=ledger");
+
+  try {
+    const marker = await sql`SELECT id FROM e2e_private.run`;
+    expect(marker.map(({ id }) => id)).toEqual([env.E2E_RUN_ID]);
+    const inserted = await sql`
+      INSERT INTO personal_expenses (
+        owner_user_id, kind, direction, booking_date, amount_minor, currency, merchant,
+        idempotency_key, create_fingerprint
+      )
+      SELECT ${ownerId}, 'income', 'in', ${day}::date, 1001, 'MAD', 'Snapshot income',
+        'e2e-snapshot-' || n, repeat('a', 64)
+      FROM generate_series(1, 4) AS n
+      RETURNING id`;
+    const ids = inserted.map(({ id }) => String(id)).sort();
+
+    // Lower the cap only on the authenticated PostgREST connection for this
+    // disposable project. A 413 must contain an error and no downloadable CSV.
+    await sql`ALTER ROLE authenticator SET pgrst.db_max_rows = '2'`;
+    try {
+      await sql`NOTIFY pgrst, 'reload config'`;
+      await expect.poll(async () => (await page.request.get(exportUrl)).status()).toBe(413);
+      const response = await page.request.get(exportUrl);
+      expect(response.headers()["content-disposition"]).toBeUndefined();
+      expect(await response.json()).toMatchObject({ maxRows: 50_000 });
+    } finally {
+      await sql`ALTER ROLE authenticator RESET pgrst.db_max_rows`;
+      await sql`NOTIFY pgrst, 'reload config'`;
+    }
+
+    async function readSnapshot() {
+      const response = await page.request.get(exportUrl);
+      expect(response.ok()).toBe(true);
+      const lines = (await response.text()).trim().split(/\r?\n/).slice(1);
+      expect(response.headers()["x-ega-export-rows"]).toBe(String(lines.length));
+      return lines.map((line) => {
+        const [id, , , kind, direction, amount] = line.split(",");
+        expect([kind, direction]).toEqual(["income", "in"]);
+        return { id, amount };
+      });
+    }
+
+    await expect.poll(async () => (await page.request.get(exportUrl)).status()).toBe(200);
+    const before = ids.map((id) => ({ id, amount: "1001" }));
+    expect(await readSnapshot()).toEqual(before);
+
+    // Read while a separate transaction has changed both the values and count.
+    // The request must observe the old committed set until that transaction ends.
+    await sql.begin(async (tx) => {
+      await tx`UPDATE personal_expenses
+        SET amount_minor = 2002, version = version + 1, updated_at = now()
+        WHERE owner_user_id = ${ownerId} AND id <> ${ids[0]}`;
+      await tx`UPDATE personal_expenses
+        SET deleted_at = now(), version = version + 1, updated_at = now()
+        WHERE owner_user_id = ${ownerId} AND id = ${ids[0]}`;
+      expect(await readSnapshot()).toEqual(before);
+    });
+    expect(await readSnapshot()).toEqual(ids.slice(1).map((id) => ({ id, amount: "2002" })));
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+});
+
+test("Money recurring pay and undo update the full ledger export", async ({ page, owners }) => {
+  await signInPwaOwner(page, owners.ownerA, "/money/recurring?type=bill");
+  await expect(page.getByRole("navigation", { name: "Money sections" })
+    .getByRole("link", { name: "Recurring", exact: true })).toHaveAttribute("aria-current", "page");
+  const create = page.locator("#obligation-create-heading").locator("..");
+  const name = "E2E recurring electricity";
+  const date = await create.getByLabel("Due date", { exact: true }).inputValue();
+  const url = `/money/export?scope=all&kind=expense&from=${date}&to=${date}`;
+  await create.getByLabel("Description", { exact: true }).fill(name);
+  await create.getByLabel("Amount (MAD)", { exact: true }).fill("73.40");
+  await create.getByRole("button", { name: "Record pending occurrence", exact: true }).click();
+  const occurrence = page.getByRole("article").filter({ hasText: name });
+  await expect(occurrence).toBeVisible();
+  await occurrence.getByText("Pay this obligation", { exact: true }).click();
+  const payment = occurrence.locator("details").filter({ has: page.getByText("Pay this obligation", { exact: true }) });
+  await payment.getByRole("combobox", { name: "Need or want", exact: true }).selectOption("need");
+  await payment.getByRole("button", { name: /^Pay / }).click();
+  await expect(occurrence.getByText(/Paid by a linked canonical ledger payment/)).toBeVisible();
+
+  const paid = await page.request.get(url);
+  expect(paid.ok()).toBe(true);
+  expect(paid.headers()["x-ega-export-rows"]).toBe("1");
+  const [, row] = (await paid.text()).trim().split(/\r?\n/);
+  const fields = row.split(",");
+  expect([fields[1], fields[3], fields[4], fields[5], fields[10], fields[12], fields[13]])
+    .toEqual([date, "expense", "out", "7340", "need", "false", "fixed"]);
+
+  await occurrence.getByRole("button", { name: "Undo this payment", exact: true }).click();
+  await expect(occurrence.getByText("Pay this obligation", { exact: true })).toBeVisible();
+  const undone = await page.request.get(url);
+  expect(undone.ok()).toBe(true);
+  expect(undone.headers()["x-ega-export-rows"]).toBe("0");
 });
 
 test("shutdown check-in and routine evidence persist through a reload", async ({ page, owners }) => {
@@ -243,7 +356,7 @@ test("Money rollover resets selected period choices and retains savings acceptan
   } finally {
     await sql.end({ timeout: 5 });
   }
-  await signInPwaOwner(page, owners.ownerA, `/money?periodId=${periods[0]}`);
+  await signInPwaOwner(page, owners.ownerA, `/money?tab=plan&periodId=${periods[0]}`);
   await waitForClientHydration(page, "#rollover-start-date");
   const start = page.getByLabel("Successor start date (required)");
   await expect(start).toHaveValue("2026-11-02");

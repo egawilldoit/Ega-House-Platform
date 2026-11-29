@@ -7,7 +7,8 @@ import {
   exportExpenses,
   EXPENSE_EXPORT_MAX_ROWS,
 } from "@ega/application";
-import { SupabaseExpenseRepository } from "@ega/data-access";
+import { SupabaseExpenseRepository, SupabaseMoneyRepository } from "@ega/data-access";
+import { isMoneyKind, type MoneyLedgerRow } from "@ega/domain/money";
 import { getLocalDayWindow, isIsoDate } from "@ega/domain/time-context";
 
 export const dynamic = "force-dynamic";
@@ -78,8 +79,31 @@ export function buildExpenseExportCsv(
   );
 }
 
+const LEDGER_EXPORT_MAX_ROWS = 50_000;
+
+function buildLedgerCsv(rows: readonly MoneyLedgerRow[], timezone: string) {
+  return toCsvDocument(
+    [
+      "id", "booking_date", "occurred_at", "kind", "direction", "amount_minor",
+      "currency", "category", "merchant", "note", "need_vs_want", "payment_method",
+      "counts_in_daily", "purpose", "period_id", "is_opening_balance", "timezone",
+    ],
+    rows.map((row) => [
+      row.id, row.bookingDate, row.occurredAt, row.kind, row.direction, row.amountMinor,
+      row.currency, row.category, row.merchant, row.note, row.needVsWant, row.paymentMethod,
+      String(row.countsInDaily), row.purpose, row.periodId, String(row.kind === "opening"), timezone,
+    ]),
+  );
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  const scope = url.searchParams.get("scope");
+  const rawKind = url.searchParams.get("kind");
+  const kind = isMoneyKind(rawKind) ? rawKind : null;
+  if ((scope !== null && scope !== "all") || (scope === "all" && rawKind !== null && !kind)) {
+    return Response.json({ error: "Invalid export scope or movement kind." }, { status: 400 });
+  }
   const params = parseExpenseExportParams(url.searchParams);
   if (!params) {
     return Response.json(
@@ -99,6 +123,9 @@ export async function GET(request: Request) {
   try {
     timezone = (await getWebTimeContext()).timezone;
   } catch {
+    if (scope === "all") {
+      return Response.json({ error: "Unable to load the owner timezone right now." }, { status: 503 });
+    }
     timezone = "UTC";
   }
 
@@ -112,6 +139,35 @@ export async function GET(request: Request) {
       { error: "Unable to resolve the export range." },
       { status: 400 },
     );
+  }
+
+  if (scope === "all") {
+    const snapshot = await new SupabaseMoneyRepository(supabase).readLedgerSnapshot(
+      createAuthenticatedActor(ownerUserId),
+      { ...params, kind },
+      LEDGER_EXPORT_MAX_ROWS,
+    );
+    if (!snapshot.ok) {
+      return Response.json(
+        { error: "Unable to load the ledger right now." },
+        { status: snapshot.error.code === "forbidden" ? 403 : 500 },
+      );
+    }
+    const { rows, count } = snapshot.value;
+    if (count > LEDGER_EXPORT_MAX_ROWS || count !== rows.length) {
+      return Response.json(
+        { error: "The range exceeds the complete export limit. Use a shorter date range.", maxRows: LEDGER_EXPORT_MAX_ROWS },
+        { status: 413 },
+      );
+    }
+    return new Response(buildLedgerCsv(rows, timezone), {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="ega-ledger-${params.from}-${params.to}.csv"`,
+        "Cache-Control": "private, no-store",
+        "X-EGA-Export-Rows": String(count),
+      },
+    });
   }
 
   const exported = await exportExpenses(
