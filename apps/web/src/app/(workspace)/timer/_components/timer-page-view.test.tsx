@@ -282,9 +282,94 @@ test("TimerPageView keeps the idle start-session region as the hero", () => {
   assert.match(source, /action=\{updateSessionTimingAction\}/);
 });
 
+test("TimerPageView replaces the native task select with a labelled combobox island", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.doesNotMatch(markup, /<select[^>]*id="taskId"/);
+  assert.doesNotMatch(markup, /<option value="task-1"/);
+  assert.match(markup, /role="combobox"/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /aria-autocomplete="list"/);
+  assert.match(markup, /aria-keyshortcuts="f \/"/);
+  assert.match(markup, />Press</);
+  assert.match(markup, /aria-controls="[^"]+-listbox"/);
+  assert.match(markup, /id="[^"]+-listbox"[^>]*role="listbox"/);
+
+  const inputId = markup.match(/<input[^>]*id="([^"]+)"[^>]*role="combobox"/)?.[1];
+  assert.ok(inputId, "the combobox input needs an id for its label");
+  assert.match(markup, new RegExp(`<label[^>]*for="${inputId}"`));
+});
+
+test("TimerPageView renders the combobox default groups with project badges and tracked time", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        tasks: [
+          {
+            id: "task-1",
+            title: "Ship the workspace refinement",
+            status: "in_progress",
+            projects: { name: "LIFE", slug: "life" },
+          },
+          {
+            id: "task-2",
+            title: "Review the timer copy",
+            status: "todo",
+            projects: { name: "GRID", slug: "grid" },
+          },
+          {
+            id: "task-3",
+            title: "Draft release notes",
+            status: "todo",
+            projects: { name: "OPS", slug: "ops" },
+          },
+        ],
+        sessionHistory: [
+          {
+            ...completedSession,
+            taskId: "task-2",
+            taskTitle: "Review the timer copy",
+            projectName: "GRID",
+          },
+        ],
+        taskTotalDurations: { "task-1": 5760, "task-2": 600 },
+      })}
+    />,
+  );
+
+  assert.equal((markup.match(/role="option"/g) ?? []).length, 3);
+  const recentIndex = markup.indexOf("Recently tracked");
+  const inProgressIndex = markup.indexOf("In progress");
+  const openIndex = markup.indexOf("All open tasks");
+  assert.ok(recentIndex > -1, "Recently tracked group missing");
+  assert.ok(recentIndex < inProgressIndex, "recent tasks must come before in-progress");
+  assert.ok(inProgressIndex < openIndex, "in-progress tasks must come before all open tasks");
+
+  assert.match(markup, /status-badge-muted[^>]*>GRID</);
+  assert.match(markup, /status-badge-muted[^>]*>LIFE</);
+  assert.match(markup, />1h 36m</);
+  assert.match(markup, />10m</);
+  assert.match(markup, />0m</);
+});
+
+test("TimerPageView makes each Ready to track item a one-click start button", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.match(markup, /Ready to track/);
+  assert.match(markup, /aria-label="Start tracking Ship the workspace refinement"/);
+  assert.match(markup, /▶/);
+  assert.match(markup, /hover:bg-\[var\(--ega-surface-hover\)\]/);
+  assert.match(markup, /name="taskId" value="task-1"/);
+  assert.match(markup, /name="returnTo" value="\/timer"/);
+});
+
 test("TimerPageView gives the start and resolve submits a pending state", () => {
   const source = readFileSync(
     resolve(process.cwd(), "src/app/(workspace)/timer/_components/TimerPageView.tsx"),
+    "utf8",
+  );
+  const comboboxSource = readFileSync(
+    resolve(process.cwd(), "src/app/(workspace)/timer/_components/task-combobox.tsx"),
     "utf8",
   );
 
@@ -293,7 +378,13 @@ test("TimerPageView gives the start and resolve submits a pending state", () => 
     /import \{ PendingSubmitButton \} from "@\/components\/ui\/pending-submit-button"/,
     "Timer submits should use the shared pending submit primitive",
   );
-  assert.match(source, /pendingLabel="Starting…"/);
+  // The start button now lives in the combobox island; both submits still use
+  // the same primitive and pending copy.
+  assert.match(
+    comboboxSource,
+    /import \{ PendingSubmitButton \} from "@\/components\/ui\/pending-submit-button"/,
+  );
+  assert.match(comboboxSource, /pendingLabel="Starting…"/);
   assert.match(source, /pendingLabel="Resolving…"/);
 });
 
