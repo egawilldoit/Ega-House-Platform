@@ -13,6 +13,7 @@ import type { CalendarIntegrationSettingsView } from "@/lib/services/calendar-se
 
 import { AgentSettings } from "./agent-settings";
 import { CalendarIntegrationCard } from "./calendar-integration-card";
+import { McpConnections } from "./mcp-connections";
 
 const HERMES_EXECUTION_DOC =
   "https://github.com/egawilldoit/Ega-House-Platform/blob/main/docs/architecture/hermes-execution.md";
@@ -35,6 +36,7 @@ export function IntegrationsSettings({
     <div className="flex flex-col gap-6">
       <CalendarIntegrationCard settings={calendar} syncStatus={syncStatus} />
       <AgentSettings registry={agents} />
+      <McpConnections />
 
       <Card>
         <CardHeader>

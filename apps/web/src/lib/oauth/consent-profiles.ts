@@ -39,22 +39,10 @@ const CHOICES: ReadonlyArray<Omit<ConsentProfileChoice, "writes">> = [
       "Read workspace items and recorded MAD spending in one connection. No writes.",
   },
   {
-    value: "workspace_manager",
-    label: "Workspace management",
-    description:
-      "Read plus create/update projects, goals, tasks, Today and timers. No Money access.",
-  },
-  {
-    value: "personal_operations_writer",
-    label: "Money management",
-    description:
-      "Record and correct MAD expenses and daily check-ins. Owner-scoped and client-bound.",
-  },
-  {
     value: "workspace_money_writer",
-    label: "Workspace + Money management",
+    label: "Workspace management (includes Money)",
     description:
-      "Workspace management plus recording and correcting Money. The combined explicit union.",
+      "Manage projects, goals, tasks, Today and timers, plus Money and daily check-ins. This includes recording and removing expenses, editing budgets and paying bills.",
   },
 ];
 

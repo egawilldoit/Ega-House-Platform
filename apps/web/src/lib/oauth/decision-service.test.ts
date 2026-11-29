@@ -115,7 +115,7 @@ describe("OAuth consent decision service", () => {
     }
   });
 
-  it("persists workspace_manager when writes are enabled", async () => {
+  it("persists combined management when writes are enabled", async () => {
     const originalWritesFlag = process.env.MCP_WRITES_ENABLED;
     process.env.MCP_WRITES_ENABLED = "true";
 
@@ -136,7 +136,7 @@ describe("OAuth consent decision service", () => {
           authorizationId: "authorization-123",
           ownerUserId: "user-123",
           resourceUri: "https://preview.example/api/mcp",
-          permissionProfile: "workspace_manager",
+          permissionProfile: "workspace_money_writer",
           oauth: {
             getAuthorizationDetails: vi.fn().mockResolvedValue({
               data: authorizationDetails(),
@@ -154,7 +154,7 @@ describe("OAuth consent decision service", () => {
 
       expect(upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          permission_profile: "workspace_manager",
+          permission_profile: "workspace_money_writer",
         }),
         { onConflict: "owner_user_id,oauth_client_id" },
       );

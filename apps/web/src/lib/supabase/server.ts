@@ -14,7 +14,7 @@ function getEnv(name: "NEXT_PUBLIC_SUPABASE_URL" | "NEXT_PUBLIC_SUPABASE_PUBLISH
   return value;
 }
 
-export async function createClient() {
+export async function createClient<Schema = Database>() {
   const cookieStore = await cookies();
   const headersList = await headers();
   const hostname =
@@ -22,7 +22,7 @@ export async function createClient() {
   const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
   const supabasePublishableKey = getEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
 
-  return createServerClient<Database>(supabaseUrl, supabasePublishableKey, {
+  return createServerClient<Schema>(supabaseUrl, supabasePublishableKey, {
     cookieOptions: getSupabaseCookieOptions(hostname),
     cookies: {
       getAll() {

@@ -5,6 +5,7 @@ import {
   activateMcpGrant,
   activateReadOnlyMcpGrant,
   markMcpGrantFailed,
+  upgradeWorkspaceManagerGrant,
 } from "@/lib/oauth/grant-admin";
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 
@@ -141,5 +142,42 @@ describe("OAuth MCP grant administration", () => {
     });
     expect(firstEq).toHaveBeenCalledWith("owner_user_id", "user-123");
     expect(secondEq).toHaveBeenCalledWith("oauth_client_id", "client-123");
+  });
+});
+
+describe("existing workspace connection approval", () => {
+  it.each([true, false])("updates only an exact active workspace grant (matched: %s)", async (matched) => {
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: matched ? { id: "grant-123" } : null,
+      error: null,
+    });
+    const select = vi.fn().mockReturnValue({ maybeSingle });
+    const eq = vi.fn<(column: string, value: string) => unknown>();
+    eq.mockReturnValue({ eq, select });
+    const update = vi.fn().mockReturnValue({ eq });
+    const from = vi.fn().mockReturnValue({ update });
+    const admin = { from } as unknown as SupabaseClient<McpDatabase>;
+
+    await expect(upgradeWorkspaceManagerGrant(admin, {
+      ownerUserId: "owner-123",
+      grantId: "grant-123",
+      resourceUri: "https://example.com/api/mcp",
+    })).resolves.toBe(matched);
+
+    expect(from).toHaveBeenCalledWith("mcp_authorization_grants");
+    expect(eq.mock.calls).toEqual([
+      ["id", "grant-123"],
+      ["owner_user_id", "owner-123"],
+      ["resource_uri", "https://example.com/api/mcp"],
+      ["status", "active"],
+      ["permission_profile", "workspace_manager"],
+    ]);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      permission_profile: "workspace_money_writer",
+      permissions: expect.arrayContaining([
+        "tasks.create", "tasks.update", "personal_ops.read", "personal_ops.write",
+      ]),
+    }));
+    expect(update.mock.calls[0][0]).not.toHaveProperty("oauth_client_id");
   });
 });

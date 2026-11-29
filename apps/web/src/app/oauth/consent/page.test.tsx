@@ -204,9 +204,7 @@ describe("OAuth consent page — permission_profile submission (blocker B8 regre
       radiosInsideForm.map((radio) => String(radio.props.value)).sort(),
     ).toEqual([
       "personal_operations",
-      "personal_operations_writer",
       "read_only",
-      "workspace_manager",
       "workspace_money_reader",
       "workspace_money_writer",
     ]);
@@ -253,18 +251,18 @@ describe("OAuth consent page — permission_profile submission (blocker B8 regre
     expect(values.get("decision")).toBe("approve");
   });
 
-  it("submits workspace_manager when the user flips the checked radio", async () => {
+  it("submits the combined workspace manager when the user flips the checked radio", async () => {
     const { tree } = await renderConsentPage(true);
 
     const flippedTree = cloneTreeWithCheckedRadio(
       tree,
       "permission_profile",
-      "workspace_manager",
+      "workspace_money_writer",
     );
     const form = findSingleForm(flippedTree);
 
     const values = collectFormValues(form, { name: "decision", value: "deny" });
-    expect(values.get("permission_profile")).toBe("workspace_manager");
+    expect(values.get("permission_profile")).toBe("workspace_money_writer");
     expect(values.get("authorization_id")).toBe(authorizationIdParam);
     expect(values.get("decision")).toBe("deny");
   });
@@ -304,8 +302,7 @@ describe("OAuth consent page — permission_profile submission (blocker B8 regre
     const text = collectText(tree);
 
     expect(text).toContain("Money read-only");
-    expect(text).toContain("Money management");
-    expect(text).toContain("Workspace + Money management");
+    expect(text).toContain("Workspace management (includes Money)");
   });
 
   it("hides write profiles when either MCP switch is off", async () => {
