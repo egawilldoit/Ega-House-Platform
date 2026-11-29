@@ -12,6 +12,7 @@ export const journeys = {
     "Money rollover resets selected period choices and retains savings acceptance",
     "shutdown check-in and routine evidence persist through a reload",
     "notification read state and channel preference survive reload",
+    "weekly routine projects without writes and a finished session preserves its task",
   ],
   "notification-settings.e2e.spec.ts": [
     "notification settings PATCH preserves concurrent fields, rejects conflicts and isolates owners",
