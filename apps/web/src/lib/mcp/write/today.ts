@@ -2,7 +2,9 @@ import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  assignTaskToBlock,
   clearCompletedToday,
+  resolveTimeContext,
   createAuthenticatedActorFromIdentity,
   getTodayPlan,
   planTaskForToday,
@@ -17,6 +19,8 @@ import {
   SupabaseTimeContextRepository,
   SupabaseTodayReadPort,
 } from "@ega/data-access";
+
+import { isIsoDate } from "@ega/domain/time-context";
 
 import { readPrincipalFromAuthInfo } from "@/lib/mcp/auth-info";
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
@@ -39,6 +43,13 @@ export type McpWriteModuleDeps = {
   createUserClient: (accessToken: string) => SupabaseClient<McpDatabase>;
   clearCompletedMrtr: ClearCompletedMrtr;
   readVerifiedClearCompletedState: (ctx: unknown) => unknown | undefined;
+};
+
+export type McpTodayBlockAssignmentInput = {
+  taskId: string;
+  blockId: string;
+  date: string;
+  action: "assign" | "unassign";
 };
 
 type ToolPayload = Record<string, unknown>;
@@ -182,6 +193,31 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
         });
         if (!result.ok) return applicationErrorResult(result.errorMessage);
         return resultFromPayload({ ok: true, task: toTaskPayload(result.data) });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async setTodayBlockAssignment(
+      authInfo: AuthInfo | undefined,
+      input: McpTodayBlockAssignmentInput,
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "today.update");
+        if (!isIsoDate(input.date)) return applicationErrorResult("Date must be a real calendar date.");
+        const actor = actorFor(principal);
+        const client = deps.createUserClient(authInfo!.token);
+        const context = await resolveTimeContext(actor, new SupabaseTimeContextRepository(client));
+        if (!context.ok) return applicationErrorResult(context.errorMessage);
+        const result = await assignTaskToBlock(actor, new SupabaseTodayReadPort(client), {
+          date: input.date,
+          timezone: context.data.timezone,
+          taskId: input.taskId,
+          blockId: input.action === "assign" ? input.blockId : null,
+          expectedBlockId: input.action === "unassign" ? input.blockId : undefined,
+        });
+        if (!result.ok) return applicationErrorResult(result.errorMessage);
+        return resultFromPayload({ ok: true });
       } catch (error) {
         return errorResult(error);
       }

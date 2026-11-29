@@ -99,6 +99,7 @@ class FakeTimerRepository implements TimerSessionRepository {
     input: {
       taskId: string;
       startedAtIso: string;
+      workBlockId?: string;
       mcpOperationId?: string;
       mcpClientId?: string;
     },
@@ -123,6 +124,7 @@ class FakeTimerRepository implements TimerSessionRepository {
       id: `session-${this.nextId++}`,
       taskId: input.taskId,
       startedAt: input.startedAtIso,
+      workBlockId: input.workBlockId,
       endedAt: null,
       durationSeconds: null,
       taskTitle: "Seeded task",
@@ -169,6 +171,38 @@ class FakeTimerRepository implements TimerSessionRepository {
 }
 
 const NOW = new Date("2026-08-10T12:00:00Z");
+
+test("an MCP block timer switch replays before validating a changed block", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const repository = new FakeTimerRepository();
+  repository.seed({ id: "previous" });
+  const input = {
+    taskId: "task-1",
+    switchFromSessionId: "previous",
+    mcpOperationId: "operation",
+    mcpClientId: "oauth-client",
+  };
+  const first = await startTaskSession(actor, repository, input, {
+    now: NOW,
+    resolveWorkBlockId: async () => ({ ok: true, data: "block-1" }),
+  });
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  assert.equal(first.data.workBlockId, "block-1");
+  assert.equal(repository.finalized.length, 1);
+
+  const replay = await startTaskSession(actor, repository, input, {
+    now: new Date("2026-08-11T12:00:00Z"),
+    resolveWorkBlockId: async () => assert.fail("Replay must use stored attribution"),
+  });
+  assert.equal(replay.ok, true);
+  if (!replay.ok) return;
+  assert.equal(replay.data.sessionId, first.data.sessionId);
+  assert.equal(replay.data.workBlockId, "block-1");
+  assert.equal(repository.finalized.length, 1);
+  const open = await repository.listOpenSessions(actor);
+  assert.equal(open.ok && open.value.length, 1);
+});
 
 test("start rejects a second open session (single-active invariant)", async () => {
   const repository = new FakeTimerRepository();

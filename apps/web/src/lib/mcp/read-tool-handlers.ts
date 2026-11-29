@@ -336,7 +336,7 @@ export function createMcpReadToolHandlers(
           { userId: principal.ownerUserId } as never,
           port as never,
           new SupabaseTimeContextRepository(client as never),
-          { date: input.date },
+          { date: input.date, scheduleRepository: port },
         );
         if (!result.ok) {
           return resultFromPayload({
@@ -362,6 +362,7 @@ export function createMcpReadToolHandlers(
           suggestions: plan.suggestions ?? { pinned: [], inProgress: [] },
           summary: plan.summary ?? null,
           activeTimer: plan.activeTimer ?? null,
+          ...(result.data.dailySchedule !== undefined ? { dailySchedule: result.data.dailySchedule, budgets: result.data.budgets } : {}),
         });
       } catch (error) {
         return errorResult(error);

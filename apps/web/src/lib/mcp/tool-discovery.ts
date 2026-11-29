@@ -104,6 +104,7 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_cancel_task_reminder", requiredPermission: "tasks.update", writesEnabledRequired: true },
   // Today writes (projection over tasks)
   { name: "ega_plan_task_for_today", requiredPermission: "today.update", writesEnabledRequired: true },
+  { name: "ega_set_today_block_assignment", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_remove_task_from_today", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_update_today_task_status", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_clear_completed_today", requiredPermission: "today.update", writesEnabledRequired: true },

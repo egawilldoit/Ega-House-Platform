@@ -6,12 +6,15 @@ import { resolveTimeContext, type TimeContextRepository } from "../shared/time-c
 import type { TodayReadPort } from "./ports";
 import { buildTodayPlan, type TodayPlan } from "./plan";
 
+import { buildTodayWorkBlockBudgets, type TodayWorkBlockBudgets } from "./budgets";
+import { getDailySchedule, type DailySchedule, type TodayScheduleReader } from "./schedule";
+
 export async function getTodayPlan(
   actor: AuthenticatedActor,
   port: TodayReadPort,
   timeContextRepository: TimeContextRepository,
-  input: Readonly<{ date?: unknown; now?: Date; timezone?: unknown }> = {},
-): Promise<ApplicationResult<TodayPlan>> {
+  input: Readonly<{ date?: unknown; now?: Date; timezone?: unknown; scheduleRepository?: TodayScheduleReader }> = {},
+): Promise<ApplicationResult<TodayPlan & { dailySchedule?: DailySchedule | null; budgets?: TodayWorkBlockBudgets | null }>> {
   const now = input.now ?? new Date();
   if (Number.isNaN(now.getTime())) {
     return applicationFailure("Today date is invalid.");
@@ -54,11 +57,16 @@ export async function getTodayPlan(
     return applicationFailure("Today date is invalid.");
   }
 
-  const [selectedResult, pinnedResult, inProgressResult, timerResult] = await Promise.all([
+  const [selectedResult, pinnedResult, inProgressResult, timerResult, scheduleResult] = await Promise.all([
     port.listSelectedTasks(actor, { today, windowStartIso, windowEndIso }),
     port.listPinnedSuggestions(actor, { limit: 80 }),
     port.listInProgressSuggestions(actor, { limit: 80 }),
-    port.getTodayTimerSnapshot(actor, { nowIso, windowStartIso }),
+    port.getTodayTimerSnapshot(actor, {
+      nowIso, windowStartIso, ...(input.scheduleRepository ? { includeAttribution: true, windowEndIso } : {}),
+    }),
+    input.scheduleRepository && getDailySchedule(actor, input.scheduleRepository, {
+      date: today, timezone: timeContextResult.data.timezone,
+    }),
   ]);
 
   if (!selectedResult.ok) return applicationFailure("Unable to load Today right now.");
@@ -70,15 +78,20 @@ export async function getTodayPlan(
     ? timerResult.value
     : { activeTimer: null, trackedTodaySeconds: 0 };
 
-  return applicationSuccess(
-    buildTodayPlan({
-      today,
-      selectedRows: selectedResult.value,
-      pinnedRows: pinnedResult.value,
-      inProgressRows: inProgressResult.value,
-      activeTimer: timerSnapshot.activeTimer,
-      timerStatus: timerResult.ok ? "ok" : "unavailable",
-      trackedTodaySeconds: timerSnapshot.trackedTodaySeconds,
-    }),
-  );
+  const plan = buildTodayPlan({
+    today,
+    selectedRows: selectedResult.value,
+    pinnedRows: pinnedResult.value,
+    inProgressRows: inProgressResult.value,
+    activeTimer: timerSnapshot.activeTimer,
+    timerStatus: timerResult.ok ? "ok" : "unavailable",
+    trackedTodaySeconds: timerSnapshot.trackedTodaySeconds,
+  });
+  if (!input.scheduleRepository) return applicationSuccess(plan);
+  const dailySchedule = scheduleResult && scheduleResult.ok ? scheduleResult.data : null;
+  const execution = timerResult.ok ? timerResult.value.workBlockExecution : undefined;
+  const budgets = dailySchedule?.blocks.length && execution
+    ? buildTodayWorkBlockBudgets(dailySchedule.blocks, execution, timerSnapshot.trackedTodaySeconds)
+    : null;
+  return applicationSuccess({ ...plan, dailySchedule, budgets });
 }

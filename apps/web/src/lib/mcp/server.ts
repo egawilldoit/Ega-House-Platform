@@ -271,6 +271,11 @@ export type McpWriteToolHandlers = {
     input: { taskId: string; date: string; operationId: string },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
+  setTodayBlockAssignment: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof setTodayBlockAssignmentInputSchema>,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
   removeTaskFromToday: (
     authInfo: AuthInfo | undefined,
     input: { taskId: string; operationId: string },
@@ -283,7 +288,7 @@ export type McpWriteToolHandlers = {
   ) => Promise<CallToolResult>;
   startTimer: (
     authInfo: AuthInfo | undefined,
-    input: { taskId: string; operationId: string },
+    input: z.infer<typeof startTimerInputSchema>,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   createPersonalOpsExpense: (
@@ -1081,8 +1086,18 @@ const updateTodayTaskStatusInputSchema = z.object({
   operationId: z.string().uuid(),
 }).strict();
 
+const setTodayBlockAssignmentInputSchema = z.object({
+  taskId: uuidSchema,
+  blockId: uuidSchema,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  action: z.enum(["assign", "unassign"]),
+  operationId: z.string().uuid(),
+}).strict();
+
 const startTimerInputSchema = z.object({
   taskId: uuidSchema,
+  workBlockId: uuidSchema.optional(),
+  switchFromSessionId: uuidSchema.optional(),
   operationId: z.string().uuid(),
 }).strict();
 
@@ -2096,6 +2111,22 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
       ),
   },
   {
+    name: "ega_set_today_block_assignment",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_set_today_block_assignment",
+        {
+          title: "Set Today work block assignment",
+          description: "Assign or unassign an owned task and dated work block. The task's planned date is independent. Requires today.update.",
+          inputSchema: setTodayBlockAssignmentInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: WRITE_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.setTodayBlockAssignment(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
     name: "ega_remove_task_from_today",
     register: (server, handlers) =>
       server.registerTool(
@@ -2536,7 +2567,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         "ega_start_timer",
         {
           title: "Start timer",
-          description: "Start a timer session for an owned task. Enforces single open timer. Requires timer.create.",
+          description: "Start a timer for an owned task, optionally attributed to a work block. To switch from an observed session, supply switchFromSessionId. Requires timer.create and timer.update for a switch.",
           inputSchema: startTimerInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,

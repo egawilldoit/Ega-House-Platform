@@ -171,6 +171,7 @@ const HANDLER_TOOL_NAMES: Readonly<Record<keyof McpWriteToolHandlers, string>> =
   createTaskReminder: "ega_create_task_reminder",
   cancelTaskReminder: "ega_cancel_task_reminder",
   planTaskForToday: "ega_plan_task_for_today",
+  setTodayBlockAssignment: "ega_set_today_block_assignment",
   removeTaskFromToday: "ega_remove_task_from_today",
   updateTodayTaskStatus: "ega_update_today_task_status",
   startTimer: "ega_start_timer",

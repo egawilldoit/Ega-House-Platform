@@ -376,16 +376,19 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
 
   async getTodayTimerSnapshot(
     actor: AuthenticatedActor,
-    input: Readonly<{ nowIso: string; windowStartIso: string; includeAttribution?: boolean }>,
+    input: Readonly<{ nowIso: string; windowStartIso: string; windowEndIso?: string; includeAttribution?: boolean }>,
   ): Promise<RepositoryResult<TodayTimerSnapshot>> {
     const columns = input.includeAttribution ? `${SESSION_SELECT}, work_block_id` : SESSION_SELECT;
+    const trackedUntilIso = input.windowEndIso && input.windowEndIso < input.nowIso
+      ? input.windowEndIso
+      : input.nowIso;
     const overlaps = async () => {
       const pageSize = 500;
       const sessions = [];
       let afterId: string | null = null;
       for (;;) {
         let query = this.supabase.from("task_sessions").select(columns)
-          .eq("owner_user_id", actor.userId).lt("started_at", input.nowIso)
+          .eq("owner_user_id", actor.userId).lt("started_at", trackedUntilIso)
           .or(`ended_at.is.null,ended_at.gt.${input.windowStartIso}`)
           .order("id").limit(pageSize);
         if (afterId) query = query.gt("id", afterId);
@@ -424,7 +427,7 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
         }
       : null;
 
-    const execution = partitionWorkBlockExecution(history.value, { startIso: input.windowStartIso, endIso: input.nowIso });
+    const execution = partitionWorkBlockExecution(history.value, { startIso: input.windowStartIso, endIso: trackedUntilIso });
     return { ok: true, value: {
       activeTimer,
       trackedTodaySeconds: execution.trackedTodaySeconds,

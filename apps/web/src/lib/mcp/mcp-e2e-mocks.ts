@@ -767,6 +767,14 @@ export class FakeSupabaseTodayReadPort {
     return this.client;
   }
 
+  async listBlocks() {
+    return { ok: true as const, value: [] };
+  }
+
+  async listRoutine() {
+    return { ok: true as const, value: [] };
+  }
+
   async listSelectedTasks(
     actor: { userId: string },
     input: { today: string },

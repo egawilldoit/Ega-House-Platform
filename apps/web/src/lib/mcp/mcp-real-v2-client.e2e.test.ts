@@ -118,6 +118,13 @@ describe("MCP v2 real client E2E over the production route", () => {
         const result = await client.callTool({ name, arguments: args });
         expect(result.isError, `${name} should succeed`).toBeFalsy();
         expect(result.structuredContent, `${name} should have structuredContent`).toMatchObject({ ok: true });
+        if (name === "ega_get_today_plan") {
+          expect(result.structuredContent).toMatchObject({
+            today: "2026-08-28",
+            dailySchedule: { blocks: [], assignments: [], projected: true },
+            budgets: null,
+          });
+        }
       }
 
       expect(runtime.store.auditEvents.map((event) => event.toolName)).toEqual(calls.map(([name]) => name));

@@ -50,6 +50,6 @@ export interface TodayReadPort {
   ): Promise<RepositoryResult<TodaySourceTask[]>>;
   getTodayTimerSnapshot(
     actor: AuthenticatedActor,
-    input: Readonly<{ nowIso: string; windowStartIso: string; includeAttribution?: boolean }>,
+    input: Readonly<{ nowIso: string; windowStartIso: string; windowEndIso?: string; includeAttribution?: boolean }>,
   ): Promise<RepositoryResult<TodayTimerSnapshot>>;
 }
