@@ -24,10 +24,10 @@ import {
   cancelTaskReminderAction,
   createTaskReminderAction,
   removeTaskDependencyAction,
-  updateTaskFieldAction,
   updateTaskFieldDraftAction,
   updateTaskInlineAction,
 } from "@/app/(workspace)/tasks/actions";
+import { switchTimerAction } from "@/app/(workspace)/timer/actions";
 import {
   getCalendarIntegrationSettings,
   getCalendarTaskFormDefaults,
@@ -562,7 +562,6 @@ export default async function ProjectDetailPage({
         <TaskDrawerHost
           task={selectedTask}
           loadFailed={selectedTaskResult?.kind === "error"}
-          updateFieldAction={updateTaskFieldAction}
           updateDraftAction={updateTaskFieldDraftAction}
           ownerId={currentUser?.id ?? null}
           subtasks={selectedTaskSubtasks}
@@ -579,6 +578,7 @@ export default async function ProjectDetailPage({
           subtaskActions={TASK_SUBTASK_ACTIONS}
           updateError={taskUpdateTaskId === selectedTaskId ? taskUpdateError : null}
           updateSuccess={taskUpdateTaskId === selectedTaskId ? taskUpdateSuccess : null}
+          switchTimerAction={switchTimerAction}
           addDependencyAction={addTaskDependencyAction}
           removeDependencyAction={removeTaskDependencyAction}
           planning={selectedTaskPlanning}

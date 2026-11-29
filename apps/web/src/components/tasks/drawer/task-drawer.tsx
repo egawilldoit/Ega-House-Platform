@@ -27,6 +27,8 @@ type TaskDrawerProps = {
    * when the drawer mounted (the row link that opened it).
    */
   restoreFocusRef?: RefObject<HTMLElement | null>;
+  /** Optional control rendered in the header before the layout toggles. */
+  headerAction?: React.ReactNode;
   /** Extra content under the header; property sections arrive in stage 2. */
   children?: React.ReactNode;
 };
@@ -49,6 +51,7 @@ export function TaskDrawer({
   onRequestClose,
   onModeChange,
   restoreFocusRef,
+  headerAction,
   children,
 }: TaskDrawerProps) {
   const requestClose = onRequestClose ?? onClose;
@@ -136,6 +139,7 @@ export function TaskDrawer({
             <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium text-[color:var(--ega-text)]">
               {task?.title ?? "Task"}
             </Dialog.Title>
+            {headerAction}
             <button
               type="button"
               onClick={() => onModeChange(full && !isNarrow ? "panel" : "full")}

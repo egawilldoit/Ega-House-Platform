@@ -13,6 +13,8 @@ import {
 import { SHORTCUT_SEQUENCE_TIMEOUT_MS } from "@/lib/keyboard-shortcuts";
 import type { TaskDrawerDetail } from "@/lib/services/task-service";
 import { formatTaskToken } from "@/lib/task-domain";
+import { Kbd } from "@/components/ui/kbd";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { TaskFieldDraftAction } from "./task-drawer-host";
 
 type TaskDrawerShortcutsProps = {
@@ -23,6 +25,16 @@ type TaskDrawerShortcutsProps = {
   onMessage?: (message: string | null) => void;
 };
 
+const STATUS_SHORTCUTS = Object.entries(TASK_STATUS_KEY_MAP).map(([key, status]) => ({
+  key,
+  label: formatTaskToken(status),
+}));
+
+const PRIORITY_SHORTCUTS = Object.entries(TASK_PRIORITY_KEY_MAP).map(([key, priority]) => ({
+  key,
+  label: formatTaskToken(priority),
+}));
+
 /**
  * Character shortcuts scoped to the open task drawer.
  *
@@ -32,7 +44,8 @@ type TaskDrawerShortcutsProps = {
  * The mapping is explicit (never derived from array order) and honours the
  * owner's character-shortcut preference. Editable controls, IME composition and
  * modifier combos are ignored, and blocked is refused without a reason rather
- * than failing server validation silently.
+ * than failing server validation silently. The reference lives in a compact
+ * `?` popover instead of permanent chrome.
  */
 export function TaskDrawerShortcuts({
   task,
@@ -117,11 +130,60 @@ export function TaskDrawerShortcuts({
     };
   }, [action, enabled, onMessage, router, task.blocked_reason, task.id, task.priority, task.status]);
 
-  if (!enabled) return null;
-
   return (
-    <p className="mt-3 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-      Keys: 1 todo · 2 in progress · 3 review · 4 done · 5 blocked · p then 1–4 priority.
-    </p>
+    <Popover>
+      <PopoverTrigger
+        type="button"
+        aria-label="Keyboard shortcuts"
+        title="Keyboard shortcuts"
+        className="inline-flex size-6 items-center justify-center rounded-full border border-[var(--ega-border)] text-[length:var(--text-meta)] font-medium text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]"
+        data-testid="drawer-shortcut-help"
+      >
+        ?
+      </PopoverTrigger>
+      <PopoverContent
+        role="region"
+        aria-label="Task drawer keyboard shortcuts"
+        className="min-w-[15rem] p-2"
+      >
+        <p className="px-1 text-[length:var(--text-meta)] font-semibold text-[color:var(--ega-text-secondary)]">
+          Keyboard shortcuts
+        </p>
+        {enabled ? (
+          <>
+            <ul className="mt-1.5 flex flex-col gap-1">
+              {STATUS_SHORTCUTS.map((shortcut) => (
+                <li
+                  key={shortcut.key}
+                  className="flex items-center justify-between gap-3 px-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]"
+                >
+                  <span>Status: {shortcut.label}</span>
+                  <Kbd>{shortcut.key}</Kbd>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 border-t border-[var(--ega-divider)] px-1 pt-2">
+              <p className="flex items-center justify-between gap-3 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                <span>Priority: press, then a value</span>
+                <span className="flex items-center gap-1">
+                  <Kbd>P</Kbd>
+                  <span aria-hidden="true">then</span>
+                  <Kbd>1–4</Kbd>
+                </span>
+              </p>
+              <p className="mt-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+                {PRIORITY_SHORTCUTS.map((shortcut) => `${shortcut.key} ${shortcut.label}`).join(
+                  " · ",
+                )}
+              </p>
+            </div>
+          </>
+        ) : (
+          <p className="mt-1.5 px-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+            Character shortcuts are turned off in your preferences.
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

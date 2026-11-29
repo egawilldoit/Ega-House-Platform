@@ -8,7 +8,6 @@ import {
   removeTaskDependencyAction,
   unarchiveTaskAction,
   updateTaskInlineAction,
-  updateTaskFieldAction,
   updateTaskFieldDraftAction,
   bulkTaskFieldAction,
   bulkTaskArchiveAction,
@@ -268,7 +267,6 @@ export function TasksPageView({
         <TaskDrawerHost
           task={selectedTask}
           loadFailed={selectedTaskError}
-          updateFieldAction={updateTaskFieldAction}
           updateDraftAction={updateTaskFieldDraftAction}
           ownerId={ownerId}
           subtasks={selectedTaskSubtasks}
@@ -285,6 +283,7 @@ export function TasksPageView({
           subtaskActions={TASK_SUBTASK_ACTIONS}
           updateError={taskUpdateTaskId === selectedTaskId ? taskUpdateError : null}
           updateSuccess={taskUpdateTaskId === selectedTaskId ? taskUpdateSuccess : null}
+          switchTimerAction={switchTimerAction}
           addDependencyAction={addTaskDependencyAction}
           removeDependencyAction={removeTaskDependencyAction}
           planning={selectedTaskPlanning}

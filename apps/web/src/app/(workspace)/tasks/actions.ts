@@ -441,39 +441,6 @@ export async function updateTaskInlineAction(formData: FormData) {
 }
 
 /**
- * One-field patch for the task drawer.
- *
- * The current row is read server-side and merged into the validated input, so a
- * single-field change never writes back unrelated values the browser held. The
- * field whitelist lives in the service, next to `updateTaskInline`.
- */
-export async function updateTaskFieldAction(formData: FormData) {
-  const returnPath = getTasksReturnPath(formData.get("returnTo"));
-  const taskId = String(formData.get("taskId") ?? "").trim();
-  const field = String(formData.get("field") ?? "");
-  const value = String(formData.get("value") ?? "");
-
-  const accountTimezoneResult = await resolveAccountTimezone();
-  const { errorMessage } = await updateTaskFieldForOwner(
-    { taskId, field, value },
-    {
-      accountTimezone: accountTimezoneResult.timezone ?? undefined,
-      fallbackAnchorDate: accountTimezoneResult.localDate ?? undefined,
-    },
-  );
-
-  if (errorMessage) {
-    redirectWithTasksError(returnPath, errorMessage, taskId || undefined);
-  }
-
-  revalidateWorkspaceFor("task", { returnTo: returnPath });
-  redirectWithWorkspaceFeedback(returnPath, {
-    anchor: taskId ? `task-${taskId}` : undefined,
-    ...(returnPath.includes("task=") ? { taskId } : {}),
-  });
-}
-
-/**
  * Calendar reschedule entry point for both dragging and the non-drag editor.
  *
  * `mode=date` moves only the selected due/planned field. `mode=schedule` moves
@@ -544,12 +511,12 @@ export async function rescheduleTaskCalendarAction(formData: FormData) {
 export type { TaskFieldDraftState } from "@/lib/task-field-draft";
 
 /**
- * Draft-preserving field save for the drawer's text editors.
+ * Optimistic single-field save used by the task drawer.
  *
- * The redirecting `updateTaskFieldAction` is fine for pickers, but a title or
- * description draft must survive a rejected save. This returns state instead and
- * revalidates only after a successful write, so the editor can keep the text and
- * show a field-level error.
+ * The current row is read server-side and merged into the validated input, so a
+ * single-field change never writes back unrelated values the browser held. This
+ * returns state and revalidates only after a successful write, so the editor can
+ * reconcile or roll back without a redirect.
  */
 export async function updateTaskFieldDraftAction(
   _previous: TaskFieldDraftState,

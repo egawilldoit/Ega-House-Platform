@@ -14,10 +14,10 @@ import {
   cancelTaskReminderAction,
   createTaskReminderAction,
   removeTaskDependencyAction,
-  updateTaskFieldAction,
   updateTaskFieldDraftAction,
   updateTaskInlineAction,
 } from "@/app/(workspace)/tasks/actions";
+import { switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
@@ -397,7 +397,6 @@ export default async function TodayPage({
         <TaskDrawerHost
           task={selectedTask}
           loadFailed={selectedTaskResult?.kind === "error"}
-          updateFieldAction={updateTaskFieldAction}
           updateDraftAction={updateTaskFieldDraftAction}
           ownerId={user?.id ?? null}
           subtasks={selectedTaskSubtasks}
@@ -412,6 +411,7 @@ export default async function TodayPage({
           subtaskActions={TASK_SUBTASK_ACTIONS}
           updateError={taskUpdateTaskId === selectedTaskId ? taskUpdateError : null}
           updateSuccess={taskUpdateTaskId === selectedTaskId ? taskUpdateSuccess : null}
+          switchTimerAction={switchTimerAction}
           addDependencyAction={addTaskDependencyAction}
           removeDependencyAction={removeTaskDependencyAction}
           planning={selectedTaskPlanning}
