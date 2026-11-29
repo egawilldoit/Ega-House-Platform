@@ -23,7 +23,10 @@ type MockSession = {
  * real bounds (ended_at/open overlap, started_at upper bound, id cursor), so a
  * passing test exercises the same paging and window semantics as production.
  */
-function createWorkspaceSupabase(sessions: MockSession[]) {
+function createWorkspaceSupabase(
+  sessions: MockSession[],
+  taskEstimates: Record<string, number | null> = {},
+) {
   const counters = { todayPages: 0, windowPages: 0 };
 
   return {
@@ -43,6 +46,14 @@ function createWorkspaceSupabase(sessions: MockSession[]) {
             },
             limit() {
               return Promise.resolve({ data: [], error: null });
+            },
+            in(_column: string, values: string[]) {
+              return Promise.resolve({
+                data: values
+                  .filter((id) => taskEstimates[id] !== undefined)
+                  .map((id) => ({ id, estimate_minutes: taskEstimates[id] })),
+                error: null,
+              });
             },
           };
         }
@@ -314,4 +325,23 @@ test("Timer windows count an open session only up to the request clock", async (
 
   assert.equal(result.weekTotalSeconds, 3600);
   assert.equal(result.sevenDayAvgSeconds, Math.round(3600 / 7));
+});
+
+test("Timer workspace exposes active/focus day counts and estimates", async () => {
+  // 23:00 Aug 11 → 01:00 Aug 12: one row, two local days.
+  const sessions = [
+    makeSession("0001", "2026-08-11T23:00:00Z", "2026-08-12T01:00:00Z"),
+  ];
+  const { supabase } = createWorkspaceSupabase(sessions, { "task-1": 90 });
+
+  const result = await getTimerWorkspaceData({
+    supabase,
+    timezone: "UTC",
+    now: new Date("2026-08-12T12:00:00Z"),
+  });
+
+  assert.equal(result.taskTotalDurations["task-1"], 7200);
+  assert.equal(result.todayTaskBreakdown[0]?.durationSeconds, 3600);
+  assert.deepEqual(result.taskActiveDayCounts, { "task-1": 2 });
+  assert.deepEqual(result.taskEstimates, { "task-1": 90 });
 });

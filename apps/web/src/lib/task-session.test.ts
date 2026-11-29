@@ -5,6 +5,8 @@ import { formatDurationLabel as formatCanonicalDurationLabel } from "@ega/applic
 import {
   formatDurationLabel,
   getSessionDurationWithinWindowSeconds,
+  getTaskActiveDayCountMap,
+  getTaskEstimateMinutesMap,
   getTaskSessionDurationSeconds,
   getTaskSessionSummaryMap,
 } from "./task-session";
@@ -197,4 +199,143 @@ test("session summary pages past the implicit row cap", async () => {
     [0, 999],
     [1000, 1999],
   ]);
+});
+
+test("active-day counts cover every local day a session touched", async () => {
+  const harness = sessionQueryHarness([
+    // One unsplit multi-day row: Aug 10 → Aug 13.
+    {
+      task_id: "task-1",
+      started_at: "2026-08-10T22:00:00.000Z",
+      ended_at: "2026-08-13T02:00:00.000Z",
+      duration_seconds: 52 * 3600,
+    },
+    // The same span already split into four rows must report the same days.
+    {
+      task_id: "task-2",
+      started_at: "2026-08-10T22:00:00.000Z",
+      ended_at: "2026-08-11T00:00:00.000Z",
+      duration_seconds: 7200,
+    },
+    {
+      task_id: "task-2",
+      started_at: "2026-08-11T00:00:00.000Z",
+      ended_at: "2026-08-12T00:00:00.000Z",
+      duration_seconds: 86400,
+    },
+    {
+      task_id: "task-2",
+      started_at: "2026-08-12T00:00:00.000Z",
+      ended_at: "2026-08-13T00:00:00.000Z",
+      duration_seconds: 86400,
+    },
+    {
+      task_id: "task-2",
+      started_at: "2026-08-13T00:00:00.000Z",
+      ended_at: "2026-08-13T02:00:00.000Z",
+      duration_seconds: 7200,
+    },
+    // An open session counts the days up to the request clock.
+    {
+      task_id: "task-3",
+      started_at: "2026-08-12T23:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+    },
+    // An unparseable instant cannot be attributed to a day.
+    {
+      task_id: "task-4",
+      started_at: "not-a-date",
+      ended_at: null,
+      duration_seconds: null,
+    },
+  ]);
+
+  const counts = await getTaskActiveDayCountMap(
+    harness.client as never,
+    ["task-1", "task-2", "task-3", "task-4"],
+    "UTC",
+    "2026-08-13T01:00:00.000Z",
+  );
+
+  assert.deepEqual(counts, { "task-1": 4, "task-2": 4, "task-3": 2 });
+});
+
+test("active-day counts follow the owner timezone", async () => {
+  const harness = sessionQueryHarness([
+    {
+      task_id: "task-1",
+      started_at: "2026-08-10T23:00:00.000Z",
+      ended_at: "2026-08-11T01:00:00.000Z",
+      duration_seconds: 7200,
+    },
+  ]);
+
+  const utc = await getTaskActiveDayCountMap(
+    harness.client as never,
+    ["task-1"],
+    "UTC",
+    "2026-08-11T12:00:00.000Z",
+  );
+  const losAngeles = await getTaskActiveDayCountMap(
+    harness.client as never,
+    ["task-1"],
+    "America/Los_Angeles",
+    "2026-08-11T12:00:00.000Z",
+  );
+
+  assert.deepEqual(utc, { "task-1": 2 });
+  // 23:00Z is 16:00 in Los Angeles; both instants stay on Aug 10 there.
+  assert.deepEqual(losAngeles, { "task-1": 1 });
+});
+
+test("active-day counts chunk task ids like the other task reads", async () => {
+  const taskIds = Array.from({ length: 250 }, (_, index) => `task-${index}`);
+  const harness = sessionQueryHarness([]);
+
+  await getTaskActiveDayCountMap(
+    harness.client as never,
+    taskIds,
+    "UTC",
+    "2026-12-08T00:00:00.000Z",
+  );
+
+  assert.deepEqual(harness.inChunks.map((chunk) => chunk.length), [200, 50]);
+});
+
+test("task estimates keep only positive minute values", async () => {
+  const chunks: string[][] = [];
+  const client = {
+    from(table: string) {
+      assert.equal(table, "tasks");
+      const builder = {
+        select(columns: string) {
+          assert.equal(columns, "id, estimate_minutes");
+          return builder;
+        },
+        in(column: string, values: string[]) {
+          assert.equal(column, "id");
+          chunks.push(values);
+          return Promise.resolve({
+            data: [
+              { id: "task-1", estimate_minutes: 90 },
+              { id: "task-2", estimate_minutes: 0 },
+              { id: "task-3", estimate_minutes: null },
+            ],
+            error: null,
+          });
+        },
+      };
+      return builder;
+    },
+  };
+
+  const estimates = await getTaskEstimateMinutesMap(client as never, [
+    "task-1",
+    "task-2",
+    "task-3",
+  ]);
+
+  assert.deepEqual(estimates, { "task-1": 90 });
+  assert.equal(chunks.length, 1);
 });

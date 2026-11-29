@@ -1,5 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
-import { getCurrentLocalDayWindow } from "@ega/domain/time-context";
+import {
+  getCurrentLocalDayWindow,
+  splitIntervalByLocalDay,
+} from "@ega/domain/time-context";
 import {
   getSessionDurationWithinWindowSeconds,
   getTaskSessionDurationSeconds,
@@ -44,6 +47,106 @@ export async function getTaskTotalDurationMap(
     throw new Error(result.errorMessage ?? "Failed to load task session totals.");
   }
   return result.data.trackedSecondsByTask;
+}
+
+/**
+ * Distinct owner-local days with tracked time, per Task.
+ *
+ * Day membership comes from the canonical `splitIntervalByLocalDay` primitive,
+ * so a session that crosses local midnight counts every day it actually
+ * touched, and a session already split into one row per day yields the same
+ * set. Ids are chunked and rows paged: the result is a count, never a sample.
+ * RLS remains the owner authority, matching the other Timer read helpers.
+ */
+export async function getTaskActiveDayCountMap(
+  supabase: SupabaseServerClient,
+  taskIds: string[],
+  timezone: string,
+  nowIso = new Date().toISOString(),
+): Promise<Record<string, number>> {
+  const uniqueTaskIds = Array.from(new Set(taskIds.filter(Boolean)));
+  if (uniqueTaskIds.length === 0) return {};
+
+  const nowMs = Date.parse(nowIso);
+  const daysByTask = new Map<string, Set<string>>();
+
+  for (const chunk of chunkTaskIds(uniqueTaskIds)) {
+    let from = 0;
+
+    for (;;) {
+      const { data, error } = await supabase
+        .from("task_sessions")
+        .select("task_id, started_at, ended_at")
+        .in("task_id", chunk)
+        .order("started_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + SESSION_PAGE_SIZE - 1);
+
+      if (error) {
+        throw new Error("Failed to load task active days.");
+      }
+
+      const page = data ?? [];
+      for (const session of page) {
+        const startedAtMs = Date.parse(session.started_at);
+        if (!Number.isFinite(startedAtMs)) continue;
+        const endedAtMs = session.ended_at ? Date.parse(session.ended_at) : nowMs;
+        if (!Number.isFinite(endedAtMs)) continue;
+
+        const days = daysByTask.get(session.task_id) ?? new Set<string>();
+        for (const part of splitIntervalByLocalDay(
+          timezone,
+          startedAtMs,
+          Math.max(endedAtMs, startedAtMs),
+        )) {
+          days.add(part.dayKey);
+        }
+        daysByTask.set(session.task_id, days);
+      }
+
+      if (page.length < SESSION_PAGE_SIZE) break;
+      from += SESSION_PAGE_SIZE;
+    }
+  }
+
+  const result: Record<string, number> = {};
+  for (const [taskId, days] of daysByTask) {
+    result[taskId] = days.size;
+  }
+  return result;
+}
+
+/**
+ * Positive `tasks.estimate_minutes` per Task id, for effort-vs-estimate display.
+ * Only Tasks that carry an estimate appear in the map.
+ */
+export async function getTaskEstimateMinutesMap(
+  supabase: SupabaseServerClient,
+  taskIds: string[],
+): Promise<Record<string, number>> {
+  const uniqueTaskIds = Array.from(new Set(taskIds.filter(Boolean)));
+  if (uniqueTaskIds.length === 0) return {};
+
+  const estimates: Record<string, number> = {};
+
+  for (const chunk of chunkTaskIds(uniqueTaskIds)) {
+    const { data, error } = await supabase
+      .from("tasks")
+      .select("id, estimate_minutes")
+      .in("id", chunk);
+
+    if (error) {
+      throw new Error("Failed to load task estimates.");
+    }
+
+    for (const task of data ?? []) {
+      if (typeof task.estimate_minutes === "number" && task.estimate_minutes > 0) {
+        estimates[task.id] = task.estimate_minutes;
+      }
+    }
+  }
+
+  return estimates;
 }
 
 const TASK_ID_QUERY_CHUNK = 200;

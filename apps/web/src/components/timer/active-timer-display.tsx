@@ -5,7 +5,12 @@ import { LiveDuration } from "@/components/timer/live-duration";
 import { ForgotToStopBanner } from "@/components/timer/forgot-to-stop-banner";
 import { TimerStopForm } from "@/components/timer/timer-stop-form";
 import { Badge } from "@/components/ui/badge";
-import { formatDisplayDateTime, formatDisplayDuration } from "@/lib/presentation-format";
+import {
+  formatDisplayCount,
+  formatDisplayDateTime,
+  formatDisplayDuration,
+  formatDisplayEstimate,
+} from "@/lib/presentation-format";
 import { formatTaskToken, getTaskStatusTone } from "@/lib/task-domain";
 import type { Tables } from "@/lib/supabase/database.types";
 
@@ -25,7 +30,14 @@ type ActiveTimerDisplayProps = {
   session: ActiveTimerSession;
   taskContextHref?: string | null;
   hasSessionConflict?: boolean;
+  /** Seconds tracked on this task in the owner's current local day. */
+  taskTodaySeconds?: number;
+  /** Lifetime seconds tracked on this task. */
   taskTrackedTotalSeconds?: number;
+  /** Distinct owner-local days with tracked time on this task. */
+  taskActiveDayCount?: number;
+  /** `tasks.estimate_minutes`; a positive value shows effort-vs-estimate. */
+  taskEstimateMinutes?: number | null;
   /** Latest note saved for this task, even when it came from an older session. */
   handoffNote?: string | null;
   timezone?: string;
@@ -41,10 +53,23 @@ function ActiveTimerDisplayComponent({
   session,
   taskContextHref,
   hasSessionConflict = false,
+  taskTodaySeconds,
   taskTrackedTotalSeconds,
+  taskActiveDayCount,
+  taskEstimateMinutes,
   handoffNote,
   timezone,
 }: ActiveTimerDisplayProps) {
+  const hasTaskTotals = typeof taskTrackedTotalSeconds === "number";
+  const estimateSeconds =
+    typeof taskEstimateMinutes === "number" && taskEstimateMinutes > 0
+      ? taskEstimateMinutes * 60
+      : null;
+  const estimatePercent =
+    estimateSeconds && hasTaskTotals
+      ? Math.min(100, Math.max(0, (taskTrackedTotalSeconds / estimateSeconds) * 100))
+      : null;
+
   return (
     <div
       className="active-timer-card flex flex-col gap-5"
@@ -103,17 +128,35 @@ function ActiveTimerDisplayComponent({
                 {formatDisplayDateTime(session.started_at, { timezone })}
               </dd>
             </div>
-            {typeof taskTrackedTotalSeconds === "number" ? (
-              <div>
-                <dt className="text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                  Task tracked total
-                </dt>
-                <dd className="tabular-nums text-[length:var(--text-body)] font-medium">
-                  {formatDisplayDuration(taskTrackedTotalSeconds)}
-                </dd>
-              </div>
-            ) : null}
           </dl>
+
+          {hasTaskTotals ? (
+            <div
+              className="flex max-w-[42ch] flex-col gap-1.5"
+              data-testid="active-task-effort"
+            >
+              <p className="text-[length:var(--text-body)] font-medium tabular-nums text-[color:var(--ega-text)]">
+                {formatDisplayDuration(taskTodaySeconds ?? 0)} today ·{" "}
+                {formatDisplayDuration(taskTrackedTotalSeconds)} total ·{" "}
+                {formatDisplayCount(taskActiveDayCount ?? 0)} day
+                {(taskActiveDayCount ?? 0) === 1 ? "" : "s"}
+              </p>
+              {estimateSeconds && estimatePercent !== null ? (
+                <div className="flex flex-col gap-1">
+                  <div className="progress-track" aria-hidden="true">
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${Math.round(estimatePercent)}%` }}
+                    />
+                  </div>
+                  <p className="text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]">
+                    {formatDisplayDuration(taskTrackedTotalSeconds)} /{" "}
+                    {formatDisplayEstimate(taskEstimateMinutes)} estimate
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <LiveDuration startedAt={session.started_at} label="Elapsed" />

@@ -30,7 +30,10 @@ export type ActiveTimerActionDependencies = {
   }>;
   stopTimerSession: (options: {
     sessionId: string;
+    timezone?: string;
   }) => Promise<TimerStopServiceResult>;
+  /** Owner timezone for the midnight split; null falls back to UTC. */
+  resolveOwnerTimezone?: () => Promise<string | null>;
   revalidateTimerSurfaces: () => void;
   nowIso?: () => string;
 };
@@ -130,7 +133,16 @@ export async function stopActiveTimerWithDependencies(
   }
 
   try {
-    const result = await dependencies.stopTimerSession({ sessionId });
+    // The stop write splits a session that crossed midnight, which needs the
+    // owner's local day boundary. A failed context read must not block a stop,
+    // so it degrades to the service's UTC fallback.
+    const timezone = dependencies.resolveOwnerTimezone
+      ? await dependencies.resolveOwnerTimezone().catch(() => null)
+      : null;
+    const result = await dependencies.stopTimerSession({
+      sessionId,
+      ...(timezone ? { timezone } : {}),
+    });
     if (result.errorMessage) {
       return {
         ok: false,

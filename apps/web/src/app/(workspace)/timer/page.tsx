@@ -23,6 +23,7 @@ export default async function TimerPage({
     stoppedSessionId?: string;
     project?: string;
     range?: string;
+    history?: string;
   }>;
 }) {
   const resolvedSearchParams = await searchParams;
