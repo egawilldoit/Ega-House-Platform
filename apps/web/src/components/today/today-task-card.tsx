@@ -26,7 +26,10 @@ import type { TodayPlannerTask } from "@/lib/services/today-planner-service";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { TodayScheduledTimeRange } from "@/components/today/today-scheduled-time-range";
 
+import { assignTaskSessionFormAction } from "@/app/(workspace)/today/work-block-actions";
+
 type TodayTaskCardProps = {
+  assignedBlockTitle?: string;
   task: TodayPlannerTask;
   returnTo: string;
   isCompleted?: boolean;
@@ -130,6 +133,7 @@ export function TodayTaskCard({
   task,
   returnTo,
   isCompleted = false,
+  assignedBlockTitle,
   activeTimerSessionId,
   startTimerLabel,
   startTimerReturnTo,
@@ -252,10 +256,18 @@ export function TodayTaskCard({
                 </PendingSubmitButton>
               </form>
 
+              {assignedBlockTitle ? (
+                <form action={assignTaskSessionFormAction} className="space-y-1">
+                  <input type="hidden" name="taskId" value={task.id} />
+                  <p className="row-meta">Assigned to {assignedBlockTitle}.</p>
+                  <PendingSubmitButton type="submit" size="sm" variant="ghost">Remove from block</PendingSubmitButton>
+                </form>
+              ) : null}
               {cardMeta.canRemoveFromToday ? (
                 <form action={removeTaskFromTodayAction}>
                   <input type="hidden" name="taskId" value={task.id} />
                   <input type="hidden" name="returnTo" value={returnTo} />
+                  {assignedBlockTitle ? <input type="hidden" name="keepBlock" value="1" /> : null}
                   <PendingSubmitButton
                     type="submit"
                     size="sm"

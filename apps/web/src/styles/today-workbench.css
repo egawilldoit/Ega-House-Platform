@@ -196,3 +196,27 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
     transition: width 400ms ease;
   }
 }
+
+.today-workbench .tw-schedule-grid {
+  display: grid;
+  align-items: start;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+.today-workbench .tw-schedule-grid .tw-stage {
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 0;
+}
+.today-workbench .tw-schedule-grid .tw-stage > * + * {
+  border-top: 1px solid var(--tw-rule);
+  border-left: 0;
+}
+@media (min-width: 1000px) {
+  .today-workbench .tw-schedule-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.5fr);
+  }
+  .today-workbench .tw-schedule-rail {
+    position: sticky;
+    top: var(--ega-space-4, 1rem);
+  }
+}

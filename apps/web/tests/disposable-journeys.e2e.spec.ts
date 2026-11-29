@@ -275,3 +275,93 @@ test("Money rollover resets selected period choices and retains savings acceptan
   const persisted = await owner.from("money_period_rollovers").select("reconciliation_accepted_note").eq("source_period_id", periods[1]).single();
   expect(persisted.data).toEqual({ reconciliation_accepted_note: "Savings shortfall reviewed" });
 });
+
+test("weekly routine projects without writes and a finished session preserves its task", async ({ page, owners }) => {
+  const a = await ownerClient(owners.ownerA);
+  const b = await ownerClient(owners.ownerB);
+  const taskTitle = "E2E routine task";
+  const blockTitle = "E2E core session";
+  const project = await a.from("projects").select("id").single();
+  expect(project.error).toBeNull();
+  if (!project.data) throw new Error("Project fixture was not created.");
+  const task = await a.from("tasks").insert({ project_id: project.data.id, title: taskTitle, status: "todo" })
+    .select("id").single();
+  expect(task.error).toBeNull();
+  if (!task.data) throw new Error("Task fixture was not created.");
+  const taskId = task.data.id;
+
+  await page.clock.install();
+  await signInPwaOwner(page, owners.ownerA, "/settings");
+  await page.getByRole("link", { name: "Preferences", exact: true }).click();
+  const addRoutine = page.getByText("Add routine block", { exact: true });
+  await expect(addRoutine).toBeVisible();
+  await addRoutine.click();
+  const routine = page.locator("details").filter({ has: page.getByRole("button", { name: "Add block", exact: true }) });
+  await routine.getByRole("textbox", { name: "Title", exact: true }).fill(blockTitle);
+  for (const weekday of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+    await routine.getByRole("checkbox", { name: weekday, exact: true }).check();
+  }
+  await routine.getByLabel("Starts", { exact: true }).fill("00:00");
+  await routine.getByLabel("Ends", { exact: true }).fill("23:59");
+  await routine.getByLabel("Budget (minutes)", { exact: true }).fill("1");
+  await routine.getByRole("button", { name: "Add block", exact: true }).click();
+  await expect(page.getByText(new RegExp(blockTitle))).toBeVisible();
+
+  await page.goto("/today");
+  const now = page.getByTestId("today-now");
+  const start = now.getByRole("button", { name: "Start session", exact: true });
+  const railStart = page.getByRole("complementary", { name: "Schedule", exact: true })
+    .getByRole("button", { name: "Start", exact: true });
+  await expect(start.or(railStart)).toBeVisible();
+  const projected = await a.from("daily_work_blocks").select("id");
+  expect(projected.error).toBeNull();
+  expect(projected.data).toEqual([]);
+  await start.or(railStart).click();
+  await expect.poll(async () => {
+    const result = await a.from("daily_work_blocks").select("status").maybeSingle();
+    return result.data?.status;
+  }).toBe("active");
+  await expect(now.getByRole("heading", { name: blockTitle })).toBeVisible();
+  await expect(now.getByRole("button", { name: "Start session", exact: true })).toHaveCount(0);
+  const active = await a.from("daily_work_blocks").select("id,status").single();
+  expect(active.error).toBeNull();
+  expect(active.data?.status).toBe("active");
+  const openBeforeExplicitStart = await a.from("task_sessions").select("id").is("ended_at", null);
+  expect(openBeforeExplicitStart.error).toBeNull();
+  expect(openBeforeExplicitStart.data).toEqual([]);
+
+  await now.getByRole("button", { name: "Add an existing task to this session" }).click();
+  const taskSearch = page.getByRole("textbox", { name: "Search existing tasks" });
+  await taskSearch.fill(taskTitle);
+  await page.locator("form").filter({ has: taskSearch }).getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("option", { name: taskTitle, exact: true }).click();
+  await expect.poll(async () => {
+    const membership = await a.from("daily_work_block_tasks").select("daily_work_block_id")
+      .eq("task_id", taskId).maybeSingle();
+    return membership.data?.daily_work_block_id;
+  }).toBe(active.data?.id);
+  const startTimer = now.getByRole("button", { name: "Start timer", exact: true });
+  await expect(startTimer).toBeVisible();
+  await startTimer.click();
+  const stopAndFinish = now.getByRole("button", { name: "Stop timer and finish", exact: true });
+  await expect(stopAndFinish).toBeVisible();
+  const attributed = await a.from("task_sessions").select("work_block_id,task_id").is("ended_at", null).single();
+  expect(attributed.error).toBeNull();
+  expect(attributed.data).toEqual({ work_block_id: active.data?.id, task_id: task.data.id });
+  const hiddenMembership = await b.from("daily_work_block_tasks").select("id").eq("task_id", task.data.id);
+  expect(hiddenMembership.error).toBeNull();
+  expect(hiddenMembership.data).toEqual([]);
+
+  await page.clock.fastForward(61_000);
+  await expect(now.getByText("Budget reached", { exact: true })).toBeVisible();
+  await now.getByRole("button", { name: "Continue anyway", exact: true }).click();
+  await expect(now.getByText("Budget reached", { exact: true })).toHaveCount(0);
+  await expect(stopAndFinish).toBeVisible();
+  await stopAndFinish.click();
+  const objectives = page.getByTestId("today-weekly-objectives");
+  await objectives.locator("summary").click();
+  await expect(objectives.getByText("1 day completed", { exact: true })).toBeVisible();
+  const unchanged = await a.from("tasks").select("status,planned_for_date").eq("id", task.data.id).single();
+  expect(unchanged.error).toBeNull();
+  expect(unchanged.data).toEqual({ status: "todo", planned_for_date: null });
+});

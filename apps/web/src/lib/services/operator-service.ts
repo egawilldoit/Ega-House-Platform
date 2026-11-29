@@ -13,6 +13,7 @@ export async function getOperatorSnapshotData(options?: {
   supabase?: SupabaseServerClient;
   now?: Date;
   requestedTimezone?: string;
+  includeDailySchedule?: boolean;
 }): Promise<{ data: OperatorSnapshotData | null; errorMessage: string | null }> {
   const supabase = options?.supabase ?? (await createClient());
   const now = options?.now ?? new Date();
@@ -68,6 +69,7 @@ export async function getOperatorSnapshotData(options?: {
     now,
     requestedTimezone: options?.requestedTimezone,
     workProgress,
+    scheduleRepository: options?.includeDailySchedule ? port : undefined,
   });
   if (!result.ok) {
     return { data: null, errorMessage: result.errorMessage };

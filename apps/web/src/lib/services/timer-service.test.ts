@@ -2325,7 +2325,7 @@ function createDeleteSessionSupabaseMock(options: {
         assert.equal(table, "task_sessions");
         return {
           select(columns: string) {
-            assert.equal(columns, "id, task_id, started_at, ended_at, duration_seconds");
+            assert.equal(columns, "id, task_id, started_at, ended_at, duration_seconds, work_block_id");
             return {
               eq(column: string, value: string) {
                 if (column === "id") {

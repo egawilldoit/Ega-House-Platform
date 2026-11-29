@@ -8,6 +8,7 @@ import { ShortcutHelpButton } from "@/app/(workspace)/settings/_components/short
 import { AccountSettings } from "@/app/(workspace)/settings/_components/account-settings";
 import { AppearanceSettings } from "@/app/(workspace)/settings/_components/appearance-settings";
 import { WorkspaceDefaultsForm } from "@/app/(workspace)/settings/_components/workspace-defaults-form";
+import { WeeklyRoutineEditor } from "@/app/(workspace)/settings/_components/weekly-routine-editor";
 import { WorkTargetsForm } from "@/app/(workspace)/settings/_components/work-targets-form";
 import { NotificationPreferencesPanel } from "@/app/(workspace)/settings/_components/notification-preferences-panel";
 import { IntegrationsSettings } from "@/app/(workspace)/settings/_components/integrations-settings";
@@ -172,6 +173,8 @@ async function PreferencesTab() {
           />
         </CardContent>
       </Card>
+
+      <WeeklyRoutineEditor />
 
       <Card>
         <CardHeader>

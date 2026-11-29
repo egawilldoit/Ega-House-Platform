@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { startTimerAction, stopTimerAction, switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { completeTodayTaskAction } from "@/app/(workspace)/today/actions";
@@ -33,13 +34,16 @@ function StartAction({
   switchFromActive,
   shortcut,
   label,
+  workBlockId,
 }: TaskActionProps & {
   switchFromActive: boolean;
   shortcut?: "Space" | "S";
   label: string;
+  workBlockId?: string;
 }) {
   return (
     <form action={switchFromActive ? switchTimerAction : startTimerAction}>
+      {workBlockId ? <input type="hidden" name="workBlockId" value={workBlockId} /> : null}
       <input type="hidden" name="taskId" value={taskId} />
       <input type="hidden" name="returnTo" value={returnTo} />
       <PendingSubmitButton
@@ -63,6 +67,9 @@ export function TodayNowPanel({
   timerUnavailable,
   returnTo,
   ownerId,
+  workBlockHeader,
+  blockBudget,
+  workBlockId,
 }: {
   task: FocusTask | null;
   tasks: TodayPlannerTask[];
@@ -70,6 +77,9 @@ export function TodayNowPanel({
   timerUnavailable: boolean;
   returnTo: string;
   ownerId: string;
+  workBlockHeader?: ReactNode;
+  blockBudget?: ReactNode;
+  workBlockId?: string;
 }) {
   const visibleUpNext = tasks.filter((candidate) => candidate.id !== task?.id).slice(0, 7);
   const nextTask = visibleUpNext.find(
@@ -79,8 +89,10 @@ export function TodayNowPanel({
   return (
     <div className="min-w-0" data-today-now="" data-testid="today-now">
       <TodayCockpitShortcuts ownerId={ownerId} />
+      {workBlockHeader}
+      {blockBudget}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">Now</h2>
+        {workBlockHeader ? null : <h2 className="font-medium">Now</h2>}
         <Badge tone={activeTimer ? "active" : "muted"}>
           {activeTimer ? "Timer running" : timerUnavailable ? "Timer unavailable" : task ? "Ready to start" : "No focus task"}
         </Badge>
@@ -106,10 +118,10 @@ export function TodayNowPanel({
                 </PendingSubmitButton>
               </form>
             ) : !task.completed && !timerUnavailable ? (
-              <StartAction taskId={task.id} returnTo={returnTo} switchFromActive={false} shortcut="Space" label="Start timer" />
+              <StartAction workBlockId={workBlockId} taskId={task.id} returnTo={returnTo} switchFromActive={false} shortcut="Space" label="Start timer" />
             ) : null}
             {nextTask && !timerUnavailable ? (
-              <StartAction taskId={nextTask.id} returnTo={returnTo} switchFromActive={Boolean(activeTimer)} shortcut="S" label="Switch task" />
+              <StartAction workBlockId={workBlockId} taskId={nextTask.id} returnTo={returnTo} switchFromActive={Boolean(activeTimer)} shortcut="S" label="Switch task" />
             ) : null}
             {!task.completed ? <DoneAction taskId={task.id} returnTo={returnTo} /> : null}
           </div>
@@ -141,7 +153,7 @@ export function TodayNowPanel({
                     {completed ? <Badge tone="success">Done</Badge> : (
                       <>
                         {!candidate.hasActiveTimer && !timerUnavailable ? (
-                          <StartAction taskId={candidate.id} returnTo={returnTo} switchFromActive={Boolean(activeTimer)} label="Start" />
+                          <StartAction workBlockId={workBlockId} taskId={candidate.id} returnTo={returnTo} switchFromActive={Boolean(activeTimer)} label="Start" />
                         ) : null}
                         <DoneAction taskId={candidate.id} returnTo={returnTo} />
                       </>

@@ -129,7 +129,7 @@
     "decode-uri-component": "$decode-uri-component"
   },
   "optionalDependencies": {
-    "@next/swc-linux-x64-gnu": "16.4.3",
+    "@next/swc-linux-x64-gnu": "16.4.6",
     "@rolldown/binding-linux-x64-gnu": "1.0.0-rc.18",
     "@rollup/rollup-linux-x64-gnu": "4.60.3",
     "@tailwindcss/oxide-linux-x64-gnu": "4.3.0",

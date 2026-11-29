@@ -14,6 +14,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => currentParams,
 }));
 
+vi.mock("@/app/(workspace)/today/work-block-actions", () => ({
+  assignTaskSessionAction: vi.fn(),
+}));
+
 /** Mutable stand-in for the workspace's canonical active-timer provider. */
 let activeTimerState: {
   session: {
