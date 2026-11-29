@@ -39,7 +39,7 @@ export const test = base.extend<{ owners: Owners; disposable: void }>({
         // Explicit fixture preferences keep civil dates and schedule expectations deterministic.
         await sql`INSERT INTO user_preferences (user_id) VALUES (${result.id})`;
         await sql`INSERT INTO user_time_context (user_id, iana_timezone) VALUES (${result.id}, 'Africa/Casablanca')`;
-        await sql`INSERT INTO projects (name, slug, owner_user_id) VALUES ('E2E workspace', ${`e2e-${result.id}`}, ${result.id})`;
+        await sql`INSERT INTO projects (name, slug, owner_user_id, status) VALUES ('E2E workspace', ${`e2e-${result.id}`}, ${result.id}, 'active')`;
         return result;
       }
       await provide({ ownerA: await owner("a"), ownerB: await owner("b") });

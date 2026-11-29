@@ -25,6 +25,7 @@ test("created task persists and owner B cannot read, update or delete it", async
   const title = "E2E owner A private task";
   await page.getByTestId("tasks-new-task").click();
   const createDialog = page.getByRole("dialog", { name: "Create", exact: true });
+  await createDialog.getByLabel("Project", { exact: true }).selectOption({ label: "E2E workspace" });
   await createDialog.getByLabel("Task title", { exact: true }).fill(title);
   await createDialog.getByRole("button", { name: "Create task", exact: true }).click();
   // Creation revalidates /tasks, so the list can briefly render a duplicate row
