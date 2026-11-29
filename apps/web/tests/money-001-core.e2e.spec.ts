@@ -531,7 +531,10 @@ test("continuity keeps the superseded range writable and adopts it explicitly", 
   await expect(
     page.getByRole("heading", { name: "Money", exact: true }).first(),
   ).toBeVisible();
-  const periodPanelAfterContinuation = page.locator("#money-period");
+  const periodPanelAfterContinuation = page.getByRole("region", {
+    name: "Period setup and settings",
+    exact: true,
+  });
   await expect(
     periodPanelAfterContinuation.getByText("Initialize the historical opening", {
       exact: true,
