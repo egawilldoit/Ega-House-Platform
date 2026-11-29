@@ -8,7 +8,7 @@ export type WorkBlockBudget = WorkBlockExecution & {
 };
 
 export function buildTodayWorkBlockBudgets(
-  blocks: readonly DailyWorkBlock[],
+  blocks: readonly Pick<DailyWorkBlock, "id" | "kind" | "status" | "budgetMinutes" | "endsAt" | "updatedAt">[],
   evidence: Record<string, WorkBlockExecution>,
   canonicalTrackedTodaySeconds: number,
 ) {

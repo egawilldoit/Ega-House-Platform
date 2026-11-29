@@ -1,3 +1,11 @@
+import {
+  getExecutionEvidenceSessionOverlapSeconds,
+  type ExecutionEvidenceSessionRow,
+  type ExecutionEvidenceWindow,
+  type WorkBlockExecution,
+} from "../shared/execution-evidence";
+import { buildTodayWorkBlockBudgets } from "../today/budgets";
+import type { WeeklyRoutineBlock } from "./ports";
 import { countWeeklyRunSessions, ROUTINE_WEEKLY_RUN_TARGET } from "@ega/domain/checkins";
 import { getLocalDayWindow, getWeekWindow, isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 
@@ -240,3 +248,58 @@ function fmtMinutes(minutes: number): string {
   if (hours <= 0) return `${rest}m`;
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }
+
+export function buildWeeklyRoutineEvidence(
+  blocks: readonly WeeklyRoutineBlock[],
+  sessions: readonly ExecutionEvidenceSessionRow[],
+  window: ExecutionEvidenceWindow,
+  canonicalTrackedSeconds: number,
+) {
+  const core = { planned: 0, active: 0, completed: 0, skipped: 0 };
+  for (const block of blocks) {
+    if (block.kind === "core") core[block.status] += 1;
+  }
+
+  const blockById = new Map(blocks.map((block) => [block.id, block]));
+  const execution: Record<string, WorkBlockExecution> = {};
+  const byBlock = new Map<string, { id: string; title: string; trackedSeconds: number }>();
+  const byArea = new Map<string | null, { id: string | null; name: string; trackedSeconds: number }>();
+  let attributedSeconds = 0;
+  for (const session of sessions) {
+    const blockId = session.work_block_id;
+    if (!blockId) continue;
+    const block = blockById.get(blockId) ?? session.workBlock;
+    if (!block) continue;
+
+    const seconds = getExecutionEvidenceSessionOverlapSeconds(session, window, { includeOpenSessions: false });
+    if (!seconds) continue;
+    attributedSeconds += seconds;
+    const tracked = execution[blockId] ??= { trackedSeconds: 0, taskSeconds: {} };
+    tracked.trackedSeconds += seconds;
+
+    const blockTotal = byBlock.get(blockId) ?? { id: blockId, title: block.title, trackedSeconds: 0 };
+    blockTotal.trackedSeconds += seconds;
+    byBlock.set(blockId, blockTotal);
+
+    const areaTotal = byArea.get(block.areaId) ?? {
+      id: block.areaId,
+      name: block.areaName ?? (block.areaId ? "Unnamed area" : "No area"),
+      trackedSeconds: 0,
+    };
+    areaTotal.trackedSeconds += seconds;
+    byArea.set(block.areaId, areaTotal);
+  }
+
+  const budgets = Object.values(buildTodayWorkBlockBudgets(blocks, execution, canonicalTrackedSeconds).byBlock);
+  return {
+    core,
+    attributedSeconds,
+    unallocatedSeconds: canonicalTrackedSeconds - attributedSeconds,
+    byBlock: Array.from(byBlock.values()).sort((a, b) => b.trackedSeconds - a.trackedSeconds || a.title.localeCompare(b.title)),
+    byArea: Array.from(byArea.values()).sort((a, b) => b.trackedSeconds - a.trackedSeconds || a.name.localeCompare(b.name)),
+    earlyReleasedMinutes: budgets.reduce((sum, block) => sum + block.earlyReleasedMinutes, 0),
+    overtimeSeconds: budgets.reduce((sum, block) => sum + block.overtimeSeconds, 0),
+  };
+}
+
+export type WeeklyRoutineEvidence = ReturnType<typeof buildWeeklyRoutineEvidence>;

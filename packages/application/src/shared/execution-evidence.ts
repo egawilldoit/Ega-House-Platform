@@ -76,6 +76,8 @@ export type ExecutionEvidenceSessionRow = Readonly<{
   ended_at: string | null;
   duration_seconds: number | null;
   tasks?: ExecutionEvidenceSessionTask;
+  work_block_id?: string | null;
+  workBlock?: { title: string; areaId: string | null; areaName: string | null } | null;
 }>;
 
 export type ExecutionEvidenceOptions = Readonly<{
@@ -532,7 +534,7 @@ export interface ExecutionEvidenceRepository {
   listSessionsForWindow(
     actor: AuthenticatedActor,
     window: ExecutionEvidenceWindow,
-    options?: Readonly<{ limit?: number }>,
+    options?: Readonly<{ limit?: number | null; includeWorkBlocks?: boolean }>,
   ): Promise<RepositoryResult<ExecutionEvidenceSessionRow[]>>;
 }
 

@@ -4,7 +4,7 @@ import { getDailyTrackedWindow, getRecentDailyTrackedTime } from "@/lib/review-s
 import { createClient } from "@/lib/supabase/server";
 import type { WeeklyReviewDraft } from "@/lib/weekly-review-generator";
 import { createAuthenticatedActor, getWeeklyReviewReadModel } from "@ega/application";
-import type { EstimateVsActualAggregate } from "@ega/application";
+import type { EstimateVsActualAggregate, WeeklyReviewReadModel } from "@ega/application";
 import {
   SupabaseExecutionEvidenceRepository,
   SupabaseTimeContextRepository,
@@ -68,6 +68,7 @@ export type WeeklyReviewPageData = {
   }>;
   selectedReview: WeeklyReviewPageSelectedReview | null;
   weeklyStats: WeeklyStats;
+  routine?: WeeklyReviewReadModel["routine"];
   sessionHeatmap: Awaited<ReturnType<typeof getRecentDailyTrackedTime>>;
   mostTrackedInsights: MostTrackedInsights;
   estimateAccuracy: EstimateVsActualAggregate;
@@ -189,6 +190,7 @@ export async function getWeeklyReviewPageData({
     pastReviews,
     selectedReview,
     weeklyStats,
+    routine: data.routine,
     sessionHeatmap,
     mostTrackedInsights,
     estimateAccuracy: data.estimateAccuracy,

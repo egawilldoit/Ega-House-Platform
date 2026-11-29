@@ -13,6 +13,7 @@ import { formatDisplayDuration, formatDisplayEstimate } from "@/lib/presentation
 import { formatTaskToken } from "@/lib/task-domain";
 import { ReviewEmailPreviewForm } from "../review-email-preview-form";
 import { ReviewForm } from "../review-form";
+import { WeeklyRoutineCard } from "../stats-cards";
 import { WeekSelector } from "../week-selector";
 import { WeeklyIntelligenceSummary } from "@/components/review/weekly-intelligence-summary";
 import { EstimateVsActualBadge } from "@/components/tasks/estimate-vs-actual-badge";
@@ -162,6 +163,8 @@ export function ReviewPageView({
           />
         </div>
       </DashboardSection>
+
+      <WeeklyRoutineCard routine={model.data.routine} />
 
       {health && friction ? (
         <DashboardSection

@@ -19,6 +19,7 @@ import {
   type EstimateVsActualAggregate,
 } from "../timer/tracked-time";
 
+import { buildWeeklyRoutineEvidence, type WeeklyRoutineEvidence } from "./evidence-review";
 import { generateWeeklyReviewDraft, type WeeklyReviewDraft, type WeeklyReviewTaskActivity } from "./draft";
 import type {
   WeeklyReviewRepository,
@@ -97,6 +98,7 @@ export type WeeklyReviewReadModel = Readonly<{
   estimateAccuracy: EstimateVsActualAggregate;
   generatedDraft: WeeklyReviewDraft;
   comparison: WeeklyReviewComparison;
+  routine: { status: "available"; evidence: WeeklyRoutineEvidence } | { status: "empty" | "unavailable" };
 }>;
 
 function normalizeWeekOf(value: unknown): string | null {
@@ -407,21 +409,25 @@ async function buildModel(
     prevGoalsTouchedRes,
     prevSessionsRes,
     prevCompletedRes,
+    routineRes,
   ] = await Promise.all([
     deps.weeklyReview.getSavedReview(actor, window.weekStart, window.weekEnd),
     deps.weeklyReview.listPastReviews(actor, 100),
     deps.weeklyTasks.countTasksCreatedForWindow(actor, execWindow),
     deps.weeklyTasks.listGoalsTouchedForWindow(actor, execWindow),
     deps.weeklyTasks.listBlockedTasks(actor, 6),
-    deps.executionEvidence.listSessionsForWindow(actor, execWindow, { limit: 2000 }),
+    deps.executionEvidence.listSessionsForWindow(actor, execWindow, {
+      limit: null, includeWorkBlocks: !!deps.weeklyReview.listRoutineBlocks,
+    }),
     deps.weeklyTasks.listCompletedTasksForWindow(actor, execWindow, 80),
     deps.weeklyTasks.listCarriedTasksForWindow(actor, execWindow, 120),
     deps.weeklyTasks.listBlockedTasksForWindow(actor, execWindow, 80),
     deps.weeklyReview.getPreviousReview(actor, window.weekStart),
     deps.weeklyTasks.countTasksCreatedForWindow(actor, previousExecWindow),
     deps.weeklyTasks.listGoalsTouchedForWindow(actor, previousExecWindow),
-    deps.executionEvidence.listSessionsForWindow(actor, previousExecWindow, { limit: 2000 }),
+    deps.executionEvidence.listSessionsForWindow(actor, previousExecWindow, { limit: null }),
     deps.weeklyTasks.listCompletedTasksForWindow(actor, previousExecWindow, 80),
+    deps.weeklyReview.listRoutineBlocks?.(actor, window.weekStart, window.weekEnd),
   ]);
 
   if (!savedReviewRes.ok) return applicationFailure("Unable to load review right now.");
@@ -580,8 +586,18 @@ async function buildModel(
     },
   });
 
+  const routine: WeeklyReviewReadModel["routine"] = !routineRes?.ok
+    ? { status: "unavailable" }
+    : routineRes.value.length === 0
+      ? { status: "empty" }
+      : {
+          status: "available",
+          evidence: buildWeeklyRoutineEvidence(routineRes.value, sessionsRes.value, execWindow, evidence.totalTrackedSeconds),
+        };
+
   return applicationSuccess({
     window,
+    routine,
     savedReview,
     pastReviews,
     stats,
