@@ -2,7 +2,10 @@ import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  applicationSuccess,
   createAuthenticatedActor,
+  resolveTimeContext,
+  resolveTimerWorkBlock,
   startTaskSession,
   stopTaskSession,
   TIMER_ALREADY_RUNNING_MESSAGE,
@@ -11,7 +14,7 @@ import {
   TIMER_TASK_UNAVAILABLE_MESSAGE,
   type TimerSessionRecord,
 } from "@ega/application";
-import { SupabaseTimerSessionRepository } from "@ega/data-access";
+import { SupabaseTimeContextRepository, SupabaseTimerSessionRepository, SupabaseTodayReadPort } from "@ega/data-access";
 
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 import { McpToolAuthorizationError, requireMcpPermission } from "@/lib/mcp/tool-authorization";
@@ -22,7 +25,7 @@ export type McpWriteModuleDeps = {
 
 export type McpTimerListInput = Readonly<{ limit?: number; includeClosed?: boolean }>;
 
-export type McpTimerStartInput = Readonly<{ taskId: string; operationId?: string }>;
+export type McpTimerStartInput = Readonly<{ taskId: string; operationId?: string; workBlockId?: string; switchFromSessionId?: string }>;
 
 export type McpTimerStopInput = Readonly<{ sessionId: string; operationId?: string }>;
 
@@ -159,14 +162,29 @@ export function createMcpTimerModuleHandlers(
         assertWritesEnabled();
         const principal = requireMcpPermission(authInfo, "timer.create");
         const actor = createAuthenticatedActor(principal.ownerUserId);
-        const repository = createRepository(authInfo as AuthInfo);
+        if (input.switchFromSessionId) requireMcpPermission(authInfo, "timer.update");
+        const client = createClient(authInfo as AuthInfo);
+        const repository = new SupabaseTimerSessionRepository(client);
+        const { workBlockId, switchFromSessionId } = input;
 
         const result = await startTaskSession(actor, repository, {
           taskId: input.taskId,
+          ...(switchFromSessionId ? { switchFromSessionId } : {}),
           ...(input.operationId
             ? { mcpOperationId: input.operationId, mcpClientId: principal.oauthClientId }
             : {}),
-        });
+        }, workBlockId ? {
+          resolveWorkBlockId: async (now) => {
+            const context = await resolveTimeContext(actor, new SupabaseTimeContextRepository(client), { now });
+            if (!context.ok) return context;
+            const block = await resolveTimerWorkBlock(actor, new SupabaseTodayReadPort(client), {
+              date: context.data.localDate,
+              timezone: context.data.timezone,
+              blockId: workBlockId,
+            });
+            return block.ok ? applicationSuccess(block.data.id) : block;
+          },
+        } : undefined);
         if (!result.ok) {
           return errorResult(mapCanonicalTimerFailure(result.errorMessage));
         }
@@ -174,7 +192,7 @@ export function createMcpTimerModuleHandlers(
         const { sessionId, taskId, startedAt, elapsedLabel, taskTitle } = result.data;
         return resultFromPayload({
           ok: true,
-          session: { id: sessionId, taskId, startedAt, elapsedLabel, taskTitle },
+          session: { id: sessionId, taskId, startedAt, elapsedLabel, taskTitle, ...(result.data.workBlockId ? { workBlockId: result.data.workBlockId } : {}) },
         });
       } catch (error) {
         return mapModuleError(error);

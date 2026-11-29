@@ -189,12 +189,16 @@ export async function startTaskSession(
     mcpOperationId?: string;
     mcpClientId?: string;
   }>,
-  options: Readonly<{ now?: Date }> = {},
+  options: Readonly<{
+    now?: Date;
+    resolveWorkBlockId?: (now: Date) => Promise<ApplicationResult<string>>;
+  }> = {},
 ): Promise<ApplicationResult<TimerActiveSession>> {
   const taskId = String(input.taskId ?? "").trim();
   if (!taskId) return applicationFailure("Task is required.");
 
-  const startedAtIso = (options.now ?? new Date()).toISOString();
+  const now = options.now ?? new Date();
+  const startedAtIso = now.toISOString();
 
   const operationIdentity = input.mcpOperationId && input.mcpClientId
     ? { mcpOperationId: input.mcpOperationId, mcpClientId: input.mcpClientId }
@@ -216,6 +220,13 @@ export async function startTaskSession(
     return applicationFailure(taskResult.value.reason ?? "This task cannot start a timer.");
   }
 
+  let workBlockId = input.workBlockId;
+  if (options.resolveWorkBlockId) {
+    const block = await options.resolveWorkBlockId(now);
+    if (!block.ok) return block;
+    workBlockId = block.data;
+  }
+
   // A fenced MCP create must reach the domain INSERT before the open-session
   // pre-check. After a crash, the operation index is the canonical replay
   // proof; the pre-check alone cannot distinguish replay from a new timer.
@@ -234,7 +245,7 @@ export async function startTaskSession(
   const insertResult = await repository.insertOpenSession(actor, {
     taskId,
     startedAtIso,
-    ...(input.workBlockId ? { workBlockId: input.workBlockId } : {}),
+    ...(workBlockId ? { workBlockId } : {}),
     ...(operationIdentity ?? {}),
   });
   if (!insertResult.ok) {

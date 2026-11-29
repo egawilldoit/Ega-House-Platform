@@ -3,7 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  assignTaskToBlock,
   clearCompletedToday,
+  resolveTimeContext,
   getTodayPlan,
   planTaskForToday,
   removeTaskFromToday,
@@ -25,7 +27,9 @@ vi.mock("@ega/application", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@ega/application")>();
   return {
     ...actual,
+    assignTaskToBlock: vi.fn(),
     clearCompletedToday: vi.fn(),
+    resolveTimeContext: vi.fn(),
     getTodayPlan: vi.fn(),
     planTaskForToday: vi.fn(),
     removeTaskFromToday: vi.fn(),
@@ -148,6 +152,29 @@ describe("createMcpTodayWriteHandlers", () => {
     vi.mocked(SupabaseTasksRepository).mockImplementation(function () {
       return REPOSITORY_INSTANCE as never;
     });
+  });
+
+  it.each(["assign", "unassign"] as const)("routes %s to the owner-scoped block command", async (action) => {
+    vi.mocked(resolveTimeContext).mockResolvedValue(okData({ timezone: "America/Los_Angeles" }) as never);
+    vi.mocked(assignTaskToBlock).mockResolvedValue({ ok: true, data: undefined });
+    const deps = createDeps();
+    const handlers = createMcpTodayWriteHandlers(deps);
+
+    const result = await handlers.setTodayBlockAssignment(AUTH_INFO, {
+      action, date: "2026-08-28", taskId: "task-1", blockId: "block-1",
+    });
+
+    expect(deps.createUserClient).toHaveBeenCalledWith("token-a");
+    expect(SupabaseTodayReadPort).toHaveBeenCalledWith(CLIENT);
+    expect(assignTaskToBlock).toHaveBeenCalledWith({ userId: OWNER_A }, PORT_INSTANCE, {
+      date: "2026-08-28",
+      timezone: "America/Los_Angeles",
+      taskId: "task-1",
+      blockId: action === "assign" ? "block-1" : null,
+      expectedBlockId: action === "unassign" ? "block-1" : undefined,
+    });
+    expect(planTaskForToday).not.toHaveBeenCalled();
+    expect(result.structuredContent).toEqual({ ok: true });
   });
 
   describe("getTodayPlan", () => {

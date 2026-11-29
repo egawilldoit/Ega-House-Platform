@@ -32,7 +32,7 @@ import {
   updateGoalStatus,
   archiveGoal,
 } from "@/lib/mcp/write/goals";
-import { createMcpTodayWriteHandlers } from "@/lib/mcp/write/today";
+import { createMcpTodayWriteHandlers, type McpTodayBlockAssignmentInput } from "@/lib/mcp/write/today";
 import {
   archiveProject,
   createProject,
@@ -40,7 +40,7 @@ import {
   updateProjectStatus,
 } from "@/lib/mcp/write/projects";
 import { createTaskMcpWriteHandlers } from "@/lib/mcp/write/tasks";
-import { createMcpTimerModuleHandlers } from "@/lib/mcp/write/timer";
+import { createMcpTimerModuleHandlers, type McpTimerStartInput } from "@/lib/mcp/write/timer";
 import { createMcpPersonalOpsWriteHandlers } from "@/lib/mcp/write/personal-ops";
 import { createMcpMoneyHandlers } from "@/lib/mcp/money/handlers";
 import { createMcpObligationWriteHandlers } from "@/lib/mcp/write/obligations";
@@ -581,6 +581,23 @@ export function createMcpWriteToolHandlers(
       }
     },
 
+    async setTodayBlockAssignment(
+      authInfo: AuthInfo | undefined,
+      input: McpTodayBlockAssignmentInput & { operationId: string },
+    ): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        requireMcpPermission(authInfo, "today.update");
+        const client = dependencies.createUserClient(authInfo!.token);
+        const { operationId, ...assignment } = input;
+        return await withExclusiveMutation(client, "ega_set_today_block_assignment", operationId, assignment, () =>
+          todayHandlers.setTodayBlockAssignment(authInfo, assignment),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
     async removeTaskFromToday(
       authInfo: AuthInfo | undefined,
       input: { taskId: string; operationId: string },
@@ -678,14 +695,20 @@ export function createMcpWriteToolHandlers(
     // Timer
     async startTimer(
       authInfo: AuthInfo | undefined,
-      input: { taskId: string; operationId: string },
+      input: McpTimerStartInput & { operationId: string },
     ): Promise<CallToolResult> {
       try {
         assertWritesEnabled(writesEnabled);
         requireMcpPermission(authInfo, "timer.create");
+        if (input.switchFromSessionId) requireMcpPermission(authInfo, "timer.update");
         const client = dependencies.createUserClient(authInfo!.token);
-        return await withExclusiveMutation(client, "ega_start_timer", input.operationId, { taskId: input.taskId }, () =>
-          timerHandlers.startTimer(authInfo, { taskId: input.taskId, operationId: input.operationId }),
+        const semantic = {
+          taskId: input.taskId,
+          ...(input.workBlockId ? { workBlockId: input.workBlockId } : {}),
+          ...(input.switchFromSessionId ? { switchFromSessionId: input.switchFromSessionId } : {}),
+        };
+        return await withExclusiveMutation(client, "ega_start_timer", input.operationId, semantic, () =>
+          timerHandlers.startTimer(authInfo, { ...semantic, operationId: input.operationId }),
         );
       } catch (error) {
         return errorResult(error);
