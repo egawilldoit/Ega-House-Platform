@@ -1,5 +1,7 @@
 import type { MobileTodaySummary, MobileTodayTaskItem } from "./mobile";
 
+import type { DailyScheduleDto, DailyScheduleBudgetsDto } from "./today-schedule";
+
 export type OperatorSignalsDto = Readonly<{
   health: unknown | null;
   friction: unknown | null;
@@ -41,12 +43,14 @@ export type OperatorSnapshotDto = Readonly<{
   }>;
   focus: OperatorFocusDto;
   schedule: OperatorScheduleDto;
+  dailySchedule?: DailyScheduleDto | null;
+  budgets?: DailyScheduleBudgetsDto | null;
   suggestions: Readonly<{
     pinned: MobileTodayTaskItem[];
     inProgress: MobileTodayTaskItem[];
   }>;
   summary: MobileTodaySummary;
-  activeTimer: Readonly<{ sessionId: string; taskId: string }> | null;
+  activeTimer: Readonly<{ sessionId: string; taskId: string; workBlockId?: string | null }> | null;
   signals: OperatorSignalsDto;
   /** Null when the work source is unavailable — callers must not render zero. */
   work: OperatorWorkDto | null;

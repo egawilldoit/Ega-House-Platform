@@ -76,6 +76,10 @@ function makeWave2Apis() {
       list: jest.fn(), get: jest.fn(), create: jest.fn(), update: jest.fn(), archive: jest.fn(), restore: jest.fn(), convert: jest.fn(),
     },
     today: {
+      assignBlockTask: jest.fn(),
+      unassignBlockTask: jest.fn(),
+      updateBlockStatus: jest.fn(),
+      createMeeting: jest.fn(),
       get: jest.fn(), plan: jest.fn(), remove: jest.fn(), updateStatus: jest.fn(), clearCompleted: jest.fn(),
     },
     operator: {
@@ -119,6 +123,7 @@ describe('mobile goal API wrappers', () => {
         logout: jest.fn(),
       },
       timer: {
+        switch: jest.fn(),
         workspace: jest.fn(),
         start: jest.fn(),
         stop: jest.fn(),

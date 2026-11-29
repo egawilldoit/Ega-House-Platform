@@ -190,3 +190,112 @@ test("PARITY TODAY NOT_FOUND: mutations on unavailable tasks answer 404 before w
     assert.equal(writes.length, 0, `no writes after failed ownership probe (${request.path})`);
   }
 });
+
+const WORK_BLOCK_ID = "11111111-1111-4111-8111-111111111111";
+const WORK_BLOCK_TASK_ID = "22222222-2222-4222-8222-222222222222";
+
+function queueStoredWorkBlock(fake: FakeSupabase, date = PARITY_TODAY) {
+  fake.push("daily_work_blocks", { error: null, data: [{
+    id: WORK_BLOCK_ID,
+    local_date: date,
+    title: "Focus",
+    kind: "core",
+    status: "active",
+    starts_at: `${PARITY_TODAY}T11:00:00Z`,
+    ends_at: `${PARITY_TODAY}T13:00:00Z`,
+    budget_minutes: 120,
+  }] });
+}
+
+test("versioned Today adds work blocks and budgets alongside the legacy task schedule", async () => {
+  const fake = new FakeSupabase();
+  queueStoredWorkBlock(fake);
+  fake.push("daily_work_block_tasks", { data: [], error: null });
+  const response = await makeApp(fake).request("/api/v1/today", { headers: AUTH });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.schedule, { blocks: [], flexible: [] });
+  assert.equal(body.dailySchedule.blocks[0].id, WORK_BLOCK_ID);
+  assert.equal(body.budgets.byBlock[WORK_BLOCK_ID].remainingSeconds, 7200);
+});
+
+test("unassign fences the deletion to the actor, date, task, and observed block", async () => {
+  const fake = new FakeSupabase();
+  queueStoredWorkBlock(fake);
+  const response = await makeApp(fake).request(
+    `/api/v1/today/blocks/${WORK_BLOCK_ID}/tasks/${WORK_BLOCK_TASK_ID}`,
+    { method: "DELETE", headers: AUTH },
+  );
+  assert.equal(response.status, 200);
+  const deletion = fake.calls.find(({ table }) => table === "daily_work_block_tasks");
+  assert.deepEqual(deletion?.steps, [
+    { method: "delete", args: [] },
+    { method: "eq", args: ["owner_user_id", "user-123"] },
+    { method: "eq", args: ["local_date", PARITY_TODAY] },
+    { method: "eq", args: ["task_id", WORK_BLOCK_TASK_ID] },
+    { method: "eq", args: ["daily_work_block_id", WORK_BLOCK_ID] },
+  ]);
+});
+
+test("schedule mutations honor the same timezone override as Today reads", async () => {
+  const fake = new FakeSupabase();
+  const localDate = "2026-08-11";
+  queueStoredWorkBlock(fake, localDate);
+  const response = await makeApp(fake).request(
+    `/api/v1/today/blocks/${WORK_BLOCK_ID}/tasks/${WORK_BLOCK_TASK_ID}?timezone=Pacific%2FKiritimati`,
+    { method: "DELETE", headers: AUTH },
+  );
+  assert.equal(response.status, 200);
+  const deletion = fake.calls.find(({ table }) => table === "daily_work_block_tasks");
+  assert.ok(deletion?.steps.some(({ method, args }) =>
+    method === "eq" && args[0] === "local_date" && args[1] === localDate));
+});
+
+test("versioned schedule mutations require a verified bearer", async () => {
+  const fake = new FakeSupabase();
+  const response = await makeApp(fake).request(
+    `/api/v1/today/blocks/${WORK_BLOCK_ID}/tasks/${WORK_BLOCK_TASK_ID}`,
+    { method: "DELETE" },
+  );
+  assert.equal(response.status, 401);
+  assert.equal(fake.calls.length, 0);
+});
+
+test("timer start persists the verified work block for the authenticated owner", async () => {
+  const fake = new FakeSupabase();
+  queueStoredWorkBlock(fake);
+  fake.push("tasks", { data: MUTATION_TASK_ROW, error: null });
+  fake.push("task_sessions", { data: [], error: null });
+  fake.push("task_sessions", { data: {
+    id: "session",
+    task_id: WORK_BLOCK_TASK_ID,
+    started_at: `${PARITY_TODAY}T12:00:00Z`,
+    ended_at: null,
+  }, error: null });
+
+  const response = await makeApp(fake).request("/api/v1/timer/start", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ taskId: WORK_BLOCK_TASK_ID, workBlockId: WORK_BLOCK_ID, ownerUserId: "ignored" }),
+  });
+  assert.equal(response.status, 201);
+  const insert = fake.calls.flatMap(({ steps }) => steps).find(({ method }) => method === "insert");
+  assert.deepEqual(insert?.args, [{
+    owner_user_id: "user-123",
+    task_id: WORK_BLOCK_TASK_ID,
+    started_at: `${PARITY_TODAY}T12:00:00.000Z`,
+    work_block_id: WORK_BLOCK_ID,
+  }]);
+});
+
+test("timer switch validates the requested block before touching the active timer", async () => {
+  const fake = new FakeSupabase();
+  queueStoredWorkBlock(fake);
+  const response = await makeApp(fake).request("/api/v1/timer/switch", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ taskId: WORK_BLOCK_TASK_ID, sessionId: WORK_BLOCK_ID, workBlockId: WORK_BLOCK_TASK_ID }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal(fake.calls.some(({ table }) => table === "task_sessions"), false);
+});

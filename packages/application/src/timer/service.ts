@@ -183,6 +183,7 @@ export async function startTaskSession(
   input: Readonly<{
     taskId: unknown;
     workBlockId?: string;
+    switchFromSessionId?: string;
     mcpOperationId?: string;
     mcpClientId?: string;
   }>,
@@ -216,6 +217,10 @@ export async function startTaskSession(
   // A fenced MCP create must reach the domain INSERT before the open-session
   // pre-check. After a crash, the operation index is the canonical replay
   // proof; the pre-check alone cannot distinguish replay from a new timer.
+  if (input.switchFromSessionId) {
+    const stopped = await stopTaskSession(actor, repository, { sessionId: input.switchFromSessionId }, options);
+    if (!stopped.ok) return stopped;
+  }
   if (!operationIdentity) {
     const openResult = await repository.listOpenSessions(actor);
     if (!openResult.ok) return applicationFailure("Unable to verify running timers right now.");

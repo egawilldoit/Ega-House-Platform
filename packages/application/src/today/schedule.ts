@@ -26,7 +26,7 @@ export interface TodayScheduleRepository {
   listBlocks(actor: AuthenticatedActor, date: string): Promise<RepositoryResult<DailyWorkBlock[]>>;
   materialize(actor: AuthenticatedActor, date: string, blocks: WorkBlockFields[]): Promise<RepositoryResult<DailyWorkBlock[]>>;
   listAssignments(actor: AuthenticatedActor, date: string): Promise<RepositoryResult<WorkBlockAssignment[]>>;
-  setAssignment(actor: AuthenticatedActor, date: string, taskId: string, blockId: string | null): Promise<RepositoryResult<void>>;
+  setAssignment(actor: AuthenticatedActor, date: string, taskId: string, blockId: string | null, expectedBlockId?: string): Promise<RepositoryResult<void>>;
   transition(actor: AuthenticatedActor, block: DailyWorkBlock, status: WorkBlockStatus): Promise<RepositoryResult<void>>;
   insertMeeting(actor: AuthenticatedActor, block: WorkBlockFields): Promise<RepositoryResult<DailyWorkBlock>>;
 }
@@ -84,7 +84,7 @@ export async function resolveTimerWorkBlock(
 
 export async function assignTaskToBlock(
   actor: AuthenticatedActor, repository: TodayScheduleRepository,
-  input: ScheduleDate & { taskId: string; blockId: string | null },
+  input: ScheduleDate & { taskId: string; blockId: string | null; expectedBlockId?: string },
 ) {
   const blocks = await ensureSchedule(actor, repository, input);
   if (!blocks.ok) return applicationFailure("Unable to prepare today's schedule.", blocks.error.code);
@@ -92,7 +92,13 @@ export async function assignTaskToBlock(
   if (input.blockId && (!block || block.kind === "break" || block.status === "completed" || block.status === "skipped")) {
     return applicationFailure("Select an open work block.", "validation");
   }
-  const result = await repository.setAssignment(actor, input.date, input.taskId, input.blockId ? block?.id ?? null : null);
+  const expectedBlock = input.expectedBlockId
+    ? blocks.value.find((item) => item.id === input.expectedBlockId || item.routineBlockId === input.expectedBlockId)
+    : undefined;
+  if (input.expectedBlockId && !expectedBlock) return applicationFailure("Work block not found.", "notFound");
+  const result = await repository.setAssignment(
+    actor, input.date, input.taskId, input.blockId ? block?.id ?? null : null, expectedBlock?.id,
+  );
   return result.ok ? applicationSuccess(undefined) : applicationFailure("Unable to update the task's session.", result.error.code);
 }
 

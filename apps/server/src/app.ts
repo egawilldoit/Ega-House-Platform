@@ -143,7 +143,9 @@ export function createApp(dependencies: ServerDependencies): Hono<{ Variables: S
   app.route("/api/tasks", createTaskCommentsRoutes());
   app.route("/api/inbox", createInboxRoutes(dependencies));
   app.route("/api/today", createTodayRoutes(dependencies));
+  app.route("/api/v1/today", createTodayRoutes(dependencies));
   app.route("/api/timer", createTimerRoutes(dependencies));
+  app.route("/api/v1/timer", createTimerRoutes(dependencies));
   app.route("/api/operator", createOperatorRoutes(dependencies));
   app.route("/api/health", createHealthRoutes(dependencies));
   app.route("/api/friction", createFrictionRoutes(dependencies));

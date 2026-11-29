@@ -137,7 +137,7 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
       .eq("owner_user_id", actor.userId).order("sort_order").order("id");
     return result.error
       ? { ok: false, error: sanitizeSupabaseError(result.error) }
-      : { ok: true, value: result.data.map(mapRoutine) };
+      : { ok: true, value: asRows(result.data).map(mapRoutine) };
   }
 
   async saveRoutine(actor: AuthenticatedActor, id: string | null, fields: RoutineFields): Promise<RepositoryResult<RoutineBlock>> {
@@ -166,7 +166,7 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
       .order("starts_at").order("sort_order").order("id");
     return result.error
       ? { ok: false, error: sanitizeSupabaseError(result.error) }
-      : { ok: true, value: result.data.map(mapBlock) };
+      : { ok: true, value: asRows(result.data).map(mapBlock) };
   }
 
   async listCompletedRoutineBlocks(
@@ -239,7 +239,7 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
     return result.error ? { ok: false, error: sanitizeSupabaseError(result.error) } : { ok: true, value: result.data };
   }
 
-  async setAssignment(actor: AuthenticatedActor, date: string, taskId: string, blockId: string | null): Promise<RepositoryResult<void>> {
+  async setAssignment(actor: AuthenticatedActor, date: string, taskId: string, blockId: string | null, expectedBlockId?: string): Promise<RepositoryResult<void>> {
     const table = this.supabase.from("daily_work_block_tasks");
     if (blockId) {
       const scope = await this.loadArchivedAncestorScope(actor);
@@ -249,10 +249,14 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
       if (task.error) return { ok: false, error: sanitizeSupabaseError(task.error) };
       if (!task.data) return { ok: false, error: { code: "notFound" } };
     }
+    const removeAssignment = () => {
+      const query = table.delete().eq("owner_user_id", actor.userId).eq("local_date", date).eq("task_id", taskId);
+      return expectedBlockId ? query.eq("daily_work_block_id", expectedBlockId) : query;
+    };
     const result = blockId
       ? await table.upsert({ owner_user_id: actor.userId, local_date: date, task_id: taskId, daily_work_block_id: blockId },
         { onConflict: "owner_user_id,local_date,task_id" })
-      : await table.delete().eq("owner_user_id", actor.userId).eq("local_date", date).eq("task_id", taskId);
+      : await removeAssignment();
     return result.error ? { ok: false, error: sanitizeSupabaseError(result.error) } : { ok: true, value: undefined };
   }
 
