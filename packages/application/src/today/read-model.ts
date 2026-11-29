@@ -77,6 +77,7 @@ export async function getTodayPlan(
       pinnedRows: pinnedResult.value,
       inProgressRows: inProgressResult.value,
       activeTimer: timerSnapshot.activeTimer,
+      timerStatus: timerResult.ok ? "ok" : "unavailable",
       trackedTodaySeconds: timerSnapshot.trackedTodaySeconds,
     }),
   );

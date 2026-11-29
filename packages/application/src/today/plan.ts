@@ -150,6 +150,7 @@ export type TodayPlan = Readonly<{
     trackedTodayLabel: string;
   };
   activeTimer: TodayActiveTimer | null;
+  timerStatus?: "ok" | "unavailable";
 }>;
 
 export type BuildTodayPlanInput = Readonly<{
@@ -158,6 +159,7 @@ export type BuildTodayPlanInput = Readonly<{
   pinnedRows: TodaySourceTask[];
   inProgressRows: TodaySourceTask[];
   activeTimer: TodayActiveTimer | null;
+  timerStatus?: "ok" | "unavailable";
   trackedTodaySeconds: number;
 }>;
 
@@ -167,6 +169,10 @@ function dedupeById(tasks: TodayPlanTask[]): Map<string, TodayPlanTask> {
     if (!byId.has(task.id)) byId.set(task.id, task);
   }
   return byId;
+}
+
+export function isTodayFocusEligible(task: Pick<TodayPlanTask, "status" | "hasActiveTimer">): boolean {
+  return task.hasActiveTimer || task.status === "todo" || task.status === "in_progress";
 }
 
 export function buildTodayPlan(input: BuildTodayPlanInput): TodayPlan {
@@ -190,7 +196,7 @@ export function buildTodayPlan(input: BuildTodayPlanInput): TodayPlan {
       const task = toPlanTask(row, activeTaskId, input.today);
       return task ? [task] : [];
     })
-      .filter((task) => !selectedIds.has(task.id) && !isTaskCompletedStatus(task.status))
+      .filter((task) => !selectedIds.has(task.id) && isTodayFocusEligible(task))
       .sort(compareByFocusThenDue)
       .slice(0, TODAY_SUGGESTION_LIMIT);
   const overdueCount = selected.filter((task) => task.dueBucket === "overdue").length;
@@ -222,5 +228,6 @@ export function buildTodayPlan(input: BuildTodayPlanInput): TodayPlan {
       trackedTodayLabel: formatDurationLabel(input.trackedTodaySeconds),
     },
     activeTimer: input.activeTimer,
+    ...(input.timerStatus ? { timerStatus: input.timerStatus } : {}),
   };
 }

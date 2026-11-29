@@ -1,10 +1,9 @@
 import { getLocalDateInTimezone, getLocalDayWindow } from "@ega/domain";
-import { isTaskCompletedStatus } from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
 import type { TodayReadPort, TodayActiveTimer } from "../today/ports";
-import { buildTodayPlan, type TodayPlan, type TodayPlanTask } from "../today/plan";
+import { buildTodayPlan, isTodayFocusEligible, type TodayPlan, type TodayPlanTask } from "../today/plan";
 import { resolveTimeContext, type TimeContextRepository } from "../shared/time-context";
 
 // ---------------------------------------------------------------------------
@@ -69,6 +68,7 @@ export type OperatorSnapshot = Readonly<{
   }>;
   summary: TodayPlan["summary"];
   activeTimer: TodayActiveTimer | null;
+  timerStatus?: TodayPlan["timerStatus"];
   signals: OperatorSignals;
   work: OperatorWorkToday | null;
 }>;
@@ -201,7 +201,7 @@ export function buildOperatorSnapshot(input: BuildOperatorSnapshotInput): Operat
     ...plan.suggestions.pinned,
     ...plan.suggestions.inProgress,
   ])
-    .filter((t) => !isTaskCompletedStatus(t.status) && t.status !== "blocked")
+    .filter(isTodayFocusEligible)
     .slice(0, FOCUS_QUEUE_LIMIT);
 
   const startHere = focusQueue[0] ?? null;
@@ -235,6 +235,7 @@ export function buildOperatorSnapshot(input: BuildOperatorSnapshotInput): Operat
     suggestions: plan.suggestions,
     summary: plan.summary,
     activeTimer: plan.activeTimer,
+    ...(plan.timerStatus ? { timerStatus: plan.timerStatus } : {}),
     signals,
     work: input.work ?? null,
   };
@@ -357,6 +358,7 @@ export async function getOperatorSnapshot(
     pinnedRows,
     inProgressRows,
     activeTimer: timerSnapshot.activeTimer,
+    timerStatus: timerResult.ok ? "ok" : "unavailable",
     trackedTodaySeconds: timerSnapshot.trackedTodaySeconds,
   });
 
