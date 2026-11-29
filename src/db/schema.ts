@@ -8,9 +8,13 @@ import {
   index,
   integer,
   jsonb,
+  pgPolicy,
   pgTable,
+  smallint,
   text,
+  time,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   varchar,
@@ -33,6 +37,7 @@ export const areas = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("areas_owner_id_unique").on(table.ownerUserId, table.id),
     index("areas_owner_user_id_idx").on(table.ownerUserId),
     uniqueIndex("areas_owner_user_id_name_unique").on(
       table.ownerUserId,
@@ -64,6 +69,7 @@ export const projects = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("projects_owner_id_unique").on(table.ownerUserId, table.id),
     index("projects_owner_user_id_idx").on(table.ownerUserId),
     index("projects_owner_user_id_area_id_idx").on(
       table.ownerUserId,
@@ -161,6 +167,7 @@ export const tasks = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("tasks_owner_id_unique").on(table.ownerUserId, table.id),
     index("tasks_owner_user_id_idx").on(table.ownerUserId),
     index("tasks_owner_user_id_focus_rank_idx").on(table.ownerUserId, table.focusRank),
     index("tasks_owner_status_board_rank_idx").on(
@@ -572,6 +579,149 @@ export const inboxIdempotencyKeys = pgTable(
   ],
 );
 
+export const routineBlocks = pgTable(
+  "routine_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerUserId: uuid("owner_user_id").notNull().default(sql`auth.uid()`),
+    title: text("title").notNull(),
+    kind: text("kind", { enum: ["core", "optional", "break"] }).notNull(),
+    weekdays: smallint("weekdays").array().notNull(),
+    startLocalTime: time("start_local_time", { precision: 0 }).notNull(),
+    endLocalTime: time("end_local_time", { precision: 0 }).notNull(),
+    budgetMinutes: integer("budget_minutes").notNull(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "set null" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("routine_blocks_owner_id_unique").on(table.ownerUserId, table.id),
+    check("routine_blocks_title_check", sql`length(btrim(${table.title})) > 0`),
+    check("routine_blocks_kind_check", sql`${table.kind} in ('core', 'optional', 'break')`),
+    check("routine_blocks_weekdays_check", sql`
+      case when array_ndims(${table.weekdays}) = 1 then
+        cardinality(${table.weekdays}) between 1 and 7
+        and array_position(${table.weekdays}, null) is null
+        and ${table.weekdays} <@ array[1, 2, 3, 4, 5, 6, 7]::smallint[]
+      else false end
+    `),
+    check("routine_blocks_window_check", sql`
+      ${table.startLocalTime} < ${table.endLocalTime}
+      and ${table.endLocalTime} < time '24:00'
+      and extract(second from ${table.startLocalTime}) = 0
+      and extract(second from ${table.endLocalTime}) = 0
+    `),
+    check("routine_blocks_budget_check", sql`${table.budgetMinutes} >= 0`),
+    foreignKey({
+      name: "routine_blocks_project_owner_fk",
+      columns: [table.ownerUserId, table.projectId],
+      foreignColumns: [projects.ownerUserId, projects.id],
+    }),
+    foreignKey({
+      name: "routine_blocks_area_owner_fk",
+      columns: [table.ownerUserId, table.areaId],
+      foreignColumns: [areas.ownerUserId, areas.id],
+    }),
+    pgPolicy("routine_blocks_owner", {
+      for: "all",
+      to: "authenticated",
+      using: sql`${table.ownerUserId} = (select auth.uid())`,
+      withCheck: sql`${table.ownerUserId} = (select auth.uid())`,
+    }),
+  ],
+).enableRLS();
+
+export const dailyWorkBlocks = pgTable(
+  "daily_work_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerUserId: uuid("owner_user_id").notNull().default(sql`auth.uid()`),
+    localDate: date("local_date").notNull(),
+    routineBlockId: uuid("routine_block_id").references(() => routineBlocks.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    kind: text("kind", { enum: ["core", "optional", "break", "meeting"] }).notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    budgetMinutes: integer("budget_minutes").notNull(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "set null" }),
+    status: text("status", { enum: ["planned", "active", "completed", "skipped"] }).notNull().default("planned"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("daily_work_blocks_owner_id_unique").on(table.ownerUserId, table.id),
+    unique("daily_work_blocks_owner_date_id_unique").on(table.ownerUserId, table.localDate, table.id),
+    uniqueIndex("daily_work_blocks_owner_date_routine_unique")
+      .on(table.ownerUserId, table.localDate, table.routineBlockId)
+      .where(sql`${table.routineBlockId} is not null`),
+    check("daily_work_blocks_title_check", sql`length(btrim(${table.title})) > 0`),
+    check("daily_work_blocks_kind_check", sql`${table.kind} in ('core', 'optional', 'break', 'meeting')`),
+    check("daily_work_blocks_status_check", sql`${table.status} in ('planned', 'active', 'completed', 'skipped')`),
+    check("daily_work_blocks_window_check", sql`${table.startsAt} < ${table.endsAt}`),
+    check("daily_work_blocks_budget_check", sql`${table.budgetMinutes} >= 0`),
+    foreignKey({
+      name: "daily_work_blocks_routine_owner_fk",
+      columns: [table.ownerUserId, table.routineBlockId],
+      foreignColumns: [routineBlocks.ownerUserId, routineBlocks.id],
+    }),
+    foreignKey({
+      name: "daily_work_blocks_project_owner_fk",
+      columns: [table.ownerUserId, table.projectId],
+      foreignColumns: [projects.ownerUserId, projects.id],
+    }),
+    foreignKey({
+      name: "daily_work_blocks_area_owner_fk",
+      columns: [table.ownerUserId, table.areaId],
+      foreignColumns: [areas.ownerUserId, areas.id],
+    }),
+    pgPolicy("daily_work_blocks_owner", {
+      for: "all",
+      to: "authenticated",
+      using: sql`${table.ownerUserId} = (select auth.uid())`,
+      withCheck: sql`${table.ownerUserId} = (select auth.uid())`,
+    }),
+  ],
+).enableRLS();
+
+export const dailyWorkBlockTasks = pgTable(
+  "daily_work_block_tasks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerUserId: uuid("owner_user_id").notNull().default(sql`auth.uid()`),
+    dailyWorkBlockId: uuid("daily_work_block_id").notNull(),
+    localDate: date("local_date").notNull(),
+    taskId: uuid("task_id").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("daily_work_block_tasks_owner_date_task_unique").on(table.ownerUserId, table.localDate, table.taskId),
+    index("daily_work_block_tasks_block_idx").on(table.dailyWorkBlockId),
+    index("daily_work_block_tasks_task_idx").on(table.taskId),
+    foreignKey({
+      name: "daily_work_block_tasks_block_owner_date_fk",
+      columns: [table.ownerUserId, table.localDate, table.dailyWorkBlockId],
+      foreignColumns: [dailyWorkBlocks.ownerUserId, dailyWorkBlocks.localDate, dailyWorkBlocks.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "daily_work_block_tasks_task_owner_fk",
+      columns: [table.ownerUserId, table.taskId],
+      foreignColumns: [tasks.ownerUserId, tasks.id],
+    }).onDelete("cascade"),
+    pgPolicy("daily_work_block_tasks_owner", {
+      for: "all",
+      to: "authenticated",
+      using: sql`${table.ownerUserId} = (select auth.uid())`,
+      withCheck: sql`${table.ownerUserId} = (select auth.uid())`,
+    }),
+  ],
+).enableRLS();
+
 export const taskSessions = pgTable(
   "task_sessions",
   {
@@ -580,6 +730,7 @@ export const taskSessions = pgTable(
     taskId: uuid("task_id")
       .notNull()
       .references(() => tasks.id),
+    workBlockId: uuid("work_block_id").references(() => dailyWorkBlocks.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     durationSeconds: integer("duration_seconds"),
@@ -598,6 +749,18 @@ export const taskSessions = pgTable(
   },
   (table) => [
     index("task_sessions_owner_user_id_idx").on(table.ownerUserId),
+    index("task_sessions_owner_work_block_idx")
+      .on(table.ownerUserId, table.workBlockId)
+      .where(sql`${table.workBlockId} is not null`),
+    check(
+      "task_sessions_work_block_owner_required",
+      sql`${table.workBlockId} is null or ${table.ownerUserId} is not null`,
+    ),
+    foreignKey({
+      name: "task_sessions_work_block_owner_fk",
+      columns: [table.ownerUserId, table.workBlockId],
+      foreignColumns: [dailyWorkBlocks.ownerUserId, dailyWorkBlocks.id],
+    }),
     uniqueIndex("task_sessions_owner_open_unique")
       .on(table.ownerUserId)
       .where(sql`${table.endedAt} is null`),
