@@ -22,10 +22,15 @@ import {
 } from "@/lib/presentation-format";
 import { resolveSessionConflictAction, startTimerAction, updateSessionTimingAction } from "../actions";
 import { groupTimerSessionsByLocalDay } from "../_lib/session-history";
-import { getTimerStartEmptyStateCopy, getTimerStartTaskOptions } from "../task-selection";
+import {
+  getTimerStartEmptyStateCopy,
+  getTimerStartTaskOptions,
+  rankTimerTaskOptions,
+} from "../task-selection";
 import { getTaskContextHref } from "@/lib/task-navigation";
 import type { TimerPageModel } from "../_lib/timer-page-model";
 
+import { TaskCombobox } from "./task-combobox";
 import { TimerSessionFilters } from "./timer-session-filters";
 
 const DISTRIBUTION_COLORS = [
@@ -71,6 +76,10 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
         : 0,
   }));
   const sessionControlTaskOptions = getTimerStartTaskOptions(tasks).slice(0, 100);
+  const taskComboboxOptions = rankTimerTaskOptions(tasks, {
+    recentTaskIds: sessionHistory.map((session) => session.taskId),
+    trackedSecondsById: taskTotalDurations,
+  });
   const sessionControlEmptyStateCopy = getTimerStartEmptyStateCopy(tasks.length);
   const stoppedTaskTitle = tasks.find((task) => task.id === stoppedTaskId)?.title ?? "this task";
   const showStoppedTaskPrompt = Boolean(!activeSession && stoppedTaskId);
@@ -157,38 +166,12 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                   </p>
                 </div>
                 <form action={startTimerAction} className="flex flex-col gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="taskId" className="form-label">
-                      Select task
-                    </label>
-                    <select
-                      id="taskId"
-                      name="taskId"
-                      required
-                      disabled={sessionControlTaskOptions.length === 0}
-                      className="input-instrument h-8 w-full px-2.5 text-sm"
-                    >
-                      {sessionControlTaskOptions.length === 0 ? (
-                        <option value="">{sessionControlEmptyStateCopy}</option>
-                      ) : (
-                        sessionControlTaskOptions.map((task) => (
-                          <option key={task.id} value={task.id}>
-                            {task.title}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
                   <input type="hidden" name="returnTo" value="/timer" />
-                  <div className="flex flex-wrap items-center gap-2">
-                    <PendingSubmitButton
-                      type="submit"
-                      disabled={sessionControlTaskOptions.length === 0 || hasSessionConflict}
-                      pendingLabel="Starting…"
-                    >
-                      Start session
-                    </PendingSubmitButton>
-                  </div>
+                  <TaskCombobox
+                    options={taskComboboxOptions}
+                    emptyStateCopy={sessionControlEmptyStateCopy}
+                    hasSessionConflict={hasSessionConflict}
+                  />
                 </form>
               </div>
 
@@ -200,20 +183,37 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                       sessionControlTaskOptions.length === 1 ? "" : "s"
                     } available`}
                   </p>
-                  <ul className="flex flex-col gap-2">
+                  <ul className="flex flex-col gap-1">
                     {sessionControlTaskOptions.slice(0, 3).map((task) => (
                       <li key={task.id} className="min-w-0">
-                        <p
-                          className="truncate text-[length:var(--text-meta-lg)] text-[color:var(--ega-text)]"
-                          title={task.title}
-                        >
-                          {task.title}
-                        </p>
-                        {task.projects ? (
-                          <p className="truncate text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-                            {task.projects.name}
-                          </p>
-                        ) : null}
+                        <form action={startTimerAction} className="min-w-0">
+                          <input type="hidden" name="taskId" value={task.id} />
+                          <input type="hidden" name="returnTo" value="/timer" />
+                          <button
+                            type="submit"
+                            disabled={hasSessionConflict}
+                            aria-label={`Start tracking ${task.title}`}
+                            className="group flex w-full min-w-0 items-start gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="mt-0.5 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] group-hover:text-[color:var(--ega-text)]"
+                            >
+                              ▶
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <OverflowTitle
+                                title={task.title}
+                                className="block truncate text-[length:var(--text-meta-lg)] text-[color:var(--ega-text)]"
+                              />
+                              {task.projects ? (
+                                <span className="block truncate text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+                                  {task.projects.name}
+                                </span>
+                              ) : null}
+                            </span>
+                          </button>
+                        </form>
                       </li>
                     ))}
                   </ul>
