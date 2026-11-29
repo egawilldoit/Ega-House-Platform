@@ -31,14 +31,20 @@ type TaskFilterBarProps = {
   due: TaskDueFilter;
   projects: Array<{ id: string; name: string }>;
   returnTo: string;
+  /** Clear only makes sense when something is actually filtered. */
+  hasActiveFilters?: boolean;
+  /** Preserve the `tasks=active` chip through a form submit. */
+  activeTasksOnly?: boolean;
 };
 
 /**
  * Four controls, one URL contract: Search, Status, Project, Due.
  *
- * The form is a plain GET so it works without client JavaScript. Selecting a
- * value submits immediately; the explicit Apply button keeps the same form
- * usable by keyboard and by clients that do not run scripts.
+ * The form is a plain GET so it works without client JavaScript. Selects submit
+ * immediately on change; the explicit Apply button keeps the same form usable
+ * by keyboard and by clients that do not run scripts. Search is deliberately
+ * explicit (Enter or Apply) because submitting on every keystroke would race
+ * the server round-trip and thrash focus.
  */
 export function TaskFilterBar({
   view,
@@ -48,6 +54,8 @@ export function TaskFilterBar({
   due,
   projects,
   returnTo,
+  hasActiveFilters = false,
+  activeTasksOnly = false,
 }: TaskFilterBarProps) {
   return (
     <form
@@ -59,6 +67,7 @@ export function TaskFilterBar({
       className="flex flex-wrap items-end gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3"
     >
       <input type="hidden" name="view" value={view} />
+      {activeTasksOnly ? <input type="hidden" name="tasks" value="active" /> : null}
 
       <label className="flex min-w-48 flex-1 flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
         <span className="sr-only">Search tasks</span>
@@ -134,14 +143,17 @@ export function TaskFilterBar({
       <Button type="submit" variant="secondary" size="sm" className="h-8 px-3">
         Apply
       </Button>
-      <Link
-        href={returnTo}
-        className="inline-flex h-8 items-center gap-1 px-2 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)] underline-offset-2 hover:underline"
-        aria-label="Clear task filters"
-      >
-        <X className="h-3.5 w-3.5" aria-hidden="true" />
-        Clear
-      </Link>
+      {hasActiveFilters ? (
+        <Link
+          href={returnTo}
+          className="inline-flex h-8 items-center gap-1 px-2 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)] underline-offset-2 hover:underline"
+          aria-label="Clear task filters"
+          data-testid="task-filter-clear"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          Clear
+        </Link>
+      ) : null}
     </form>
   );
 }

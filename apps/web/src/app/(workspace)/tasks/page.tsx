@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { FolderKanban } from "lucide-react";
 
-import { TasksWorkspaceShell } from "@/components/tasks/tasks-workspace-shell";
+import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
 import { getCurrentUser } from "@/lib/services/auth-service";
 import { getWebUserPreferences } from "@/lib/services/user-preferences-service";
 import { toggleFavoriteAction } from "@/app/(workspace)/favorites/actions";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { getTasksPageModel } from "./_lib/tasks-page-model";
 import { TasksPageView } from "./_components/TasksPageView";
 import { getWebCalendarSyncStatus } from "@/lib/services/calendar-sync-engine";
@@ -104,19 +100,21 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
       : null;
 
   return (
-    <TasksWorkspaceShell
-      title="Tasks"
-      description="Find, organize, and move your work forward."
-      actions={
-        <Link
-          href="/tasks/projects"
-          className={cn(buttonVariants({ variant: "secondary", size: "md" }), "gap-2")}
+    <>
+      {/* Compact one-row header: no eyebrow and no filler subtitle. Projects
+          already lives in the sidebar, so only the primary action remains. */}
+      <header className="app-page-header items-center">
+        <h1
+          tabIndex={-1}
+          data-shell-page-title
+          className="app-page-title focus:outline-none"
         >
-          <FolderKanban className="h-4 w-4" aria-hidden="true" />
-          Projects
-        </Link>
-      }
-    >
+          Tasks
+        </h1>
+        <div className="app-page-actions">
+          <TasksNewTaskButton testId="tasks-new-task" />
+        </div>
+      </header>
       <TasksPageView
         model={model}
         ownerId={user?.id ?? null}
@@ -124,6 +122,6 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
         calendarSyncStatus={calendarSyncStatus}
         calendarOAuthNotice={calendarOAuthNotice}
       />
-    </TasksWorkspaceShell>
+    </>
   );
 }

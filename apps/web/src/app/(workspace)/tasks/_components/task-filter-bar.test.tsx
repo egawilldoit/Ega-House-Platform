@@ -29,23 +29,40 @@ afterEach(async () => {
   container.remove();
 });
 
-async function render() {
+async function render(
+  overrides: Partial<{
+    view: "active" | "archived";
+    search: string;
+    status: "in_progress" | null;
+    project: string | null;
+    due: "all" | "overdue";
+    returnTo: string;
+    hasActiveFilters: boolean;
+    activeTasksOnly: boolean;
+  }> = {},
+) {
   await act(async () => {
     root.render(
       <TaskFilterBar
-        view="active"
-        search="review"
-        status="in_progress"
-        project="project-1"
-        due="overdue"
+        view={overrides.view ?? "active"}
+        search={overrides.search ?? "review"}
+        status={overrides.status === undefined ? "in_progress" : overrides.status}
+        project={overrides.project === undefined ? "project-1" : overrides.project}
+        due={overrides.due ?? "overdue"}
         projects={[
           { id: "project-1", name: "EGA House" },
           { id: "project-2", name: "Growth" },
         ]}
-        returnTo="/tasks"
+        returnTo={overrides.returnTo ?? "/tasks"}
+        hasActiveFilters={overrides.hasActiveFilters ?? true}
+        activeTasksOnly={overrides.activeTasksOnly ?? false}
       />,
     );
   });
+}
+
+function clearLink() {
+  return container.querySelector('[data-testid="task-filter-clear"]');
 }
 
 describe("TaskFilterBar", () => {
@@ -73,20 +90,46 @@ describe("TaskFilterBar", () => {
     ).toBe("overdue");
   });
 
-  it("preserves the archived scope through a hidden view field", async () => {
+  it("applies a filter selection immediately by submitting its own form", async () => {
+    await render();
+
+    const form = container.querySelector<HTMLFormElement>(
+      '[data-testid="task-filter-bar"]',
+    )!;
+    const requestSubmit = vi.fn();
+    form.requestSubmit = requestSubmit;
+
+    const status = container.querySelector<HTMLSelectElement>(
+      'select[name="status"]',
+    )!;
     await act(async () => {
-      root.render(
-        <TaskFilterBar
-          view="archived"
-          search=""
-          status={null}
-          project={null}
-          due="all"
-          projects={[]}
-          returnTo="/tasks?view=archived"
-        />,
-      );
+      status.value = "todo";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
     });
+
+    expect(requestSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not submit per keystroke in the search field", async () => {
+    await render();
+
+    const form = container.querySelector<HTMLFormElement>(
+      '[data-testid="task-filter-bar"]',
+    )!;
+    const requestSubmit = vi.fn();
+    form.requestSubmit = requestSubmit;
+
+    const search = container.querySelector<HTMLInputElement>('input[name="q"]')!;
+    await act(async () => {
+      search.value = "weekly review";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    expect(requestSubmit).not.toHaveBeenCalled();
+  });
+
+  it("preserves the archived scope through a hidden view field", async () => {
+    await render({ view: "archived", search: "", status: null, project: null, due: "all", returnTo: "/tasks?view=archived" });
 
     const hidden = container.querySelector<HTMLInputElement>(
       'input[type="hidden"][name="view"]',
@@ -94,12 +137,30 @@ describe("TaskFilterBar", () => {
     expect(hidden?.value).toBe("archived");
   });
 
+  it("preserves the Active-tasks chip through a select submit", async () => {
+    await render({ activeTasksOnly: true });
+
+    expect(
+      container.querySelector<HTMLInputElement>('input[type="hidden"][name="tasks"]')
+        ?.value,
+    ).toBe("active");
+  });
+
   it("offers a clear affordance back to the unfiltered list", async () => {
     await render();
 
-    const clear = Array.from(container.querySelectorAll("a")).find((anchor) =>
-      anchor.textContent?.includes("Clear"),
-    );
-    expect(clear?.getAttribute("href")).toBe("/tasks");
+    expect(clearLink()?.getAttribute("href")).toBe("/tasks");
+  });
+
+  it("hides Clear when no filter is active", async () => {
+    await render({
+      search: "",
+      status: null,
+      project: null,
+      due: "all",
+      hasActiveFilters: false,
+    });
+
+    expect(clearLink()).toBeNull();
   });
 });
