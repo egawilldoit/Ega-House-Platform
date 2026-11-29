@@ -1,3 +1,4 @@
+import { MoneyNavigation } from "./money-navigation";
 import { randomUUID } from "node:crypto";
 
 import { redirect } from "next/navigation";
@@ -154,14 +155,7 @@ export async function ObligationsView({
     <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
       <WorkspacePageHeader title="Recurring" description={copy.description} />
 
-      <nav aria-label="Money sections" className="mt-4 flex flex-wrap gap-4 text-[length:var(--text-body)]">
-        <a className="underline" href="/money">
-          Money ledger
-        </a>
-        <a className="underline" aria-current="page" href={RECURRING_PATH}>
-          Recurring
-        </a>
-      </nav>
+      <MoneyNavigation active="recurring" />
 
       <nav aria-label="Recurring type" className="mt-3 flex flex-wrap gap-4 text-[length:var(--text-body)]">
         {(["all", "bill", "subscription"] as const).map((option) => (

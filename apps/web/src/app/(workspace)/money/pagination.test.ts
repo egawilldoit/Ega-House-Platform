@@ -66,7 +66,7 @@ test("the explicit all-history scope is parsed and retained in links", () => {
       kind: null,
       scope: "all",
     }),
-    "/money?periodId=period-42&scope=all",
+    "/money?tab=ledger&periodId=period-42&scope=all",
   );
 });
 
@@ -77,17 +77,17 @@ test("history links keep the selected period, page and kind", () => {
       offset: MONEY_PAGE_SIZE,
       kind: "expense",
     }),
-    "/money?periodId=period-42&offset=25&kind=expense",
+    "/money?tab=ledger&periodId=period-42&offset=25&kind=expense",
   );
 });
 
 test("history links omit absent state and encode special period ids", () => {
   assert.equal(
     moneyHref({ periodId: null, offset: 0, kind: null }),
-    "/money",
+    "/money?tab=ledger",
   );
   assert.equal(
     moneyHref({ periodId: "a b&c", offset: 0, kind: null }),
-    "/money?periodId=a+b%26c",
+    "/money?tab=ledger&periodId=a+b%26c",
   );
 });

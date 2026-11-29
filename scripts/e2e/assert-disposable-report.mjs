@@ -9,6 +9,8 @@ export const journeys = {
   "disposable-journeys.e2e.spec.ts": [
     "created task persists and owner B cannot read, update or delete it",
     "Money survives reload, exports only the owner, then edits and deletes",
+    "ledger CSV refuses capped reads and returns one snapshot during another write",
+    "Money recurring pay and undo update the full ledger export",
     "Money rollover resets selected period choices and retains savings acceptance",
     "shutdown check-in and routine evidence persist through a reload",
     "notification read state and channel preference survive reload",

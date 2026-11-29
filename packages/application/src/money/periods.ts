@@ -50,6 +50,7 @@ export type MoneyStateOptions = Readonly<{
   now?: Date;
   /** Owner-resolved IANA zone, or null when the owner has none stored. */
   timezone?: string | null;
+  includeRetainedCloseHistory?: boolean;
 }>;
 
 /** Explicitly replace today's active day-start snapshot with current state. */
@@ -312,6 +313,34 @@ function sameCreateRequest(
   );
 }
 
+export async function getMoneyPeriodSelection(
+  actor: AuthenticatedActor,
+  repository: Pick<MoneyPeriodRepository, "list" | "findById" | "findTracking">,
+  periodId?: unknown,
+): Promise<ApplicationResult<Pick<MoneyState, "period" | "history">>> {
+  if (periodId != null && (typeof periodId !== "string" || !isMoneyPeriodId(periodId.trim()))) {
+    return applicationFailure("periodId must be a valid UUID.", "validation");
+  }
+  const [historyResult, selection] = await Promise.all([
+    repository.list(actor, MONEY_PERIOD_HISTORY_LIMIT),
+    typeof periodId === "string" ? repository.findById(actor, periodId.trim()) : repository.findTracking(actor),
+  ]);
+  if (!historyResult.ok) {
+    return fromRepository(historyResult, "Unable to load money periods right now.");
+  }
+
+  if (!selection.ok) return fromRepository(selection, "Unable to load the money period right now.");
+  if (typeof periodId === "string" && !selection.value) {
+    return applicationFailure("Money period was not found.", "notFound");
+  }
+  const period = selection.value ?? historyResult.value[0] ?? null;
+  const history = historyResult.value.map(summarizePeriod);
+  if (period && !history.some((entry) => entry.id === period.id)) {
+    history.unshift(summarizePeriod(period));
+  }
+  return applicationSuccess({ period, history });
+}
+
 /**
  * Read the period context for one owner. `localToday` is always the real
  * owner-local date; `activeDate` is the separate tracking date and may lag it.
@@ -361,28 +390,9 @@ export async function getMoneyState(
     );
   }
 
-  const historyResult = await repository.list(actor, MONEY_PERIOD_HISTORY_LIMIT);
-  if (!historyResult.ok) {
-    return fromRepository(historyResult, "Unable to load money periods right now.");
-  }
-
-  let selected: MoneyPeriod | null = null;
-  if (typeof rawPeriodId === "string") {
-    const byId = await repository.findById(actor, rawPeriodId.trim());
-    if (!byId.ok) {
-      return fromRepository(byId, "Unable to load the money period right now.");
-    }
-    if (!byId.value) {
-      return applicationFailure("Money period was not found.", "notFound");
-    }
-    selected = byId.value;
-  } else {
-    const tracking = await repository.findTracking(actor);
-    if (!tracking.ok) {
-      return fromRepository(tracking, "Unable to load the money period right now.");
-    }
-    selected = tracking.value ?? historyResult.value[0] ?? null;
-  }
+  const selection = await getMoneyPeriodSelection(actor, repository, rawPeriodId);
+  if (!selection.ok) return selection;
+  const { period: selected, history } = selection.data;
 
   let opening: MoneyOpening | null = null;
   if (selected?.openingMovementId) {
@@ -537,11 +547,6 @@ export async function getMoneyState(
     dayStartBaselineUnavailable = true;
   }
 
-  const history = historyResult.value.map(summarizePeriod);
-  if (selected && !history.some((entry) => entry.id === selected!.id)) {
-    history.unshift(summarizePeriod(selected));
-  }
-
   let dayClose: MoneyDayCloseView | null = null;
   let lastClose: MoneyDayCloseView | null = null;
   let recentCloses: readonly MoneyDayClose[] = [];
@@ -556,6 +561,7 @@ export async function getMoneyState(
       selected,
       opening,
       resolvedDate,
+      options.includeRetainedCloseHistory,
     );
     if (closes.ok) {
       dayClose = closes.data.dayClose;

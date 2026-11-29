@@ -63,6 +63,7 @@ export * from "./money/day-close";
 export * from "./money/day-close-read";
 export * from "./money/service";
 export * from "./money/summary";
+export * from "./money/workbook";
 export * from "./money/budgets";
 export * from "./money/coffee";
 export * from "./checkins/ports";

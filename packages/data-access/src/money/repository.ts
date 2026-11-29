@@ -1149,6 +1149,10 @@ export class SupabaseMoneyRepository implements MoneyMovementRepository {
     // Applied before range() so page size and hasMore describe the displayed
     // ledger, not a mixed page that is filtered down in the view.
     if (query.excludeKind) request = request.neq("kind", query.excludeKind);
+    if (query.merchantSearch) {
+      const literal = query.merchantSearch.replace(/[\\%_*]/g, "\\$&");
+      request = request.ilike("merchant", `%${literal}%`);
+    }
 
     const { data, error } = await request
       .order("booking_date", { ascending: false })
@@ -1159,6 +1163,32 @@ export class SupabaseMoneyRepository implements MoneyMovementRepository {
     if (error) return { ok: false, error: moneyFailure(error) };
     const rows = (data ?? []) as MovementRow[];
     return { ok: true, value: rows.map(toRecord) };
+  }
+
+  async readLedgerSnapshot(
+    actor: AuthenticatedActor,
+    query: Pick<MoneyListRecordQuery, "from" | "to" | "kind">,
+    maxRows: number,
+  ): Promise<RepositoryResult<{ rows: MoneyLedgerRow[]; count: number }>> {
+    let request = this.supabase
+      .from(LEDGER_TABLE)
+      .select(MOVEMENT_COLUMNS, { count: "exact" })
+      .eq("owner_user_id", actor.userId)
+      .is("deleted_at", null);
+
+    if (query.from) request = request.gte("booking_date", query.from);
+    if (query.to) request = request.lte("booking_date", query.to);
+    if (query.kind) request = request.eq("kind", query.kind);
+
+    const { data, count, error } = await request
+      .order("booking_date", { ascending: true })
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(maxRows);
+
+    if (error) return { ok: false, error: moneyFailure(error) };
+    if (!data || typeof count !== "number") return { ok: false, error: { code: "unknown" } };
+    return { ok: true, value: { count, rows: (data as MovementRow[]).map(toRecord) } };
   }
 
   async update(

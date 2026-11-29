@@ -259,6 +259,7 @@ export type MoneyListRecordQuery = Readonly<{
   cutoff: string | null;
   kind: MoneyKind | null;
   excludeKind: MoneyKind | null;
+  merchantSearch?: string;
 }>;
 
 export type MoneyUpdateRecordInput = Readonly<{

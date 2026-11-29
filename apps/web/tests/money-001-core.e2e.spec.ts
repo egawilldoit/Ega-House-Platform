@@ -20,6 +20,13 @@ import { signInPwaOwner } from "./pwa-fixtures";
  *   - drive one quick entry + history on a phone-sized viewport.
  */
 
+async function selectMoneyTab(page: import("@playwright/test").Page, label: string) {
+  const link = page.getByRole("navigation", { name: "Money sections" })
+    .getByRole("link", { name: label, exact: true });
+  await link.click();
+  await expect(link).toHaveAttribute("aria-current", "page");
+}
+
 async function openMoney(page: import("@playwright/test").Page) {
   await page.goto("/money");
   await expect(page.getByRole("heading", { name: "Money", exact: true }).first()).toBeVisible();
@@ -86,6 +93,7 @@ function zonedWallTimeToUtcIso(
 }
 
 test("optional close, reviewed finalization and an accurate primary view", async ({ page, owners }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await signInPwaOwner(page, owners.ownerA, "/money");
   await openMoney(page);
 
@@ -104,6 +112,7 @@ test("optional close, reviewed finalization and an accurate primary view", async
   const unverifiedBeforeToday = 20 - 1;
 
   // --- Create a period with a known opening and an earlier active date.
+  await selectMoneyTab(page, "Plan & Period");
   const periodPanel = page.locator("#money-period");
   await periodPanel.getByLabel("Start", { exact: true }).fill(periodStart);
   await periodPanel.getByLabel("End", { exact: true }).fill(periodEnd);
@@ -129,12 +138,14 @@ test("optional close, reviewed finalization and an accurate primary view", async
   // reserve projection describe the same policy state.
   await periodPanel.getByRole("button", { name: "Rebase day-start baseline to current state", exact: true }).click();
 
+  await selectMoneyTab(page, "Cockpit");
   const closePanel = page.locator("#money-close");
   await expect(closePanel.getByText("Day close is optional", { exact: false })).toBeVisible();
   await closePanel.getByRole("button", { name: `Close ${cursor}`, exact: true }).click();
   await expect(closePanel.getByText(new RegExp(`Closed ${cursor}|Retained close`)).first()).toBeVisible();
   // The close's server refresh must land before the settings form is used;
   // otherwise it would submit the pre-close version and correctly conflict.
+  await selectMoneyTab(page, "Plan & Period");
   await expect(periodPanel.getByLabel("Active date", { exact: true })).toHaveValue(
     shiftIsoDate(cursor, 1),
   );
@@ -151,6 +162,7 @@ test("optional close, reviewed finalization and an accurate primary view", async
   // --- Move the active date to the final day without closing the skipped days.
   await periodPanel.getByLabel("Active date", { exact: true }).fill(entryDate);
   await periodPanel.getByRole("button", { name: "Save settings", exact: true }).click();
+  await selectMoneyTab(page, "Cockpit");
   await expect(
     page.getByText(`active ${entryDate}`, { exact: false }).first(),
   ).toBeVisible();
@@ -263,23 +275,13 @@ test("optional close, reviewed finalization and an accurate primary view", async
   );
   await expect(page.getByTestId("money-daily-remaining")).toBeVisible();
 
-  // Every advanced capability stays reachable from the secondary navigation.
-  for (const [linkName, headingName] of [
-    ["Savings & emergency", "Savings and emergency protection"],
-    ["Budget & caps", "Budget and advisory caps"],
-    ["Export", "Export"],
-    ["Period setup", "Period setup and settings"],
-    ["Day close", "Optional day close"],
-    ["Finalize & audit", "Finalize, roll over and audit"],
-  ] as const) {
-    await page.getByRole("link", { name: linkName, exact: true }).click();
-    await expect(
-      page.getByRole("heading", { name: headingName, exact: true }).first(),
-    ).toBeVisible();
-  }
-  await expect(
-    page.getByRole("link", { name: "Bills & recurring", exact: true }).first(),
-  ).toHaveAttribute("href", "/money/recurring");
+  await expect(page.getByRole("heading", { name: "Spending trends and progress" })).toBeVisible();
+  await selectMoneyTab(page, "Ledger");
+  await expect(page.getByRole("heading", { name: "Export CSV" })).toBeVisible();
+  await selectMoneyTab(page, "Recurring");
+  await expect(page).toHaveURL(/\/money\/recurring$/);
+  await selectMoneyTab(page, "Plan & Period");
+  await expect(page.getByRole("heading", { name: "Budget and advisory caps" })).toBeVisible();
 
   // --- Finalization: missing acknowledgment is refused, then retained.
   const rolloverPanel = page.locator("#money-rollover");
@@ -392,6 +394,21 @@ test("optional close, reviewed finalization and an accurate primary view", async
     return result.data?.[0]?.period_id ?? null;
   }).toBe(successor?.id);
 
+  const openingExport = await page.request.get(
+    `/money/export?scope=all&kind=opening&from=${periodStart}&to=${successorStart}`,
+  );
+  expect(openingExport.ok()).toBe(true);
+  expect(openingExport.headers()["x-ega-export-rows"]).toBe("2");
+  const openingLines = (await openingExport.text()).trim().split(/\r?\n/).slice(1);
+  expect(openingLines.map(line => {
+    const columns = line.split(",");
+    return [columns[1], columns[3], columns[14], columns[15]];
+  })).toEqual([
+    [periodStart, "opening", periodId, "true"],
+    [successorStart, "opening", successor?.id, "true"],
+  ]);
+
+  await selectMoneyTab(page, "Ledger");
   // Period-scoped history has an explicit all-history escape hatch for
   // pre-period and gap movements, without losing the selected-period view.
   await page.getByRole("link", { name: "Show all history", exact: true }).first().click();
@@ -425,6 +442,7 @@ test("continuity keeps the superseded range writable and adopts it explicitly", 
   // Create a period that already ended before today with the default unknown
   // opening. Finalization must be able to initialize that missing opening
   // later, after automatic continuation has superseded the range.
+  await selectMoneyTab(page, "Plan & Period");
   const periodPanel = page.locator("#money-period");
   await periodPanel.getByLabel("Start", { exact: true }).fill(sourceStart);
   await periodPanel.getByLabel("End", { exact: true }).fill(sourceEnd);
@@ -525,7 +543,7 @@ test("continuity keeps the superseded range writable and adopts it explicitly", 
   // Finalizing the source adopts the exact continued period. The source still
   // has no opening, so the owner initializes exactly that missing evidence
   // first; active dates and settings stay closed.
-  await page.goto(`/money?periodId=${encodeURIComponent(sourceId)}`);
+  await page.goto(`/money?tab=plan&periodId=${encodeURIComponent(sourceId)}`);
   // Stay on the source-period URL: openMoney() would navigate to the active
   // period and drop the superseded selection this section is about.
   await expect(
@@ -641,6 +659,7 @@ test("today's expense appears in the current projection without moving the activ
 
   // A current tracking period containing owner-local today, with an earlier
   // unclosed active cursor. The cursor is never advanced in this journey.
+  await selectMoneyTab(page, "Plan & Period");
   const periodPanel = page.locator("#money-period");
   await periodPanel.getByLabel("Start", { exact: true }).fill(periodStart);
   await periodPanel.getByLabel("End", { exact: true }).fill(periodEnd);
@@ -664,6 +683,8 @@ test("today's expense appears in the current projection without moving the activ
   await budgetPanel.getByLabel("Emergency target").fill("50.00");
   await budgetPanel.getByRole("button", { name: /period plan/i }).click();
   await expect(budgetPanel.getByText(/plan saved|saved/i).first()).toBeVisible();
+
+  await selectMoneyTab(page, "Cockpit");
 
   // The quick entry default booking date is owner-local today, and recording
   // it must not depend on closing the skipped cursor days.
@@ -786,6 +807,28 @@ test("today's expense appears in the current projection without moving the activ
     "data-minor",
     String(expectedReferenceMinor - 5_000),
   );
+
+  const legacy = await owner.from("personal_expenses").insert({
+    owner_user_id: owners.ownerA.id,
+    kind: "expense",
+    direction: "out",
+    amount_minor: 1_000,
+    currency: "MAD",
+    category: "coffee",
+    purpose: "flexible",
+    counts_in_daily: true,
+    need_vs_want: "want",
+    booking_date: today,
+    period_id: null,
+    idempotency_key: "e2e-unassigned-workbook-expense",
+    create_fingerprint: "b".repeat(64),
+  }).select("period_id").single();
+  expect(legacy.error).toBeNull();
+  expect(legacy.data).toEqual({ period_id: null });
+  await page.reload();
+  const trends = page.getByRole("region", { name: "Spending trends and progress" });
+  await expect(trends.getByText("Flexible spend", { exact: true }).locator(".."))
+    .toContainText("60.00 MAD");
 });
 
 test.describe("owner timezone wall-time entry", () => {
@@ -803,6 +846,7 @@ test.describe("owner timezone wall-time entry", () => {
     // America/Los_Angeles. A browser-local interpretation would store a
     // different instant, so the expected UTC instant is computed independently
     // through Intl with the period timezone (including its DST rules).
+    await selectMoneyTab(page, "Plan & Period");
     const periodPanel = page.locator("#money-period");
     await periodPanel.getByLabel("Start", { exact: true }).fill(periodStart);
     await periodPanel.getByLabel("End", { exact: true }).fill(periodEnd);
@@ -872,12 +916,23 @@ test("one quick entry and one history remain usable on a phone-sized viewport", 
     await page.getByRole("button", { name: "Record another", exact: true }).click();
   }
 
+  await selectMoneyTab(page, "Ledger");
   const history = page.locator('[aria-labelledby="money-history-heading"]');
   await expect(history.getByText("Movement history", { exact: true })).toBeVisible();
   await expect(history.getByText("E2E mobile income", { exact: false })).toHaveCount(1);
   await expect(history.getByText("E2E mobile savings", { exact: false })).toHaveCount(1);
   await expect(history.getByText("income", { exact: true })).toHaveCount(1);
   await expect(history.getByText("savings transfer", { exact: true })).toHaveCount(1);
+
+  await history.getByLabel("Merchant").fill("MOBILE INCOME");
+  await history.getByRole("button", { name: "Apply filter" }).click();
+  await expect(page).toHaveURL(/q=MOBILE\+INCOME/);
+  await expect(history.getByText("E2E mobile income")).toBeVisible();
+  await expect(history.getByText("E2E mobile savings")).toHaveCount(0);
+  await page.goBack();
+  await expect(history.getByText("E2E mobile savings")).toBeVisible();
+  await page.goForward();
+  await expect(history.getByText("E2E mobile savings")).toHaveCount(0);
 
   // The history's table wrapper is horizontally scrollable instead of clipping
   // the mobile layout.

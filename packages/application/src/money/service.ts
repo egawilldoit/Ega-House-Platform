@@ -212,7 +212,7 @@ export async function listMovements(
   actor: AuthenticatedActor,
   repository: MoneyMovementRepository,
   input: unknown,
-  options: Readonly<{ timezone?: string | null; now?: Date }> = {},
+  options: Readonly<{ timezone?: string | null; now?: Date; merchantSearch?: string }> = {},
 ): Promise<ApplicationResult<MovementListOutcome>> {
   const parsed = parseMoneyListQuery(input, { timezone: options.timezone });
   if (!parsed.ok) return applicationFailure(parsed.message, "validation");
@@ -226,6 +226,7 @@ export async function listMovements(
     cutoff: query.cutoff,
     kind: query.kind,
     excludeKind: query.excludeKind,
+    ...(options.merchantSearch ? { merchantSearch: options.merchantSearch } : {}),
   });
   if (!result.ok) {
     return failureFor(result.error.code, "Unable to load movements right now.");
