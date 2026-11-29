@@ -22,7 +22,6 @@ import {
 import { compareBoardRankedItems } from "@ega/domain";
 
 import { isTaskDueToday, isTaskDueSoon, isTaskOverdue } from "@/lib/task-due-date";
-import { isTaskStatus, type TaskStatus } from "@/lib/task-domain";
 
 export {
   DEFAULT_TASK_DUE_FILTER,
@@ -69,14 +68,6 @@ export function normalizeTaskDensity(value: string | null | undefined): TaskDens
   return value === "compact" ? "compact" : DEFAULT_TASK_DENSITY;
 }
 
-export const TASK_KANBAN_COLUMNS = [
-  { status: "todo", label: "Todo" },
-  { status: "in_progress", label: "In Progress" },
-  { status: "review", label: "In Review" },
-  { status: "blocked", label: "Blocked" },
-  { status: "done", label: "Done" },
-] as const satisfies ReadonlyArray<{ status: TaskStatus; label: string }>;
-
 export type TaskLayoutMode = (typeof TASK_LAYOUT_VALUES)[number];
 
 type TaskListLike = {
@@ -84,10 +75,6 @@ type TaskListLike = {
   status: string;
   updated_at: string;
 };
-
-type TaskKanbanLike = { status: string };
-
-export type TaskKanbanColumn = (typeof TASK_KANBAN_COLUMNS)[number];
 
 /**
  * Board-local ordering. It is intentionally separate from the shared
@@ -175,29 +162,6 @@ export function normalizeTaskCalendarDateField(
   value: string | null | undefined,
 ): TaskCalendarDateField {
   return value === "planned" ? "planned" : DEFAULT_TASK_CALENDAR_DATE_FIELD;
-}
-
-export function buildTaskKanbanBoard<T extends TaskKanbanLike>(
-  tasks: T[],
-  activeStatus?: TaskStatus | null,
-) {
-  const tasksByStatus: Record<TaskStatus, T[]> = {
-    todo: [],
-    in_progress: [],
-    review: [],
-    blocked: [],
-    done: [],
-  };
-
-  for (const task of tasks) {
-    if (isTaskStatus(task.status)) tasksByStatus[task.status].push(task);
-  }
-
-  const columns = activeStatus
-    ? TASK_KANBAN_COLUMNS.filter((column) => column.status === activeStatus)
-    : TASK_KANBAN_COLUMNS;
-
-  return { columns, tasksByStatus };
 }
 
 export type TaskListUrlFilters = {

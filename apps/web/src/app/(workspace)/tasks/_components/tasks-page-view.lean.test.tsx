@@ -189,7 +189,6 @@ function buildModel(overrides: Partial<TasksPageModel> = {}): TasksPageModel {
       date: null,
       dateField: "due",
     },
-    kanbanBoard: { columns: [], tasksByStatus: {} },
     calendar: null,
     inProgressCount: 0,
     blockedCount: 0,
