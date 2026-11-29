@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { startTimerAction, stopTimerAction, switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { completeTodayTaskAction } from "@/app/(workspace)/today/actions";
@@ -63,6 +64,7 @@ export function TodayNowPanel({
   timerUnavailable,
   returnTo,
   ownerId,
+  workBlockHeader,
 }: {
   task: FocusTask | null;
   tasks: TodayPlannerTask[];
@@ -70,6 +72,7 @@ export function TodayNowPanel({
   timerUnavailable: boolean;
   returnTo: string;
   ownerId: string;
+  workBlockHeader?: ReactNode;
 }) {
   const visibleUpNext = tasks.filter((candidate) => candidate.id !== task?.id).slice(0, 7);
   const nextTask = visibleUpNext.find(
@@ -79,8 +82,9 @@ export function TodayNowPanel({
   return (
     <div className="min-w-0" data-today-now="" data-testid="today-now">
       <TodayCockpitShortcuts ownerId={ownerId} />
+      {workBlockHeader}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">Now</h2>
+        {workBlockHeader ? null : <h2 className="font-medium">Now</h2>}
         <Badge tone={activeTimer ? "active" : "muted"}>
           {activeTimer ? "Timer running" : timerUnavailable ? "Timer unavailable" : task ? "Ready to start" : "No focus task"}
         </Badge>

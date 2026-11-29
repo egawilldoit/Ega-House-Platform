@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskSessionSelector, type TaskSessionOption } from "@/components/tasks/task-session-selector";
+
 import { Fragment, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -82,6 +84,8 @@ type ListTask = NormalizedTaskRow & {
 };
 
 type TaskListProps = {
+  sessionOptions?: TaskSessionOption[];
+  taskSessions?: Record<string, TaskSessionOption>;
   tasks: ListTask[];
   projects?: { id: string; name: string; area_id: string | null }[];
   areas?: { id: string; name: string; color: string | null }[];
@@ -138,6 +142,8 @@ const RESCHEDULE_MENU_ITEMS: MenuListItem[] = TASK_QUICK_RESCHEDULE_OPTIONS.map(
  * grid or inline-editing machinery.
  */
 export function TaskList({
+  sessionOptions = [],
+  taskSessions = {},
   tasks,
   projects,
   areas,
@@ -764,7 +770,8 @@ export function TaskList({
                   <Badge tone="muted">
                     {task.projects?.name ?? "No project"}
                   </Badge>
-                  {today && task.planned_for_date === today ? <Badge tone="muted">Today</Badge> : null}
+                  {taskSessions[task.id] ? <Badge tone="muted">Today · {taskSessions[task.id].title}</Badge>
+                    : today && task.planned_for_date === today ? <Badge tone="muted">Today</Badge> : null}
                   {task.status === "in_progress" ? <Badge tone="muted">In progress</Badge> : null}
                   {inherited ? (
                     <Badge tone="muted">
@@ -841,6 +848,7 @@ export function TaskList({
                 data-testid={`task-quick-actions-${task.id}`}
                 className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[var(--duration-fast)] motion-reduce:transition-none group-hover:opacity-100 group-focus-within:opacity-100 max-[761px]:opacity-100"
               >
+                <TaskSessionSelector taskId={task.id} options={sessionOptions} assigned={taskSessions[task.id]} />
                 {planTodayAction && task.planned_for_date !== today ? (
                   <form action={planTodayAction}>
                     <input type="hidden" name="taskId" value={task.id} />

@@ -1,8 +1,11 @@
 "use client";
 
+import { TaskSessionSelector, type TaskSessionOption } from "@/components/tasks/task-session-selector";
+
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { TaskDrawerDetail } from "@/lib/services/task-service";
+import { isTaskCompletedStatus } from "@/lib/task-domain";
 import type { TaskFieldDraftAction } from "@/lib/task-field-draft";
 import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 
@@ -35,6 +38,8 @@ export type TaskFieldAction = (formData: FormData) => void | Promise<void>;
 export type { TaskFieldDraftAction };
 
 type TaskDrawerHostProps = {
+  sessionOptions?: TaskSessionOption[];
+  assignedSession?: TaskSessionOption;
   /** Owner-scoped detail loaded by the page model, or null. */
   task: TaskDrawerDetail | null;
   /** The lookup failed operationally — distinct from "no such task". */
@@ -98,6 +103,8 @@ type TaskDrawerHostProps = {
  * identical for a missing task and for another owner's task.
  */
 export function TaskDrawerHost({
+  sessionOptions = [],
+  assignedSession,
   task,
   loadFailed = false,
   updateDraftAction,
@@ -317,6 +324,14 @@ export function TaskDrawerHost({
         returnTo={returnTo}
         onDirtyChange={handleDirtyChange}
       />
+
+      {!task.archived_at && !isTaskCompletedStatus(task.status) && (sessionOptions.length > 0 || assignedSession) ? (
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-sm">Session</span>
+          <TaskSessionSelector taskId={task.id} options={sessionOptions} assigned={assignedSession} />
+          {assignedSession ? <span className="text-sm">{assignedSession.title}</span> : null}
+        </div>
+      ) : null}
 
       {planning && updateInlineAction ? (
         <TaskDrawerPlanningSection

@@ -1,3 +1,4 @@
+import type { DailySchedule } from "@ega/application";
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
 
@@ -37,8 +38,10 @@ export function TasksPageView({
   ownerId = null,
   favouriteAction,
   calendarOAuthNotice,
+  dailySchedule,
 }: {
   model: TasksPageModel;
+  dailySchedule?: DailySchedule | null;
   ownerId?: string | null;
   favouriteAction?: (formData: FormData) => void | Promise<void>;
   calendarOAuthNotice?: { tone: "success" | "error"; message: string } | null;
@@ -65,6 +68,15 @@ export function TasksPageView({
     inboxIdeasError,
     inboxProjects,
   } = model;
+  const blocks = dailySchedule?.blocks ?? [];
+  const sessionOptions = blocks.filter((block) =>
+    block.kind !== "break" && (block.status === "active" || block.status === "planned"),
+  ).map(({ id, title }) => ({ id, title }));
+  const blocksById = new Map(blocks.map(({ id, title }) => [id, { id, title }]));
+  const taskSessions = Object.fromEntries((dailySchedule?.assignments ?? []).flatMap(({ task, blockId }) => {
+    const block = blocksById.get(blockId);
+    return block ? [[task.id, block] as const] : [];
+  }));
   const { activeTab } = parsed;
   const taskUpdateError = parsed.taskUpdateError;
   const taskUpdateSuccess = parsed.taskUpdateSuccess;
@@ -230,6 +242,8 @@ export function TasksPageView({
                 projects={projects}
                 areas={model.areas}
                 today={model.ownerToday}
+                sessionOptions={sessionOptions}
+                taskSessions={taskSessions}
                 bulkActions={{
                   bulkFieldAction: bulkTaskFieldAction,
                   bulkArchiveAction: bulkTaskArchiveAction,
@@ -252,6 +266,8 @@ export function TasksPageView({
       {selectedTaskId ? (
         <TaskDrawerHost
           task={selectedTask}
+          sessionOptions={sessionOptions}
+          assignedSession={taskSessions[selectedTaskId]}
           loadFailed={selectedTaskError}
           updateDraftAction={updateTaskFieldDraftAction}
           ownerId={ownerId}

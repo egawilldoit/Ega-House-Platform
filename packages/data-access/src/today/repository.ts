@@ -204,6 +204,18 @@ export class SupabaseTodayReadPort implements TodayReadPort, TodayScheduleReposi
     return { ok: true, value: assignments };
   }
 
+  async searchAssignableTasks(actor: AuthenticatedActor, search: string): Promise<RepositoryResult<Array<{ id: string; title: string }>>> {
+    const scope = await this.loadArchivedAncestorScope(actor);
+    if (!scope.ok) return scope;
+    let query = excludeArchivedAncestry(this.supabase.from("tasks").select("id, title")
+      .eq("owner_user_id", actor.userId).is("archived_at", null).in("status", ["todo", "in_progress", "blocked"]), scope.value);
+    if (search) {
+      query = query.ilike("title", `%${search.replace(/[\\%_]/g, "\\$&")}%`);
+    }
+    const result = await query.order("updated_at", { ascending: false }).order("id").limit(25);
+    return result.error ? { ok: false, error: sanitizeSupabaseError(result.error) } : { ok: true, value: result.data };
+  }
+
   async setAssignment(actor: AuthenticatedActor, date: string, taskId: string, blockId: string | null): Promise<RepositoryResult<void>> {
     const table = this.supabase.from("daily_work_block_tasks");
     if (blockId) {

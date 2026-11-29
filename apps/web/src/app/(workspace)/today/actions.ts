@@ -56,7 +56,9 @@ export async function removeTaskFromTodayAction(formData: FormData) {
   }
 
   revalidateWorkspaceFor("today", { returnTo: returnPath });
-  redirectWithWorkspaceFeedback(returnPath);
+  redirectWithWorkspaceFeedback(returnPath, {
+    successMessage: formData.get("keepBlock") === "1" ? "Date plan cleared. The task is still assigned to its session." : undefined,
+  });
 }
 
 export async function updateTodayTaskStatusAction(formData: FormData) {

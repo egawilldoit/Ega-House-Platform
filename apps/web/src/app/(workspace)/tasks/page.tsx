@@ -1,3 +1,4 @@
+import { getTodayScheduleForWeb } from "@/lib/services/today-schedule-service";
 import type { Metadata } from "next";
 
 import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
@@ -17,9 +18,10 @@ type TasksPageProps = {
 
 export default async function TasksPage({ searchParams }: TasksPageProps) {
   const resolvedSearchParams = await searchParams;
-  const [user, model] = await Promise.all([
+  const [user, model, dailySchedule] = await Promise.all([
     getCurrentUser(),
     getTasksPageModel(resolvedSearchParams),
+    getTodayScheduleForWeb().catch(() => null),
   ]);
   const calendarOAuthNotice = resolvedSearchParams.error
     ? { tone: "error" as const, message: resolvedSearchParams.error.slice(0, 180) }
@@ -48,6 +50,7 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
       </header>
       <TasksPageView
         model={model}
+        dailySchedule={dailySchedule}
         ownerId={user?.id ?? null}
         favouriteAction={toggleFavoriteAction}
         calendarOAuthNotice={calendarOAuthNotice}

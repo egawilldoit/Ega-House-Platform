@@ -694,6 +694,7 @@ export type Database = {
           actor_agent_id: string | null
           actor_label: string | null
           handoff_note: string | null
+          work_block_id: string | null
         }
         Insert: {
           created_at?: string
@@ -709,6 +710,7 @@ export type Database = {
           actor_agent_id?: string | null
           actor_label?: string | null
           handoff_note?: string | null
+          work_block_id?: string | null
         }
         Update: {
           created_at?: string
@@ -724,6 +726,7 @@ export type Database = {
           actor_agent_id?: string | null
           actor_label?: string | null
           handoff_note?: string | null
+          work_block_id?: string | null
         }
         Relationships: [
           {
