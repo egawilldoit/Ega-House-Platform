@@ -40,7 +40,7 @@ import {
   type TaskQuickReschedulePreset,
 } from "@/lib/task-quick-reschedule";
 import type { BulkTaskResult } from "@/lib/services/task-bulk-service";
-import type { TaskRecord } from "@/lib/services/task-service";
+import type { NormalizedTaskRow } from "@/lib/services/task-read-service";
 import {
   TASK_PRIORITY_VALUES,
   formatTaskToken,
@@ -76,7 +76,7 @@ type QuickRescheduleAction = (input: {
 }) => Promise<QuickRescheduleActionResult>;
 
 type TaskListProps = {
-  tasks: TaskRecord[];
+  tasks: NormalizedTaskRow[];
   returnTo: string;
   view: "active" | "archived";
   bulkActions: TaskListBulkActions;
@@ -220,7 +220,7 @@ export function TaskList({
    * applied; a rejected write restores the row and shows its error instead.
    */
   const completeTask = useCallback(
-    (task: TaskRecord) => {
+    (task: NormalizedTaskRow) => {
       const previousStatus = task.status;
       setMessage(null);
       hideTask(task.id);
@@ -258,7 +258,7 @@ export function TaskList({
   );
 
   const toggleComplete = useCallback(
-    (task: TaskRecord) => {
+    (task: NormalizedTaskRow) => {
       const completed = isTaskCompletedStatus(task.status);
       if (!completed && view === "active") {
         completeTask(task);
@@ -311,7 +311,7 @@ export function TaskList({
    * the list keyboard shortcuts so both report the server's real outcome.
    */
   const setTaskField = useCallback(
-    (task: TaskRecord, field: "status" | "priority", value: string) => {
+    (task: NormalizedTaskRow, field: "status" | "priority", value: string) => {
       runBulk(
         () =>
           bulkActions.bulkFieldAction({
@@ -327,7 +327,7 @@ export function TaskList({
   );
 
   const setTaskStatus = useCallback(
-    (task: TaskRecord, status: string) => {
+    (task: NormalizedTaskRow, status: string) => {
       if (status === task.status) return;
       if (status === "blocked" && !task.blocked_reason) {
         setMessage("Add a blocked reason in the task drawer before marking it blocked.");
@@ -339,7 +339,7 @@ export function TaskList({
   );
 
   const setTaskPriority = useCallback(
-    (task: TaskRecord, priority: TaskPriority) => {
+    (task: NormalizedTaskRow, priority: TaskPriority) => {
       if (priority === task.priority) return;
       setTaskField(task, "priority", priority);
     },
@@ -347,7 +347,7 @@ export function TaskList({
   );
 
   const rescheduleRow = useCallback(
-    (task: TaskRecord, preset: TaskQuickReschedulePreset) => {
+    (task: NormalizedTaskRow, preset: TaskQuickReschedulePreset) => {
       setMessage(null);
       startTransition(async () => {
         const result = await quickRescheduleAction({
@@ -367,7 +367,7 @@ export function TaskList({
   );
 
   const archiveRow = useCallback(
-    (task: TaskRecord) => {
+    (task: NormalizedTaskRow) => {
       setMessage(null);
       startTransition(async () => {
         const result = await bulkActions.bulkArchiveAction({

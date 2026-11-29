@@ -2,11 +2,9 @@ import type { Metadata } from "next";
 
 import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
 import { getCurrentUser } from "@/lib/services/auth-service";
-import { getWebUserPreferences } from "@/lib/services/user-preferences-service";
 import { toggleFavoriteAction } from "@/app/(workspace)/favorites/actions";
-import { getTasksPageModel } from "./_lib/tasks-page-model";
+import { getTasksPageModel, type TasksSearchParams } from "./_lib/tasks-page-model";
 import { TasksPageView } from "./_components/TasksPageView";
-import { getWebCalendarSyncStatus } from "@/lib/services/calendar-sync-engine";
 
 export const metadata: Metadata = {
   title: "Tasks",
@@ -14,82 +12,15 @@ export const metadata: Metadata = {
 };
 
 type TasksPageProps = {
-  searchParams: Promise<{
-    status?: string;
-    project?: string;
-    goal?: string;
-    due?: string;
-    sort?: string;
-    priority?: string;
-    estimateMin?: string;
-    estimateMax?: string;
-    dueWithin?: string;
-    tasks?: string;
-    archive?: string;
-    layout?: string;
-    density?: string;
-    view?: string;
-    cal?: string;
-    date?: string;
-    dateField?: string;
-    taskUpdateError?: string;
-    taskUpdateSuccess?: string;
-    taskUpdateTaskId?: string;
-    /** Selected task for the detail drawer. */
-    task?: string;
-    /** `full` renders the detail full page instead of a side panel. */
-    taskMode?: string;
-    /** Workbench tab: active, inbox, or archived. */
-    tab?: string;
-    /** Legacy saved-view deep link; ignored and falls back to Active. */
-    savedView?: string;
-    /** Timeline window anchor and week/month zoom. */
-    tlStart?: string;
-    tlZoom?: string;
-    statusUpdateError?: string;
-    viewError?: string;
-    viewSuccess?: string;
-    success?: string;
-    error?: string;
-  }>;
+  searchParams: Promise<TasksSearchParams & { success?: string; error?: string }>;
 };
 
 export default async function TasksPage({ searchParams }: TasksPageProps) {
   const resolvedSearchParams = await searchParams;
-  const [user, preferences] = await Promise.all([
+  const [user, model] = await Promise.all([
     getCurrentUser(),
-    getWebUserPreferences(),
+    getTasksPageModel(resolvedSearchParams),
   ]);
-  const model = await getTasksPageModel(resolvedSearchParams, {
-    defaultLayout: preferences.taskLayout,
-  });
-  const calendarStatusResult = await getWebCalendarSyncStatus(
-    process.env.APP_URL?.trim() || "http://localhost",
-  ).catch(() => null);
-  const calendarSyncStatus =
-    calendarStatusResult?.ok === true
-      ? calendarStatusResult.data
-      : {
-          connection: {
-            connected: false,
-            needsReconnect: false,
-            accountEmail: null,
-            calendarId: "primary",
-            destinationKey: "unknown-account|primary",
-          },
-          run: null,
-          pausedRun: null,
-          message: null,
-          continuationBlocked: false,
-          statusErrors: {
-            connection:
-              calendarStatusResult?.ok === false
-                ? calendarStatusResult.errorMessage
-                : null,
-            run: null,
-            pausedRun: null,
-          },
-        };
   const calendarOAuthNotice = resolvedSearchParams.error
     ? { tone: "error" as const, message: resolvedSearchParams.error.slice(0, 180) }
     : resolvedSearchParams.success
@@ -119,7 +50,6 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
         model={model}
         ownerId={user?.id ?? null}
         favouriteAction={toggleFavoriteAction}
-        calendarSyncStatus={calendarSyncStatus}
         calendarOAuthNotice={calendarOAuthNotice}
       />
     </>

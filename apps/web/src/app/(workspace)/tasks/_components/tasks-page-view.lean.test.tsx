@@ -83,7 +83,7 @@ import type { TasksPageModel } from "../_lib/tasks-page-model";
 import { ToastProvider } from "@/components/ui/toast-provider";
 import { TasksPageView } from "./TasksPageView";
 
-function buildTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
+function buildTask(overrides: Partial<TaskRecord> = {}): TaskRecord & { inheritedArchive: null } {
   return {
     id: "task-1",
     title: "Draft weekly execution review",
@@ -107,6 +107,7 @@ function buildTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
     board_rank: null,
     archived_at: null,
     archived_by: null,
+    inheritedArchive: null,
     projects: { name: "EGA House" },
     goals: null,
     task_reminders: [],
@@ -163,7 +164,7 @@ function buildModel(overrides: Partial<TasksPageModel> = {}): TasksPageModel {
     goals: [],
     tasks,
     taskTotalDurations: {},
-    summary: { total: tasks.length, active: tasks.length, archived: 0 },
+    summary: { total: tasks.length, active: tasks.length, inbox: 0, completed: 2, archived: 0 },
     savedViews: [],
     activeProjectId: null,
     activeGoalId: null,
@@ -249,19 +250,21 @@ async function render(model: TasksPageModel) {
 
 function link(label: string) {
   return Array.from(container.querySelectorAll("a")).find(
-    (anchor) => anchor.textContent?.trim() === label,
+    (anchor) => new RegExp(`^${label}(?: \\d+)?$`).test(anchor.textContent?.trim() ?? ""),
   );
 }
 
 describe("TasksPageView lean tabs", () => {
-  it("renders Active, Inbox and Archived tabs with URL-authoritative scopes", async () => {
+  it("renders Active, Inbox, Completed and Archived tabs with URL-authoritative scopes", async () => {
     await render(buildModel());
 
-    expect(link("Active")?.getAttribute("href")).toBe("/tasks");
+    expect(link("Active")?.getAttribute("href")).toBe("/tasks?tab=active");
     expect(link("Inbox")?.getAttribute("href")).toBe("/tasks?tab=inbox");
     expect(link("Archived")?.getAttribute("href")).toBe(
-      "/tasks?archive=archived",
+      "/tasks?tab=archived",
     );
+    expect(link("Completed")?.getAttribute("href")).toBe("/tasks?tab=completed");
+    expect(link("Completed")?.textContent).toBe("Completed 2");
     expect(link("Active")?.getAttribute("aria-current")).toBe("page");
     expect(container.querySelector('[data-testid="task-filter-bar"]')).not.toBeNull();
   });
@@ -339,7 +342,6 @@ describe("TasksPageView lean tabs", () => {
           ...base.parsed,
           view: { ...base.parsed.view, activeOnly: true },
         },
-        taskUrlFilters: { ...base.taskUrlFilters, activeTasks: true },
       }),
     );
 

@@ -1,3 +1,4 @@
+import { loadArchivedAncestorScope } from "@ega/data-access";
 import { TASK_TITLE_MAX, TASK_TITLE_LENGTH_ERROR } from "@/lib/task-domain";
 import { createClient } from "@/lib/supabase/server";
 import type { Json, TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
@@ -82,9 +83,12 @@ import type { TaskViewFilter as TaskArchiveViewFilter } from "@/lib/task-archive
 import { getTaskTrackedTimeSummary } from "@/lib/task-session";
 import { stopActiveTimerSessionsForTask } from "@/lib/services/timer-service";
 import {
+  applyTaskWorkspaceStatus,
   getActiveTasksForOwner,
   getTaskCountForOwner,
   TASK_READ_PAGE_SIZE,
+  TASK_READ_MAX_ROWS,
+  type TaskWorkspaceScope,
   type TaskReadQuery,
 } from "@/lib/services/task-read-service";
 import {
@@ -738,6 +742,173 @@ export async function getTasksSummary(supabase: SupabaseServerClient): Promise<{
 
 const CALENDAR_ROW_CAP = 500;
 
+function applyTaskListFilters(
+  query: TaskReadQuery,
+  scopedView: TaskViewDefinition,
+  todayIsoDate: string,
+  activeProjectId: string | null,
+  activeGoalId: string | null,
+  workspaceScope?: TaskWorkspaceScope,
+): TaskReadQuery {
+  if (activeProjectId) query = query.eq("project_id", activeProjectId);
+  if (activeGoalId) query = query.eq("goal_id", activeGoalId);
+
+  const omitCompleted = (current: TaskReadQuery) => workspaceScope ? current : current.neq("status", "done");
+  let dueWindowApplied = false;
+
+  for (const filter of scopedView.filters) {
+    if (filter.field === "status") {
+      query =
+        filter.operator === "is"
+          ? workspaceScope
+            ? applyTaskWorkspaceStatus(query, filter.values[0])
+            : query.eq("status", filter.values[0])
+          : filter.operator === "is_not"
+            ? query.neq("status", filter.values[0])
+            : filter.operator === "is_any_of"
+              ? query.in("status", filter.values)
+              : query.not("status", "in", `(${filter.values.join(",")})`);
+    } else if (filter.field === "priority") {
+      query =
+        filter.operator === "is"
+          ? query.eq("priority", filter.values[0])
+          : filter.operator === "is_not"
+            ? query.neq("priority", filter.values[0])
+            : filter.operator === "is_any_of"
+              ? query.in("priority", filter.values)
+              : query.not("priority", "in", `(${filter.values.join(",")})`);
+    } else if (filter.field === "project" || filter.field === "goal") {
+      const column = filter.field === "project" ? "project_id" : "goal_id";
+      if (filter.operator === "is") query = query.eq(column, filter.values[0]);
+      if (filter.operator === "is_any_of") query = query.in(column, filter.values);
+    } else if (filter.field === "estimate") {
+      if (filter.values[0] !== "") query = query.gte("estimate_minutes", Number(filter.values[0]));
+      if (filter.values[1] !== "") query = query.lte("estimate_minutes", Number(filter.values[1]));
+    } else if (filter.field === "due_within_days") {
+      if (!dueWindowApplied) {
+        dueWindowApplied = true;
+        query = query
+          .gte("due_date", todayIsoDate)
+          .lte("due_date", shiftDateOnlyValue(todayIsoDate, Number(filter.values[0])));
+      }
+    } else if (filter.field === "due_bucket" && filter.operator === "is") {
+      const bucket = filter.values[0];
+      if (bucket === "none") query = query.is("due_date", null);
+      if (!dueWindowApplied && bucket === "overdue") {
+        dueWindowApplied = true;
+        query = omitCompleted(query.lt("due_date", todayIsoDate));
+      }
+      if (!dueWindowApplied && bucket === "today") {
+        dueWindowApplied = true;
+        query = omitCompleted(query.eq("due_date", todayIsoDate));
+      }
+      if (!dueWindowApplied && bucket === "next_7_days") {
+        dueWindowApplied = true;
+        query = omitCompleted(query
+          .gte("due_date", todayIsoDate)
+          .lte("due_date", shiftDateOnlyValue(todayIsoDate, 7)));
+      }
+    }
+  }
+
+  if (!workspaceScope && scopedView.activeOnly) query = query.neq("status", "done");
+  if (scopedView.search) {
+    query = query.ilike("title", `%${scopedView.search.replace(/[\\%_]/g, "\\$&")}%`);
+  }
+
+  return query;
+}
+
+export async function getLeanTasksWorkspace(input: {
+  scope: TaskWorkspaceScope | "inbox";
+  view: TaskViewDefinition;
+  projectId: string | null;
+  goalId: string | null;
+  today: string;
+  page: number;
+}) {
+  const supabase = await resolveSupabaseClient();
+  const userId = await getAuthenticatedUserId(supabase);
+  if (!userId) throw new Error("Sign in to load tasks.");
+  const ancestry = await loadArchivedAncestorScope(supabase, userId);
+  if (!ancestry.ok) throw new Error("Unable to load task archive scope.");
+
+  const countScope = async (scope: TaskWorkspaceScope, applyQuery?: (query: TaskReadQuery) => TaskReadQuery) => {
+    const result = await getTaskCountForOwner({
+      supabase,
+      workspace: { scope, ancestry: ancestry.value },
+      applyQuery: (query) => {
+        const owned = query.eq("owner_user_id", userId);
+        return applyQuery ? applyQuery(owned) : owned;
+      },
+    });
+    if (result.count === null) throw new Error("Unable to count tasks.");
+    return result.count;
+  };
+
+  const countsPromise = Promise.all([
+    countScope("active"),
+    countScope("completed"),
+    countScope("archived"),
+  ]).then(([active, completed, archived]) => ({ active, completed, archived }));
+
+  const rowsPromise = (async () => {
+    if (input.scope === "inbox") return null;
+    const scope = input.scope;
+    const [projects, goals, areas] = await Promise.all([
+      supabase.from("projects").select("id, name, slug, area_id").eq("owner_user_id", userId).order("name"),
+      supabase.from("goals").select("id, title, project_id").eq("owner_user_id", userId).order("title"),
+      supabase.from("areas").select("id, name, color, icon").eq("owner_user_id", userId).order("name"),
+    ]);
+    if (projects.error || goals.error || areas.error) throw new Error("Unable to load task grouping options.");
+    const activeProjectId = projects.data.find((project) => project.id === input.projectId)?.id ?? null;
+    const visibleGoals = goals.data.filter((goal) => !activeProjectId || goal.project_id === activeProjectId);
+    const activeGoalId = visibleGoals.find((goal) => goal.id === input.goalId)?.id ?? null;
+    const view = scopeTaskViewToAvailableOptions(input.view, {
+      projectIds: projects.data.map((project) => project.id),
+      goalIds: visibleGoals.map((goal) => goal.id),
+    });
+    const applyQuery = (query: TaskReadQuery) =>
+      applyTaskListFilters(query, view, input.today, activeProjectId, activeGoalId, scope);
+    const offset = (input.page - 1) * TASK_READ_MAX_ROWS;
+    const [rows, filteredTotal] = await Promise.all([
+      getActiveTasksForOwner({
+        supabase,
+        workspace: { scope, ancestry: ancestry.value },
+        applyQuery: (query) => applyQuery(query.eq("owner_user_id", userId)),
+        offset,
+      }),
+      countScope(scope, applyQuery),
+    ]);
+    if (rows.errorMessage) throw new Error(rows.errorMessage);
+
+    const archivedProjects = new Set(ancestry.value.projectIds);
+    const archivedGoals = new Set(ancestry.value.goalIds);
+    const projectsById = new Map(projects.data.map((project) => [project.id, project]));
+    const goalsById = new Map(goals.data.map((goal) => [goal.id, goal]));
+    const tasks = rows.data.map((task) => {
+      const project = projectsById.get(task.project_id);
+      const goal = task.goal_id ? goalsById.get(task.goal_id) : undefined;
+      const inheritedArchive = archivedProjects.has(task.project_id)
+        ? { kind: "project" as const, id: task.project_id, name: project?.name ?? task.projects?.name ?? "Project", slug: project?.slug ?? null }
+        : task.goal_id && archivedGoals.has(task.goal_id)
+          ? { kind: "goal" as const, id: task.goal_id, name: goal?.title ?? task.goals?.title ?? "Goal", slug: null }
+          : null;
+      return { ...task, inheritedArchive };
+    });
+    return {
+      tasks, projects: projects.data, goals: visibleGoals, areas: areas.data,
+      activeProjectId, activeGoalId, view, filteredTotal,
+      page: input.page, pageSize: TASK_READ_MAX_ROWS, loadedCount: tasks.length,
+      truncated: filteredTotal > tasks.length,
+      hasNextPage: offset + tasks.length < filteredTotal && tasks.length > 0,
+    };
+  })();
+
+  const [counts, rows] = await Promise.all([countsPromise, rowsPromise]);
+  return { counts, rows };
+}
+
 export async function getTasksWorkspaceData(
   filters: TasksWorkspaceFilters,
   options?: {
@@ -834,71 +1005,8 @@ export async function getTasksWorkspaceData(
     goalIds: visibleGoals.map((goal) => goal.id),
   });
 
-  const applyQuery = (query: TaskReadQuery): TaskReadQuery => {
-    if (activeProjectId) query = query.eq("project_id", activeProjectId);
-    if (activeGoalId) query = query.eq("goal_id", activeGoalId);
-
-    let dueWindowApplied = false;
-
-    for (const filter of scopedView.filters) {
-      if (filter.field === "status") {
-        query =
-          filter.operator === "is"
-            ? query.eq("status", filter.values[0])
-            : filter.operator === "is_not"
-              ? query.neq("status", filter.values[0])
-              : filter.operator === "is_any_of"
-                ? query.in("status", filter.values)
-                : query.not("status", "in", `(${filter.values.join(",")})`);
-      } else if (filter.field === "priority") {
-        query =
-          filter.operator === "is"
-            ? query.eq("priority", filter.values[0])
-            : filter.operator === "is_not"
-              ? query.neq("priority", filter.values[0])
-              : filter.operator === "is_any_of"
-                ? query.in("priority", filter.values)
-                : query.not("priority", "in", `(${filter.values.join(",")})`);
-      } else if (filter.field === "project" || filter.field === "goal") {
-        const column = filter.field === "project" ? "project_id" : "goal_id";
-        if (filter.operator === "is") query = query.eq(column, filter.values[0]);
-        if (filter.operator === "is_any_of") query = query.in(column, filter.values);
-      } else if (filter.field === "estimate") {
-        if (filter.values[0] !== "") query = query.gte("estimate_minutes", Number(filter.values[0]));
-        if (filter.values[1] !== "") query = query.lte("estimate_minutes", Number(filter.values[1]));
-      } else if (filter.field === "due_within_days") {
-        if (!dueWindowApplied) {
-          dueWindowApplied = true;
-          query = query
-            .gte("due_date", todayIsoDate)
-            .lte("due_date", shiftDateOnlyValue(todayIsoDate, Number(filter.values[0])));
-        }
-      } else if (filter.field === "due_bucket" && filter.operator === "is") {
-        const bucket = filter.values[0];
-        if (bucket === "none") query = query.is("due_date", null);
-        if (!dueWindowApplied && bucket === "overdue") {
-          dueWindowApplied = true;
-          query = query.lt("due_date", todayIsoDate).neq("status", "done");
-        }
-        if (!dueWindowApplied && bucket === "today") {
-          dueWindowApplied = true;
-          query = query.eq("due_date", todayIsoDate).neq("status", "done");
-        }
-        if (!dueWindowApplied && bucket === "next_7_days") {
-          dueWindowApplied = true;
-          query = query
-            .gte("due_date", todayIsoDate)
-            .lte("due_date", shiftDateOnlyValue(todayIsoDate, 7))
-            .neq("status", "done");
-        }
-      }
-    }
-
-    if (scopedView.activeOnly) query = query.neq("status", "done");
-    if (scopedView.search) {
-      query = query.ilike("title", `%${scopedView.search.replace(/[\\%_]/g, "\\$&")}%`);
-    }
-
+  const applyQuery = (initial: TaskReadQuery): TaskReadQuery => {
+    let query = applyTaskListFilters(initial, scopedView, todayIsoDate, activeProjectId, activeGoalId);
     if (calendarRange) {
       // Bound the read to the visible grid: only tasks whose selected date
       // field falls inside the window are loaded, never the first page of an

@@ -128,11 +128,11 @@ describe("TaskFilterBar", () => {
     expect(requestSubmit).not.toHaveBeenCalled();
   });
 
-  it("preserves the archived scope through a hidden view field", async () => {
+  it("preserves the archived scope through a hidden tab field", async () => {
     await render({ view: "archived", search: "", status: null, project: null, due: "all", returnTo: "/tasks?view=archived" });
 
     const hidden = container.querySelector<HTMLInputElement>(
-      'input[type="hidden"][name="view"]',
+      'input[type="hidden"][name="tab"]',
     );
     expect(hidden?.value).toBe("archived");
   });

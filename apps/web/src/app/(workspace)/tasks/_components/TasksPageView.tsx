@@ -78,11 +78,11 @@ export function TasksPageView({
   const taskUpdateSuccess = parsed.taskUpdateSuccess;
   const taskUpdateTaskId = parsed.taskUpdateTaskId;
 
-  const tabHref = (tab: "active" | "inbox" | "archived") => {
-    if (tab === "inbox") return "/tasks?tab=inbox";
+  const tabHref = (tab: "active" | "inbox" | "completed" | "archived") => {
     return buildTaskListUrl("/tasks", {
       ...taskUrlFilters,
-      view: tab,
+      tab,
+      filters: taskUrlFilters.filters.filter((filter) => filter.field !== "status"),
     });
   };
 
@@ -96,7 +96,7 @@ export function TasksPageView({
     activeTab === "active"
       ? buildTaskTriageChips({
           basePath: "/tasks",
-          filters: taskUrlFilters,
+          filters: { ...taskUrlFilters, activeTasks: parsed.view.activeOnly },
           activeStatus: parsed.activeStatus,
           activeDueFilter: parsed.activeDueFilter,
           counts: {
@@ -166,13 +166,14 @@ export function TasksPageView({
               [
                 { value: "active", label: "Active" },
                 { value: "inbox", label: "Inbox" },
+                { value: "completed", label: "Completed" },
                 { value: "archived", label: "Archived" },
               ] as const
             ).map((tab) => (
               <FilterPill
                 key={tab.value}
                 href={tabHref(tab.value)}
-                label={tab.label}
+                label={`${tab.label} ${formatDisplayCount(summary[tab.value] ?? 0)}`}
                 active={activeTab === tab.value}
                 ariaCurrent={activeTab === tab.value ? "page" : undefined}
               />
@@ -231,7 +232,7 @@ export function TasksPageView({
                 parsed.activeDueFilter,
                 parsed.view.activeOnly ? "active" : "",
               ].join("|")}
-              view={activeTab === "archived" ? "archived" : "active"}
+              view={activeTab}
               search={parsed.view.search}
               status={parsed.activeStatus}
               project={parsed.projectParam}
@@ -242,6 +243,17 @@ export function TasksPageView({
               activeTasksOnly={parsed.view.activeOnly}
             />
 
+            {model.truncated || model.page > 1 ? (
+              <nav aria-label="Task pages" className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
+                <span>{model.loadedCount} loaded · {model.filteredTotal} matches</span>
+                {model.page > 1 ? (
+                  <Link href={buildTaskListUrl("/tasks", { ...taskUrlFilters, tab: activeTab, page: model.page - 1 })}>Previous page</Link>
+                ) : null}
+                {model.hasNextPage ? (
+                  <Link href={buildTaskListUrl("/tasks", { ...taskUrlFilters, tab: activeTab, page: model.page + 1 })}>Next page</Link>
+                ) : null}
+              </nav>
+            ) : null}
             {tasks.length === 0 ? (
               emptyState
             ) : (

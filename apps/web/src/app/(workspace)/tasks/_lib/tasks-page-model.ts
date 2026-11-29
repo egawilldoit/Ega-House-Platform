@@ -2,17 +2,12 @@ import {
   DEFAULT_TASK_DUE_FILTER,
   DEFAULT_TASK_LAYOUT,
   DEFAULT_TASK_SORT,
-  buildTaskKanbanBoard,
   buildTaskListUrl,
   isTaskDueFilter,
-  isTaskLayout,
   isTaskSortValue,
   normalizeTaskBoardOrder,
-  normalizeTaskCalendarDateField,
-  normalizeTaskCalendarView,
   normalizeTaskDensity,
   parseTaskListView,
-  sortTasksForBoard,
   type TaskBoardOrder,
   type TaskCalendarDateField,
   type TaskCalendarView,
@@ -22,29 +17,27 @@ import {
   type TaskSortValue,
   type TaskViewDefinition,
 } from "@/lib/task-list";
-import { isDateOnlyValue } from "@/lib/task-due-date";
 import { isTaskStatus, type TaskStatus } from "@/lib/task-domain";
 import { normalizeTaskViewFilter, type TaskViewFilter as TaskArchiveViewFilter } from "@/lib/task-archive";
 import {
   getTaskSavedViewFiltersFromDefinition,
   normalizeTaskSavedViewFilters,
 } from "@/lib/task-saved-views";
-import { groupTaskViewRecords } from "@ega/application/tasks/view";
 import { getTaskDrawerDetail } from "@/lib/services/task-service";
 import { getTaskDrawerPlanning } from "@/lib/services/task-drawer-planning-service";
 import {
+  getActiveIdeaNoteCount,
   getIdeaInboxNotes,
   getIdeaNoteProjectOptions,
   type IdeaNote,
   type IdeaNoteProjectOption,
 } from "@/lib/services/idea-note-service";
-import { getSubtaskCountsForTasks, listTaskSubtasks } from "@/lib/services/subtask-service";
+import { listTaskSubtasks } from "@/lib/services/subtask-service";
 import { listTaskAttachments } from "@/lib/services/attachment-service";
 import { getTaskActivity } from "@/lib/services/task-activity-service";
 import { getTaskCommentThread, getTaskCommentCountsForTasks } from "@/lib/services/task-comment-service";
 import { isFavorite } from "@/lib/services/favorite-service";
-import { getTasksWorkspaceData } from "@/lib/services/task-service";
-import { getTaskTimelineData } from "@/lib/services/task-timeline-service";
+import { getLeanTasksWorkspace } from "@/lib/services/task-service";
 import { getWebTimeContext } from "@/lib/services/time-context-service";
 import {
   getTodayLocalIsoDate,
@@ -52,9 +45,9 @@ import {
   isTaskDueToday,
   isTaskOverdue,
 } from "@/lib/task-due-date";
-import { normalizeTimelineZoom, resolveTimelineRange } from "@/lib/task-timeline";
 
 export type TasksSearchParams = {
+  page?: string;
   status?: string;
   project?: string;
   goal?: string;
@@ -107,19 +100,21 @@ export type TasksSearchParams = {
   tlZoom?: string;
 };
 
-export type TasksWorkbenchTab = "active" | "inbox" | "archived";
+export type TasksWorkbenchTab = "active" | "inbox" | "completed" | "archived";
 
 function normalizeTasksWorkbenchTab(
   rawTab: string | null | undefined,
   archiveView: TaskArchiveViewFilter,
+  legacyCompleted: boolean,
 ): TasksWorkbenchTab {
   const normalized = String(rawTab ?? "").trim().toLowerCase();
   if (normalized === "inbox") return "inbox";
+  if (normalized === "completed") return "completed";
   if (normalized === "archived") return "archived";
   if (normalized === "active") return "active";
   // No canonical tab: honor the legacy `view`/`archive` scope. The removed
   // "all" scope falls back to Active so an old link never errors.
-  return archiveView === "archived" ? "archived" : "active";
+  return archiveView === "archived" ? "archived" : legacyCompleted ? "completed" : "active";
 }
 
 export type ParsedTasksFilters = {
@@ -152,9 +147,8 @@ export type TaskPageDefaults = {
 
 export function parseTasksSearchParams(
   searchParams: TasksSearchParams,
-  defaults: TaskPageDefaults = {},
+  _defaults: TaskPageDefaults = {},
 ): ParsedTasksFilters {
-  const defaultLayout = defaults.defaultLayout ?? DEFAULT_TASK_LAYOUT;
   const projectParam = searchParams.project?.trim() || null;
   const goalParam = searchParams.goal?.trim() || null;
   const view = parseTaskListView(searchParams);
@@ -183,23 +177,16 @@ export function parseTasksSearchParams(
     isTaskDueFilter(projected.dueFilter ?? "") ? (projected.dueFilter as TaskDueFilter) : DEFAULT_TASK_DUE_FILTER;
   const activeSort: TaskSortValue =
     isTaskSortValue(projected.sortValue ?? "") ? (projected.sortValue as TaskSortValue) : DEFAULT_TASK_SORT;
-  const activeLayout: TaskLayoutMode = isTaskLayout(searchParams.layout)
-    ? searchParams.layout
-    : defaultLayout;
-  const activeDensity: TaskDensity = normalizeTaskDensity(searchParams.density);
+  const activeLayout = DEFAULT_TASK_LAYOUT;
+  const activeDensity = normalizeTaskDensity(searchParams.density);
   const activeBoardOrder = normalizeTaskBoardOrder(searchParams.boardOrder);
-  const requestedCalendarDate = searchParams.date?.trim() ?? "";
-  const activeCalendarDate = isDateOnlyValue(requestedCalendarDate)
-    ? requestedCalendarDate
-    : null;
-  const activeCalendarView: TaskCalendarView = normalizeTaskCalendarView(searchParams.cal);
-  const activeCalendarDateField: TaskCalendarDateField = normalizeTaskCalendarDateField(
-    searchParams.dateField,
-  );
+  const activeCalendarDate = null;
+  const activeCalendarView = "month";
+  const activeCalendarDateField = "due";
   const legacyArchiveView: TaskArchiveViewFilter = normalizeTaskViewFilter(
     searchParams.archive ?? searchParams.view,
   );
-  const activeTab = normalizeTasksWorkbenchTab(searchParams.tab, legacyArchiveView);
+  const activeTab = normalizeTasksWorkbenchTab(searchParams.tab, legacyArchiveView, activeStatus === "done" && searchParams.tasks !== "active");
   const activeView: TaskArchiveViewFilter =
     activeTab === "archived" ? "archived" : "active";
   const taskUpdateError =
@@ -238,136 +225,44 @@ export async function getTasksPageModel(
   defaults: TaskPageDefaults = {},
 ) {
   const parsed = parseTasksSearchParams(searchParams, defaults);
-  // Due-within-N-days windows, the timeline range and the calendar grid use
-  // the owner's canonical local date/timezone from Time Context so Tasks
-  // agrees with Today/Timer on the calendar day. A missing context falls back
-  // to UTC explicitly.
-  const timeContext = await getWebTimeContext().catch(() => null);
+  const pageParam = Number(searchParams.page);
+  const page = Number.isSafeInteger(pageParam) && pageParam > 0 && pageParam <= 10000 ? pageParam : 1;
+  const timeContext = parsed.activeTab === "inbox" ? null : await getWebTimeContext().catch(() => null);
   const accountLocalDate = timeContext?.localDate;
-  const accountTimezone = timeContext?.timezone ?? "UTC";
   const ownerToday = accountLocalDate ?? getTodayLocalIsoDate();
-  const timelineZoom = normalizeTimelineZoom(searchParams.tlZoom);
-  const timelineRange = resolveTimelineRange(ownerToday, searchParams.tlStart);
-  const calendarAnchorDate =
-    parsed.activeCalendarDate ?? accountLocalDate ?? new Date().toISOString().slice(0, 10);
-  const workspaceData = await getTasksWorkspaceData(
-    {
-      activeStatus: parsed.activeStatus,
-      requestedProjectId: parsed.projectParam,
-      requestedGoalId: parsed.goalParam,
-      activeDueFilter: parsed.activeDueFilter,
-      activeSort: parsed.activeSort,
-      activeView: parsed.activeView,
-      activeTasksOnly: parsed.savedViewDefinitionFilters.activeTasks,
-      activePriorityValues: parsed.savedViewDefinitionFilters.priorityValues,
-      activeEstimateMinMinutes: parsed.savedViewDefinitionFilters.estimateMinMinutes,
-      activeEstimateMaxMinutes: parsed.savedViewDefinitionFilters.estimateMaxMinutes,
-      activeDueWithinDays: parsed.savedViewDefinitionFilters.dueWithinDays,
+  const [{ rows, counts }, inboxCount, inboxResults] = await Promise.all([
+    getLeanTasksWorkspace({
+      scope: parsed.activeTab,
       view: parsed.view,
-    },
-    {
-      todayIsoDate: accountLocalDate ?? undefined,
-      ...(parsed.activeLayout === "calendar"
-        ? {
-            calendar: {
-              view: parsed.activeCalendarView,
-              dateField: parsed.activeCalendarDateField,
-              anchorDate: calendarAnchorDate,
-              timezone: accountTimezone,
-            },
-          }
-        : {}),
-    },
-  );
-  const {
-    projects,
-    goals,
-    tasks,
-    taskTotalDurations,
-    summary,
-    savedViews,
-    activeProjectId,
-    activeGoalId,
-    view: workspaceView,
-    filteredTotal: workspaceFilteredTotal,
-    loadedCount: workspaceLoadedCount,
-    truncated: workspaceTruncated,
-    calendar,
-  } = workspaceData;
-  // Older/partial workspace fixtures and adapters may not echo the canonical
-  // view; the parsed URL definition is the safe fallback.
-  const view = workspaceView ?? parsed.view;
-  const filteredTotal = workspaceFilteredTotal ?? tasks.length;
-  const loadedCount = workspaceLoadedCount ?? tasks.length;
-  const truncated = workspaceTruncated ?? false;
-  const returnPath = buildTaskListUrl("/tasks", {
-    filters: view.filters,
-    group: view.groupBy,
-    q: view.search,
-    sortKey: view.sort.key,
-    sortDirection: view.sort.direction,
-    activeTasks: view.activeOnly,
-    view: parsed.activeView,
-    layout: parsed.activeLayout,
-    density: parsed.activeDensity,
-    boardOrder: parsed.activeBoardOrder,
-    timelineStart: parsed.activeLayout === "timeline" ? timelineRange.start : null,
-    timelineZoom: parsed.activeLayout === "timeline" ? timelineZoom : null,
-    columns: view.columns,
-    cal: parsed.activeCalendarView,
-    date: parsed.activeLayout === "calendar" ? (parsed.activeCalendarDate ?? calendarAnchorDate) : null,
-    dateField: parsed.activeCalendarDateField,
-  });
-
+      projectId: parsed.projectParam,
+      goalId: parsed.goalParam,
+      today: ownerToday,
+      page,
+    }),
+    getActiveIdeaNoteCount(),
+    parsed.activeTab === "inbox" ? Promise.allSettled([
+      getIdeaInboxNotes({ view: "active" }),
+      getIdeaNoteProjectOptions(),
+    ]) : null,
+  ]);
+  const [ideasResult, ideaProjectsResult] = inboxResults ?? [];
+  const inboxIdeas: IdeaNote[] = ideasResult?.status === "fulfilled" ? ideasResult.value : [];
+  const inboxIdeasError = ideasResult?.status === "rejected" ? "Unable to load captured ideas right now." : null;
+  const inboxProjects: IdeaNoteProjectOption[] = ideaProjectsResult?.status === "fulfilled" ? ideaProjectsResult.value : [];
+  const projects = rows?.projects ?? [];
+  const tasks = rows?.tasks ?? [];
+  const view = rows?.view ?? parsed.view;
+  const summary = { ...counts, inbox: inboxCount, total: counts.active + counts.completed + counts.archived };
   const taskUrlFilters = {
     filters: view.filters,
-    group: view.groupBy,
     q: view.search,
     sortKey: view.sort.key,
     sortDirection: view.sort.direction,
-    activeTasks: view.activeOnly,
-    density: parsed.activeDensity === "compact" ? "compact" : null,
-    boardOrder: parsed.activeBoardOrder,
     columns: view.columns,
-    cal: parsed.activeCalendarView,
-    date: parsed.activeLayout === "calendar" ? (parsed.activeCalendarDate ?? calendarAnchorDate) : null,
-    dateField: parsed.activeCalendarDateField,
+    task: searchParams.task,
+    taskMode: searchParams.taskMode,
   };
-  const today = accountLocalDate ?? getTodayLocalIsoDate();
-  const tasksById = new Map(tasks.map((task) => [task.id, task]));
-  const groups = groupTaskViewRecords(
-    tasks.map((task) => ({
-      id: task.id,
-      title: task.title,
-      description: task.description,
-      status: task.status,
-      priority: task.priority,
-      projectId: task.project_id,
-      projectName: task.projects?.name ?? null,
-      goalId: task.goal_id,
-      goalTitle: task.goals?.title ?? null,
-      dueDate: task.due_date,
-      plannedForDate: task.planned_for_date,
-      estimateMinutes: task.estimate_minutes,
-      boardRank: task.board_rank,
-      focusRank: task.focus_rank,
-      createdAt: task.created_at ?? null,
-      updatedAt: task.updated_at,
-    })),
-    view.groupBy,
-    { today },
-  ).map((group) => ({
-    key: group.key,
-    label: group.label,
-    count: group.count,
-    tasks: group.items
-      .map((record) => tasksById.get(record.id))
-      .filter((task): task is (typeof tasks)[number] => Boolean(task)),
-  }));
-  const kanbanBoard = buildTaskKanbanBoard(
-    sortTasksForBoard(tasks, parsed.activeBoardOrder),
-    parsed.activeStatus,
-  );
+  const returnPath = buildTaskListUrl("/tasks", { ...taskUrlFilters, tab: parsed.activeTab, page });
   const inProgressCount = tasks.filter((t) => t.status === "in_progress").length;
   const blockedCount = tasks.filter((t) => t.status === "blocked").length;
   const overdueCount = tasks.filter((t) =>
@@ -394,35 +289,6 @@ export async function getTasksPageModel(
   const selectedTaskPlanning = selectedTask
     ? await getTaskDrawerPlanning(selectedTask.id)
     : null;
-
-  // Inbox is a pre-task capture surface, not another task scope. Load it only
-  // when that tab is visible so the default list never pays for the read.
-  let inboxIdeas: IdeaNote[] = [];
-  let inboxIdeasError: string | null = null;
-  let inboxProjects: IdeaNoteProjectOption[] = [];
-  if (parsed.activeTab === "inbox") {
-    const [ideasResult, projectOptionsResult] = await Promise.allSettled([
-      getIdeaInboxNotes({ view: "active" }),
-      getIdeaNoteProjectOptions(),
-    ]);
-    if (ideasResult.status === "fulfilled") {
-      inboxIdeas = ideasResult.value;
-    } else {
-      inboxIdeasError = "Unable to load captured ideas right now.";
-    }
-    if (projectOptionsResult.status === "fulfilled") {
-      inboxProjects = projectOptionsResult.value;
-    } else {
-      inboxProjects = projects.map((project) => ({
-        id: project.id,
-        name: project.name,
-      }));
-    }
-  }
-  const timeline =
-    parsed.activeLayout === "timeline"
-      ? await getTaskTimelineData({ range: timelineRange })
-      : null;
 
   let selectedTaskSubtasks: Awaited<ReturnType<typeof listTaskSubtasks>>["data"] = [];
   let selectedTaskAttachments: Awaited<ReturnType<typeof listTaskAttachments>> = {
@@ -457,10 +323,7 @@ export async function getTasksPageModel(
   }
 
   const loadedTaskIds = tasks.map((task) => task.id);
-  const [subtaskCounts, commentCounts] = await Promise.all([
-    getSubtaskCountsForTasks(loadedTaskIds),
-    getTaskCommentCountsForTasks(loadedTaskIds),
-  ]);
+  const commentCounts = loadedTaskIds.length ? await getTaskCommentCountsForTasks(loadedTaskIds) : {};
 
   return {
     selectedTaskId,
@@ -469,7 +332,6 @@ export async function getTasksPageModel(
     selectedTaskError,
     selectedTaskSubtasks,
     selectedTaskAttachments,
-    subtaskCounts,
     commentCounts,
     selectedTaskActivity,
     selectedTaskActivityHasMore,
@@ -483,29 +345,21 @@ export async function getTasksPageModel(
     inboxProjects,
     parsed,
     projects,
-    goals,
+    areas: rows?.areas ?? [],
     tasks,
-    taskTotalDurations,
     summary,
-    savedViews,
-    activeProjectId,
-    activeGoalId,
     returnPath,
     taskUrlFilters,
-    kanbanBoard,
-    calendar,
     inProgressCount,
     blockedCount,
     overdueCount,
     dueSoonCount,
     dueTodayCount,
-    groups,
-    filteredTotal,
-    loadedCount,
-    truncated,
-    timeline,
-    timelineRange,
-    timelineZoom,
+    filteredTotal: rows?.filteredTotal ?? 0,
+    loadedCount: rows?.loadedCount ?? 0,
+    truncated: rows?.truncated ?? false,
+    hasNextPage: rows?.hasNextPage ?? false,
+    page,
     ownerToday,
   };
 }

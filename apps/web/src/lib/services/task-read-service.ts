@@ -272,6 +272,33 @@ export async function getTaskForOwner(
 export const TASK_READ_PAGE_SIZE = 500;
 export const TASK_READ_MAX_ROWS = 5000;
 
+export type TaskWorkspaceScope = "active" | "completed" | "archived";
+export type TaskArchivedAncestry = Parameters<typeof excludeArchivedAncestry>[1];
+
+const COMPLETED_STATUSES = ["done", "complete", "completed"];
+const TERMINAL_STATUSES = [...COMPLETED_STATUSES, "canceled", "cancelled"];
+
+function applyTaskWorkspaceScope(
+  query: TaskReadQuery,
+  scope: TaskWorkspaceScope,
+  ancestry: TaskArchivedAncestry,
+) {
+  if (scope === "archived") {
+    const predicates = ["archived_at.not.is.null"];
+    if (ancestry.projectIds.length) predicates.push(`project_id.in.(${ancestry.projectIds.join(",")})`);
+    if (ancestry.goalIds.length) predicates.push(`goal_id.in.(${ancestry.goalIds.join(",")})`);
+    return query.or(predicates.join(","));
+  }
+  const openAncestry = excludeArchivedAncestry(query.is("archived_at", null), ancestry);
+  return scope === "completed"
+    ? openAncestry.in("status", COMPLETED_STATUSES)
+    : openAncestry.not("status", "in", `(${TERMINAL_STATUSES.join(",")})`);
+}
+
+export function applyTaskWorkspaceStatus(query: TaskReadQuery, status: string) {
+  return status === "done" ? query.in("status", COMPLETED_STATUSES) : query.eq("status", status);
+}
+
 type TaskReadRowResult = {
   data: unknown[] | null;
   error: { code?: string | null; message: string; details?: string | null; hint?: string | null } | null;
@@ -303,10 +330,12 @@ function applyArchiveFilter(
  */
 export async function getActiveTasksForOwner(options?: {
   supabase?: SupabaseServerClient;
+  workspace?: { scope: TaskWorkspaceScope; ancestry: TaskArchivedAncestry };
   includeArchived?: boolean;
   archiveFilter?: "active" | "archived" | "all";
   applyQuery?: (query: TaskReadQuery) => TaskReadQuery;
   orderByUpdatedAt?: boolean;
+  offset?: number;
 }): Promise<{ data: NormalizedTaskRow[]; errorMessage: string | null }> {
   const supabase = await resolveSupabaseClient(options?.supabase);
   let variant = MODERN_TASK_SELECT_VARIANT;
@@ -316,7 +345,7 @@ export async function getActiveTasksForOwner(options?: {
   // archived project or goal. Loaded once per call, not once per select
   // fallback attempt.
   const ancestorScope =
-    archiveFilter === "active" ? await loadArchivedAncestorScope(supabase) : null;
+    !options?.workspace && archiveFilter === "active" ? await loadArchivedAncestorScope(supabase) : null;
 
   if (ancestorScope && !ancestorScope.ok) {
     return { data: [], errorMessage: "Unable to load active tasks right now." };
@@ -334,10 +363,14 @@ export async function getActiveTasksForOwner(options?: {
     const rows: unknown[] = [];
     let failedError: TaskReadRowResult["error"] = null;
 
-    for (let from = 0; from < TASK_READ_MAX_ROWS; from += TASK_READ_PAGE_SIZE) {
-      const to = Math.min(from + TASK_READ_PAGE_SIZE, TASK_READ_MAX_ROWS) - 1;
+    const offset = options?.offset ?? 0;
+    const end = offset + TASK_READ_MAX_ROWS;
+    for (let from = offset; from < end; from += TASK_READ_PAGE_SIZE) {
+      const to = Math.min(from + TASK_READ_PAGE_SIZE, end) - 1;
       let query = supabase.from("tasks").select(getTaskSelect(variant)) as unknown as TaskReadQuery;
-      query = applyArchiveFilter(query, archiveFilter, variant, activeAncestry);
+      query = options?.workspace
+        ? applyTaskWorkspaceScope(query, options.workspace.scope, options.workspace.ancestry)
+        : applyArchiveFilter(query, archiveFilter, variant, activeAncestry);
 
       if (options?.applyQuery) {
         query = options.applyQuery(query);
@@ -390,6 +423,7 @@ export async function getActiveTasksForOwner(options?: {
  */
 export async function getTaskCountForOwner(options?: {
   supabase?: SupabaseServerClient;
+  workspace?: { scope: TaskWorkspaceScope; ancestry: TaskArchivedAncestry };
   includeArchived?: boolean;
   archiveFilter?: "active" | "archived" | "all";
   applyQuery?: (query: TaskReadQuery) => TaskReadQuery;
@@ -400,7 +434,7 @@ export async function getTaskCountForOwner(options?: {
 
   // Counts must agree with the active list, so the same ancestry rule applies.
   const ancestorScope =
-    archiveFilter === "active" ? await loadArchivedAncestorScope(supabase) : null;
+    !options?.workspace && archiveFilter === "active" ? await loadArchivedAncestorScope(supabase) : null;
   if (ancestorScope && !ancestorScope.ok) {
     return { count: null, errorMessage: "Unable to load active tasks right now." };
   }
@@ -411,7 +445,9 @@ export async function getTaskCountForOwner(options?: {
   let query = supabase
     .from("tasks")
     .select("id", { count: "exact", head: true }) as unknown as TaskReadQuery;
-  query = applyArchiveFilter(query, archiveFilter, variant, activeAncestry);
+  query = options?.workspace
+        ? applyTaskWorkspaceScope(query, options.workspace.scope, options.workspace.ancestry)
+        : applyArchiveFilter(query, archiveFilter, variant, activeAncestry);
   if (options?.applyQuery) query = options.applyQuery(query);
 
   const result = (await query) as unknown as {

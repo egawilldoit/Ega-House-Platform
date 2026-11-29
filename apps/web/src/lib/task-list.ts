@@ -230,6 +230,9 @@ export type TaskListUrlFilters = {
   timelineZoom?: string | null;
   /** Project detail section, when the list is embedded in a tabbed route. */
   tab?: string | null;
+  task?: string | null;
+  taskMode?: string | null;
+  page?: number;
   /** Calendar range mode while `layout=calendar`. */
   cal?: TaskCalendarView | null;
   /** Visible-window anchor date while `layout=calendar`. */
@@ -307,6 +310,10 @@ export function buildTaskListUrl(
   if (filters.density === "compact") searchParams.set("density", "compact");
   if (filters.boardOrder) searchParams.set("boardOrder", filters.boardOrder);
   if (filters.tab && filters.tab !== "overview") searchParams.set("tab", filters.tab);
+
+  if (filters.task) searchParams.set("task", filters.task);
+  if (filters.task && filters.taskMode === "full") searchParams.set("taskMode", "full");
+  if (filters.page && filters.page > 1) searchParams.set("page", String(filters.page));
 
   const query = searchParams.toString();
   return query ? `${basePath}?${query}` : basePath;

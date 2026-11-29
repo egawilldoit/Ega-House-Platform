@@ -2,21 +2,20 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-const getTasksWorkspaceData = vi.hoisted(() =>
-  vi.fn(async () => ({
-    projects: [],
-    goals: [],
-    tasks: mockTasks,
-    taskTotalDurations: {},
-    taskOpenSessionIds: [],
-    summary: { total: 0, active: 0, archived: 0 },
-    savedViews: [],
-    savedViewsUnavailable: false,
-    activeProjectId: null,
-    activeGoalId: null,
-    calendar: null,
-  })),
-);
+const getLeanTasksWorkspace = vi.hoisted(() => vi.fn(async ({ scope, view, page }) => ({
+  counts: { active: 2, completed: 1, archived: 4 },
+  rows: scope === "inbox" ? null : {
+    areas: [], projects: [], view, tasks: mockTasks,
+    filteredTotal: 5010, loadedCount: mockTasks.length, truncated: true, hasNextPage: page === 1,
+  },
+})));
+const getIdeaInboxNotes = vi.hoisted(() => vi.fn(async () => []));
+const getIdeaNoteProjectOptions = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("@/lib/services/idea-note-service", () => ({
+  getActiveIdeaNoteCount: vi.fn(async () => 2),
+  getIdeaInboxNotes,
+  getIdeaNoteProjectOptions,
+}));
 
 const mockTasks = vi.hoisted(() => [
   {
@@ -37,8 +36,12 @@ const mockTasks = vi.hoisted(() => [
 ]);
 
 vi.mock("@/lib/services/task-service", () => ({
-  getTasksWorkspaceData,
+  getLeanTasksWorkspace,
   getTaskDrawerDetail: vi.fn(async () => ({ kind: "unavailable" })),
+}));
+
+vi.mock("@/lib/services/attachment-service", () => ({
+  listTaskAttachments: vi.fn(async () => ({ data: [], errorMessage: null })),
 }));
 
 vi.mock("@/lib/services/favorite-service", () => ({
@@ -80,169 +83,82 @@ vi.mock("@/lib/services/time-context-service", () => ({ getWebTimeContext }));
 
 import { getTasksPageModel } from "./tasks-page-model";
 
-const LIVE_MODEL_KEYS = [
-  "parsed",
-  "projects",
-  "goals",
-  "tasks",
-  "taskTotalDurations",
-  "summary",
-  "savedViews",
-  "activeProjectId",
-  "activeGoalId",
-  "returnPath",
-  "taskUrlFilters",
-  "kanbanBoard",
-  "calendar",
-  "inProgressCount",
-  "blockedCount",
-  "overdueCount",
-  "dueSoonCount",
-  "commentCounts",
-] as const;
-
-const REMOVED_MODEL_KEYS = [
-  "focusQueue",
-  "resolvedSavedViewFeedback",
-  "calendarFormDefaults",
-] as const;
-
-describe("getTasksPageModel dead /tasks work removal", () => {
-  it("does not compute or return the removed fields", async () => {
-    const model = await getTasksPageModel({});
-
-    for (const key of REMOVED_MODEL_KEYS) {
-      expect(model, key).not.toHaveProperty(key);
+describe("getTasksPageModel", () => {
+  it("loads only the requested task scope and exposes bounded results", async () => {
+    getLeanTasksWorkspace.mockClear();
+    getIdeaInboxNotes.mockClear();
+    const model = await getTasksPageModel({ project: "project-id", q: "budget" });
+    expect(getLeanTasksWorkspace).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      scope: "active", today: "2026-05-03", projectId: "project-id", page: 1,
+      view: expect.objectContaining({ search: "budget" }),
+    }));
+    expect(getIdeaInboxNotes).not.toHaveBeenCalled();
+    expect(model.summary).toEqual({ active: 2, inbox: 2, completed: 1, archived: 4, total: 7 });
+    expect(model).toMatchObject({ filteredTotal: 5010, hasNextPage: true, truncated: true });
+    for (const key of ["kanbanBoard", "calendar", "groups", "timeline", "savedViews", "subtaskCounts"]) {
+      expect(model).not.toHaveProperty(key);
     }
   });
 
-  it("still returns every live list/board/summary/filter field", async () => {
-    const model = await getTasksPageModel({});
-
-    for (const key of LIVE_MODEL_KEYS) {
-      expect(model, key).toHaveProperty(key);
-    }
+  it("loads capture options and counts without loading task rows or hydration on Inbox", async () => {
+    getWebTimeContext.mockClear();
+    getTaskCommentCountsForTasks.mockClear();
+    getIdeaInboxNotes.mockClear();
+    getIdeaNoteProjectOptions.mockClear();
+    const model = await getTasksPageModel({ tab: "inbox" });
+    expect(getLeanTasksWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "inbox" }));
+    expect(getIdeaInboxNotes).toHaveBeenCalledExactlyOnceWith({ view: "active" });
+    expect(getIdeaNoteProjectOptions).toHaveBeenCalledTimes(1);
+    expect(getWebTimeContext).not.toHaveBeenCalled();
+    expect(getTaskCommentCountsForTasks).not.toHaveBeenCalled();
+    expect(model.tasks).toEqual([]);
   });
 
-  it("loads the workspace data exactly once", async () => {
-    getTasksWorkspaceData.mockClear();
-    await getTasksPageModel({});
-    expect(getTasksWorkspaceData).toHaveBeenCalledTimes(1);
+  it.each([
+    [{ tasks: "active" }, "active"],
+    [{ status: "done" }, "completed"],
+    [{ view: "archived" }, "archived"],
+    [{ tab: "completed" }, "completed"],
+    [{ tab: "active", status: "done" }, "active"],
+  ])("normalizes %o to %s", async (query, scope) => {
+    const model = await getTasksPageModel(query);
+    expect(model.parsed.activeTab).toBe(scope);
   });
 
-  it("passes the validated calendar window and owner timezone to the bounded read", async () => {
-    getTasksWorkspaceData.mockClear();
+  it("ignores retired layout and saved-view links while preserving filters and the drawer", async () => {
     const model = await getTasksPageModel({
-      layout: "calendar",
-      cal: "week",
-      date: "2026-05-06",
-      dateField: "planned",
-    });
-
-    expect(model.parsed.activeLayout).toBe("calendar");
-    expect(model.parsed.activeCalendarView).toBe("week");
-    expect(model.parsed.activeCalendarDate).toBe("2026-05-06");
-    expect(model.parsed.activeCalendarDateField).toBe("planned");
-    expect(getTasksWorkspaceData).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        todayIsoDate: "2026-05-03",
-        calendar: {
-          view: "week",
-          dateField: "planned",
-          anchorDate: "2026-05-06",
-          timezone: "Asia/Tokyo",
-        },
-      }),
-    );
+      layout: "calendar", savedView: "legacy", task: "task-id", taskMode: "full",
+      q: "budget", due: "today", status: "todo", cols: "task,project,status", widths: "status:400",
+    }, { defaultLayout: "kanban" });
+    const params = new URL(model.returnPath, "https://example.com").searchParams;
+    expect(model.parsed.activeLayout).toBe("list");
+    expect(params.has("layout")).toBe(false);
+    expect(params.has("savedView")).toBe(false);
+    expect(params.get("task")).toBe("task-id");
+    expect(params.get("taskMode")).toBe("full");
+    expect(params.get("q")).toBe("budget");
+    expect(params.get("cols")).toBe("task,project,status");
+    expect(params.get("widths")).toBe("status:400");
+    expect(model.selectedTaskMode).toBe("full");
   });
 
-  it("ignores an invalid calendar anchor instead of querying a broken range", async () => {
-    getTasksWorkspaceData.mockClear();
-    const model = await getTasksPageModel({
-      layout: "calendar",
-      date: "2026-02-30",
-    });
-
-    expect(model.parsed.activeCalendarDate).toBeNull();
-    expect(getTasksWorkspaceData).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        calendar: expect.objectContaining({ anchorDate: "2026-05-03" }),
-      }),
-    );
-  });
-
-  it("keeps saved-view data available without resolving feedback the UI never reads", async () => {
+  it("uses the account-local date for due counts", async () => {
     const model = await getTasksPageModel({});
-
-    expect(model.savedViews).toEqual([]);
-    expect(model).not.toHaveProperty("resolvedSavedViewFeedback");
-  });
-
-  it("EGA-792: parses bounded column state and carries it in the view URL", async () => {
-    const model = await getTasksPageModel({
-      cols: "task,project,status",
-      widths: "status:400",
-    });
-
-    expect(
-      model.parsed.view.columns
-        ?.filter((column) => column.visible)
-        .map((column) => column.id),
-    ).toEqual(["task", "project", "status"]);
-    expect(model.returnPath).toContain("cols=task%2Cproject%2Cstatus");
-    expect(model.returnPath).toContain("widths=status%3A400");
-
-    const defaultModel = await getTasksPageModel({});
-    expect(defaultModel.parsed.view.columns).toBeUndefined();
-  });
-
-  it("ega-661: overdue and due-soon counts use the account local date, not the runtime-local date", async () => {
-    const model = await getTasksPageModel({});
-
     expect(model.overdueCount).toBe(1);
     expect(model.dueSoonCount).toBe(1);
   });
 
-  it("aggregates owner-scoped comment counts in one grouped read for the loaded tasks", async () => {
+  it("aggregates comment counts for the loaded task rows in a single read", async () => {
     getTaskCommentCountsForTasks.mockClear();
     const model = await getTasksPageModel({});
-
-    expect(getTaskCommentCountsForTasks).toHaveBeenCalledTimes(1);
-    expect(getTaskCommentCountsForTasks).toHaveBeenCalledWith([
-      "overdue-task",
-      "due-soon-task",
-      "done-task",
+    expect(getTaskCommentCountsForTasks).toHaveBeenCalledExactlyOnceWith([
+      "overdue-task", "due-soon-task", "done-task",
     ]);
     expect(model.commentCounts).toEqual({ "overdue-task": 3, "done-task": 1 });
   });
 
-  it("uses the durable default layout only when the view has no explicit layout", async () => {
-    const preferred = await getTasksPageModel({}, { defaultLayout: "kanban" });
-    expect(preferred.parsed.activeLayout).toBe("kanban");
-    expect(preferred.returnPath).toContain("layout=kanban");
-
-    const explicit = await getTasksPageModel({ layout: "list" }, { defaultLayout: "kanban" });
-    expect(explicit.parsed.activeLayout).toBe("list");
-
-    const unsupported = await getTasksPageModel(
-      { layout: "table" },
-      { defaultLayout: "kanban" },
-    );
-    expect(unsupported.parsed.activeLayout).toBe("kanban");
-  });
-
-  it("never requests calendar integration settings or sorts a focus queue in the model", () => {
-    const source = readFileSync(
-      resolve(process.cwd(), "src/app/(workspace)/tasks/_lib/tasks-page-model.ts"),
-      "utf8",
-    );
-
-    expect(source).not.toMatch(/getCalendarIntegrationSettings/);
-    expect(source).not.toMatch(/getCalendarTaskFormDefaults/);
-    expect(source).not.toMatch(/sortFocusQueueTasks/);
-    expect(source).not.toMatch(/focusQueue/);
-    expect(source).not.toMatch(/resolvedSavedViewFeedback/);
+  it("keeps unrelated reads out of the task model", () => {
+    const source = readFileSync(resolve("src/app/(workspace)/tasks/_lib/tasks-page-model.ts"), "utf8");
+    expect(source).not.toMatch(/getTasksWorkspaceData|getCalendarIntegrationSettings|getCalendarTaskFormDefaults|sortFocusQueueTasks|resolvedSavedViewFeedback/);
   });
 });

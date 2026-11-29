@@ -603,6 +603,14 @@ export async function restoreIdeaNote(
   return updateIdeaNoteStatus(id, "inbox", "Unable to restore idea right now.", options);
 }
 
+export async function getActiveIdeaNoteCount() {
+  const supabase = await resolveSupabaseClient();
+  const result = await supabase.from("idea_notes").select("id", { count: "exact", head: true })
+    .in("status", [...ACTIVE_IDEA_NOTE_STATUSES]);
+  if (result.error || result.count === null) throw new Error("Unable to count captured ideas.");
+  return result.count;
+}
+
 export async function getIdeaInboxNotes(options?: {
   supabase?: SupabaseServerClient;
   view?: IdeaNoteListView;

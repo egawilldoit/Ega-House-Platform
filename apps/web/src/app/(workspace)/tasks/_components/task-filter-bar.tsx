@@ -24,7 +24,7 @@ const DUE_LABELS: Record<TaskDueFilter, string> = {
 };
 
 type TaskFilterBarProps = {
-  view: "active" | "archived";
+  view: "active" | "completed" | "archived";
   search: string;
   status: TaskStatus | null;
   project: string | null;
@@ -66,7 +66,7 @@ export function TaskFilterBar({
       data-testid="task-filter-bar"
       className="flex flex-wrap items-end gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3"
     >
-      <input type="hidden" name="view" value={view} />
+      <input type="hidden" name="tab" value={view} />
       {activeTasksOnly ? <input type="hidden" name="tasks" value="active" /> : null}
 
       <label className="flex min-w-48 flex-1 flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
