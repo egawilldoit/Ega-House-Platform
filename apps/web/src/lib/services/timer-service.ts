@@ -10,8 +10,13 @@ import {
   getCurrentLocalDayWindow,
   getCurrentWeekWindow,
   getLocalDayWindow,
+  getLocalWallTimeParts,
+  isIsoDate,
+  isValidIANATimeZone,
+  zonedWallTimeToUtcIso,
 } from "@ega/domain/time-context";
 import { isTaskCanceledStatus, isTaskCompletedStatus } from "@/lib/task-domain";
+import { parseDurationMinutes } from "@/lib/timer-domain";
 import {
   calculateExecutionEvidenceForWindow,
   calculateTotalTrackedSeconds,
@@ -223,6 +228,306 @@ export function validateTimerSessionTimestampUpdateInput(
       ),
     },
   };
+}
+
+export type ManualTimerSessionInput = {
+  taskId: string;
+  /** Owner-local calendar date, YYYY-MM-DD. */
+  date: string;
+  mode: string;
+  /** HH:MM owner-local wall time, used by `mode: "times"`. */
+  startTime?: string;
+  endTime?: string;
+  /** Shorthand duration such as `45m` or `1h 30m`, used by `mode: "duration"`. */
+  duration?: string;
+};
+
+type ManualTimerSessionValidationResult =
+  | {
+      errorMessage: string;
+      data: null;
+    }
+  | {
+      errorMessage: null;
+      data: {
+        taskId: string;
+        startedAtIso: string;
+        endedAtIso: string;
+        durationSeconds: number;
+      };
+    };
+
+/**
+ * A minute-precision wall time can legitimately round a few seconds past the
+ * request clock. Anything later than this is a future session, not rounding.
+ */
+export const MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS = 2 * 60;
+
+function parseWallTimeInTimezone(args: {
+  date: string;
+  time: string;
+  timezone: string;
+  label: "Start" | "End";
+}) {
+  const normalizedTime = args.time.trim();
+  if (!/^\d{2}:\d{2}$/.test(normalizedTime)) {
+    return {
+      errorMessage: `${args.label} time must be a valid HH:MM value.`,
+      isoValue: null,
+    };
+  }
+
+  try {
+    return {
+      errorMessage: null,
+      isoValue: zonedWallTimeToUtcIso({
+        timezone: args.timezone,
+        date: args.date,
+        time: normalizedTime,
+      }),
+    };
+  } catch {
+    return {
+      errorMessage: `${args.label} time is not valid on the selected date.`,
+      isoValue: null,
+    };
+  }
+}
+
+/**
+ * Validate a retroactive manual session before it is persisted.
+ *
+ * Wall times are owner-local and converted with the canonical Time Context
+ * primitive; the client never supplies a UTC instant or a duration. Shorthand
+ * duration mode anchors the end at the current local clock time on the chosen
+ * date and derives the start, then checks the result is inside that local day.
+ */
+export function validateManualTimerSessionInput(
+  input: ManualTimerSessionInput,
+  options: { timezone: string; nowIso?: string },
+): ManualTimerSessionValidationResult {
+  const taskId = input.taskId.trim();
+  if (!taskId) {
+    return { errorMessage: "Select a task before logging a session.", data: null };
+  }
+
+  const date = input.date.trim();
+  if (!isIsoDate(date)) {
+    return { errorMessage: "Choose a valid date.", data: null };
+  }
+
+  const mode = input.mode.trim();
+  if (mode !== "times" && mode !== "duration") {
+    return {
+      errorMessage: "Choose whether to enter start and end times or a duration.",
+      data: null,
+    };
+  }
+
+  const timezone = options.timezone.trim();
+  if (!isValidIANATimeZone(timezone)) {
+    return { errorMessage: "Your timezone is unavailable right now.", data: null };
+  }
+
+  const nowMs = Date.parse(options.nowIso ?? new Date().toISOString());
+  if (!Number.isFinite(nowMs)) {
+    return { errorMessage: "Unable to log this session right now.", data: null };
+  }
+
+  const dayWindow = getLocalDayWindow(timezone, date);
+  const dayStartMs = Date.parse(dayWindow.startUtcIso);
+  const dayEndMs = Date.parse(dayWindow.endUtcIso);
+
+  let startedAtIso: string;
+  let endedAtIso: string;
+
+  if (mode === "times") {
+    const startTime = String(input.startTime ?? "").trim();
+    const endTime = String(input.endTime ?? "").trim();
+    if (!startTime || !endTime) {
+      return {
+        errorMessage: "Start time and end time are required.",
+        data: null,
+      };
+    }
+
+    const startedAtResult = parseWallTimeInTimezone({
+      date,
+      time: startTime,
+      timezone,
+      label: "Start",
+    });
+    if (startedAtResult.errorMessage || !startedAtResult.isoValue) {
+      return {
+        errorMessage: startedAtResult.errorMessage ?? "Start time is invalid.",
+        data: null,
+      };
+    }
+
+    const endedAtResult = parseWallTimeInTimezone({
+      date,
+      time: endTime,
+      timezone,
+      label: "End",
+    });
+    if (endedAtResult.errorMessage || !endedAtResult.isoValue) {
+      return {
+        errorMessage: endedAtResult.errorMessage ?? "End time is invalid.",
+        data: null,
+      };
+    }
+
+    startedAtIso = startedAtResult.isoValue;
+    endedAtIso = endedAtResult.isoValue;
+  } else {
+    const durationMinutes = parseDurationMinutes(input.duration);
+    if (durationMinutes === null || durationMinutes <= 0) {
+      return {
+        errorMessage: "Enter a duration such as 45m, 1h 30m, or 90m.",
+        data: null,
+      };
+    }
+
+    const localNow = getLocalWallTimeParts(new Date(nowMs).toISOString(), timezone);
+    if (!localNow) {
+      return { errorMessage: "Unable to resolve the current local time.", data: null };
+    }
+
+    const endedAtResult = parseWallTimeInTimezone({
+      date,
+      time: localNow.time,
+      timezone,
+      label: "End",
+    });
+    if (endedAtResult.errorMessage || !endedAtResult.isoValue) {
+      return {
+        errorMessage:
+          "The current time does not exist on the selected date. Enter start and end times instead.",
+        data: null,
+      };
+    }
+
+    endedAtIso = endedAtResult.isoValue;
+    startedAtIso = new Date(
+      Date.parse(endedAtIso) - durationMinutes * 60 * 1000,
+    ).toISOString();
+  }
+
+  const startedAtMs = Date.parse(startedAtIso);
+  const endedAtMs = Date.parse(endedAtIso);
+  if (!Number.isFinite(startedAtMs) || !Number.isFinite(endedAtMs)) {
+    return { errorMessage: "Session times are invalid.", data: null };
+  }
+
+  if (endedAtMs <= startedAtMs) {
+    return {
+      errorMessage: "End time must be after the start time.",
+      data: null,
+    };
+  }
+
+  if (endedAtMs > nowMs + MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS * 1000) {
+    return { errorMessage: "End time cannot be in the future.", data: null };
+  }
+
+  if (startedAtMs < dayStartMs || endedAtMs > dayEndMs) {
+    return {
+      errorMessage: "Session must stay within the selected date.",
+      data: null,
+    };
+  }
+
+  return {
+    errorMessage: null,
+    data: {
+      taskId,
+      startedAtIso,
+      endedAtIso,
+      durationSeconds: Math.floor((endedAtMs - startedAtMs) / 1000),
+    },
+  };
+}
+
+/**
+ * Persist a retroactive completed session.
+ *
+ * The row is inserted with `ended_at`, so it cannot collide with the partial
+ * unique index that allows one *open* session per owner: logging past work is
+ * allowed while a live timer keeps running.
+ */
+export async function createManualSession(
+  input: ManualTimerSessionInput,
+  options: {
+    timezone: string;
+    supabase?: SupabaseServerClient;
+    nowIso?: string;
+  },
+) {
+  const validationResult = validateManualTimerSessionInput(input, {
+    timezone: options.timezone,
+    nowIso: options.nowIso,
+  });
+  if (validationResult.errorMessage || !validationResult.data) {
+    return {
+      errorMessage:
+        validationResult.errorMessage ?? "Session request is invalid.",
+    };
+  }
+
+  const supabase = await resolveSupabaseClient(options.supabase);
+
+  // Fail closed: an unverified identity must not insert a session, even when
+  // the request-scoped client would be filtered by RLS.
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const ownerUserId = authData?.user?.id;
+  if (authError || !ownerUserId) {
+    return {
+      errorMessage: "Your session expired. Sign in again to log a session.",
+    };
+  }
+
+  const { data: task, error: taskError } = await supabase
+    .from("tasks")
+    .select("id, status, archived_at")
+    .eq("id", validationResult.data.taskId)
+    .maybeSingle();
+
+  if (taskError) {
+    return { errorMessage: "Unable to load task before logging the session." };
+  }
+
+  if (!task) {
+    return { errorMessage: "Task was not found or is no longer available." };
+  }
+
+  if (task.archived_at) {
+    return { errorMessage: "Archived tasks cannot receive logged sessions." };
+  }
+
+  if (isTaskCompletedStatus(task.status)) {
+    return { errorMessage: "Completed tasks cannot receive logged sessions." };
+  }
+
+  if (isTaskCanceledStatus(task.status)) {
+    return { errorMessage: "Canceled tasks cannot receive logged sessions." };
+  }
+
+  // Review is allowed here: the session is retroactive evidence of work that
+  // already happened, unlike starting a live timer from a task awaiting review.
+  const { error: insertError } = await supabase.from("task_sessions").insert({
+    owner_user_id: ownerUserId,
+    task_id: validationResult.data.taskId,
+    started_at: validationResult.data.startedAtIso,
+    ended_at: validationResult.data.endedAtIso,
+    // Always server-derived; a client-supplied duration is never accepted.
+    duration_seconds: validationResult.data.durationSeconds,
+  });
+
+  if (insertError) {
+    return { errorMessage: "Unable to log this session right now." };
+  }
+
+  return { errorMessage: null };
 }
 
 function resolveSessionConflict(openSessions: OpenSession[], nowIso: string): SessionConflictResolution | null {

@@ -7,12 +7,14 @@ import {
   resumeTask,
 } from "@/lib/services/task-transition-service";
 import {
+  createManualSession,
   deleteTimerSession,
   resolveOpenTimerSessionConflict,
   startTimerForTask,
   stopTimerSession,
   updateTimerSessionTimestamps,
 } from "@/lib/services/timer-service";
+import { getWebTimeContext } from "@/lib/services/time-context-service";
 import {
   redirectWithWorkspaceFeedback,
   revalidateWorkspaceFor,
@@ -282,6 +284,48 @@ export async function updateSessionTimingAction(
     successMessage: "Session timing updated.",
     sessionId: sessionId || null,
   };
+}
+
+export type CreateManualSessionFormState = {
+  errorMessage: string | null;
+  successMessage: string | null;
+};
+
+export async function createManualSessionAction(
+  _previous: CreateManualSessionFormState,
+  formData: FormData,
+): Promise<CreateManualSessionFormState> {
+  const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
+
+  let timezone: string;
+  try {
+    // The owner timezone is server-derived state, never a form field.
+    timezone = (await getWebTimeContext()).timezone;
+  } catch {
+    return {
+      errorMessage: "Unable to load your timezone right now. Try again.",
+      successMessage: null,
+    };
+  }
+
+  const result = await createManualSession(
+    {
+      taskId: String(formData.get("taskId") ?? ""),
+      date: String(formData.get("date") ?? ""),
+      mode: String(formData.get("mode") ?? ""),
+      startTime: String(formData.get("startTime") ?? ""),
+      endTime: String(formData.get("endTime") ?? ""),
+      duration: String(formData.get("duration") ?? ""),
+    },
+    { timezone },
+  );
+
+  if (result.errorMessage) {
+    return { errorMessage: result.errorMessage, successMessage: null };
+  }
+
+  revalidateWorkspaceFor("timer", { returnTo: returnPath });
+  return { errorMessage: null, successMessage: "Session logged." };
 }
 
 export async function deleteTimerSessionAction(formData: FormData) {
