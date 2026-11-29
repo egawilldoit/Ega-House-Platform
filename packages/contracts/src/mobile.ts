@@ -301,6 +301,7 @@ export type TimerWorkspaceState = {
     startedAt: string;
     elapsedLabel: string;
     taskTitle: string;
+    workBlockId?: string;
   } | null;
   summary: TimerSessionSummary;
 };

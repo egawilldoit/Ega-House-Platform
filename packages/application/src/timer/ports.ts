@@ -4,6 +4,7 @@ import type { RepositoryResult } from "../shared/result";
 export type TimerSessionRecord = Readonly<{
   id: string;
   taskId: string;
+  workBlockId?: string;
   startedAt: string;
   endedAt: string | null;
   durationSeconds: number | null;

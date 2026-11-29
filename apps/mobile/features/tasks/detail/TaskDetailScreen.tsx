@@ -46,6 +46,7 @@ import { TaskIdentityCard } from './TaskIdentityCard';
 import { TaskReminderSection } from './TaskReminderSection';
 import { TaskSaveBar } from './TaskSaveBar';
 import { TaskScheduleSection } from './TaskScheduleSection';
+import { TaskWorkBlockSection } from './TaskWorkBlockSection';
 import { TaskStateSection } from './TaskStateSection';
 
 export function TaskDetailScreen() {
@@ -386,6 +387,8 @@ export function TaskDetailScreen() {
             />
 
             <TaskStateSection draft={draft} onChange={setDraft} onClearMessages={clearMessages} />
+
+            {!task.archivedAt ? <TaskWorkBlockSection taskId={task.id} /> : null}
 
             <TaskScheduleSection
               taskRecurrenceTimezone={task.recurrence?.timezone ?? null}

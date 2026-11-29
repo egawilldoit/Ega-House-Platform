@@ -1,3 +1,5 @@
+import type { UpdateWorkBlockStatusInput } from "@ega/contracts";
+import { getMobileEgaApiClient, unwrapApiResult } from "@/lib/api/ega";
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -24,10 +26,11 @@ function invalidateTodayAndTaskCaches(queryClient: QueryClient) {
   });
 }
 
-export function useTodayWorkspaceQuery() {
+export function useTodayWorkspaceQuery(refreshBudget = false) {
   return useQuery({
     queryKey: todayQueryKeys.workspace(),
     queryFn: fetchMobileToday,
+    refetchInterval: refreshBudget ? 30_000 : false,
     // Keep last synced Today visible during refetch (invalidation after task/timer mutation, focus refetch).
     // Shows stale sections + suggestions + Refreshing banner instead of blank skeleton; `isPending && !data` still skeletons on cold.
     placeholderData: (previousData) => previousData,
@@ -88,5 +91,27 @@ export function useClearTodayCompletedMutation() {
         // Best-effort background refresh.
       });
     },
+  });
+}
+
+export function useWorkBlockAssignmentMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ blockId, taskId, remove }: { blockId: string; taskId: string; remove?: boolean }) => {
+      const api = getMobileEgaApiClient().today;
+      return unwrapApiResult(await (remove ? api.unassignBlockTask(blockId, taskId) : api.assignBlockTask(blockId, { taskId })));
+    },
+    onSuccess: () => invalidateTodayAndTaskCaches(queryClient),
+  });
+}
+
+export function useWorkBlockStatusMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ blockId, action }: { blockId: string } & UpdateWorkBlockStatusInput) =>
+      unwrapApiResult(await getMobileEgaApiClient().today.updateBlockStatus(blockId, { action })),
+    onSuccess: () => invalidateTodayAndTaskCaches(queryClient),
   });
 }

@@ -1,3 +1,4 @@
+import { TodayWorkSchedule } from '@/features/today/components/TodayWorkSchedule';
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -563,6 +564,10 @@ export default function TodayScreen() {
               }
               style={styles.screenHeader}
             />
+
+            {today.dailySchedule?.blocks.length ? (
+              <TodayWorkSchedule schedule={today.dailySchedule} budgets={today.budgets} />
+            ) : null}
 
             <DailyMomentum
               date={today.date}

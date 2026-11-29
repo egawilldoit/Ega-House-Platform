@@ -204,7 +204,7 @@ test("listOpenSessions bounds the active-session read to the single-owner invari
 
   assert.equal(result.ok, true);
   assert.deepEqual(builderCapture[0]?.recordedSteps(), [
-    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title)",
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id",
     "eq:owner_user_id=user-timer",
     "is:ended_at=null",
     "order:started_at",
@@ -244,7 +244,7 @@ test("findSessionById scopes the exact id read by actor owner", async () => {
     assert.equal(result.value?.endedAt, null);
   }
   assert.deepEqual(builderCapture[0]?.recordedSteps(), [
-    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title)",
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id",
     "eq:id=session-1",
     "eq:owner_user_id=user-timer",
     "maybeSingle",
@@ -337,7 +337,7 @@ test("insertOpenSession returns the mapped session row on success and scopes wri
   }
   assert.deepEqual(builderCapture[0]?.recordedSteps(), [
     'insert:{"owner_user_id":"user-timer","task_id":"task-1","started_at":"2026-08-22T10:00:00.000Z"}',
-    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title)",
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id",
     "single",
   ]);
 });
