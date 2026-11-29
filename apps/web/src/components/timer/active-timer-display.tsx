@@ -2,6 +2,7 @@ import Link from "next/link";
 import { memo } from "react";
 
 import { LiveDuration } from "@/components/timer/live-duration";
+import { ForgotToStopBanner } from "@/components/timer/forgot-to-stop-banner";
 import { TimerStopForm } from "@/components/timer/timer-stop-form";
 import { Badge } from "@/components/ui/badge";
 import { formatDisplayDateTime, formatDisplayDuration } from "@/lib/presentation-format";
@@ -46,6 +47,12 @@ function ActiveTimerDisplayComponent({
       className="active-timer-card flex flex-col gap-5"
       data-testid="active-timer-display"
     >
+      <ForgotToStopBanner
+        sessionId={session.id}
+        startedAt={session.started_at}
+        stopDisabled={hasSessionConflict}
+      />
+
       <div className="active-timer-display-grid">
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">

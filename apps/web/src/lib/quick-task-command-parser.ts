@@ -1,5 +1,6 @@
 import { getTodayLocalIsoDate, shiftDateOnlyValue } from "@/lib/task-due-date";
 import type { TaskPriority } from "@/lib/task-domain";
+import { parseDurationMinutes } from "@/lib/timer-domain";
 
 export type QuickTaskCommandProject = {
   id: string;
@@ -112,18 +113,7 @@ function parseEstimateToken(token: string) {
     return Number.parseInt(value, 10);
   }
 
-  const compactHours = value.match(/^(\d+)h(?:(\d+)m)?$/);
-  if (compactHours) {
-    return Number.parseInt(compactHours[1] ?? "0", 10) * 60
-      + Number.parseInt(compactHours[2] ?? "0", 10);
-  }
-
-  const compactMinutes = value.match(/^(\d+)(?:m|min|mins)$/);
-  if (compactMinutes) {
-    return Number.parseInt(compactMinutes[1] ?? "0", 10);
-  }
-
-  return null;
+  return parseDurationMinutes(value);
 }
 
 function tokenizeCommand(command: string) {

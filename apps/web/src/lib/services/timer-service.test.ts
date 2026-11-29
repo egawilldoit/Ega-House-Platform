@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createManualSession,
   calculateTimerAggregates,
   deleteTimerSession,
   getActiveTimerSession,
+  MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS,
   startTimerForTask,
   stopTimerSession,
+  validateManualTimerSessionInput,
   validateTimerSessionTimestampUpdateInput,
 } from "./timer-service";
 
@@ -1615,4 +1618,413 @@ test("deleteTimerSession reports a missing owner-scoped row", async () => {
 
   assert.equal(result.errorMessage, "No timer session matches this request.");
   assert.deepEqual(mock.deletedIds, []);
+});
+
+function createManualSessionSupabaseMock(options: {
+  task?: { id: string; status: string; archived_at: string | null } | null;
+  authUser?: { id: string } | null;
+  authError?: { message: string } | null;
+  taskError?: { code: string; message: string } | null;
+  insertError?: { code: string; message: string } | null;
+} = {}) {
+  const authUser =
+    options.authUser === undefined ? { id: "owner-a" } : options.authUser;
+  const insertedSessions: Array<Record<string, unknown>> = [];
+
+  return {
+    insertedSessions,
+    supabase: {
+      auth: {
+        getUser: async () => {
+          if (options.authError) {
+            return { data: { user: null }, error: options.authError };
+          }
+          return { data: { user: authUser }, error: null };
+        },
+      },
+      from(table: string) {
+        if (table === "task_sessions") {
+          return {
+            insert(payload: Record<string, unknown>) {
+              insertedSessions.push(payload);
+              return Promise.resolve({ error: options.insertError ?? null });
+            },
+          };
+        }
+
+        assert.equal(table, "tasks");
+        return {
+          select(columns: string) {
+            assert.equal(columns, "id, status, archived_at");
+            const state = { taskId: "" };
+            return {
+              eq(column: string, value: string) {
+                assert.equal(column, "id");
+                state.taskId = value;
+                return this;
+              },
+              maybeSingle: async () => {
+                if (options.taskError) {
+                  return { data: null, error: options.taskError };
+                }
+                return {
+                  data:
+                    options.task && options.task.id === state.taskId
+                      ? options.task
+                      : null,
+                  error: null,
+                };
+              },
+            };
+          },
+        };
+      },
+    } as never,
+  };
+}
+
+const MANUAL_TASK = { id: "task-1", status: "in_progress", archived_at: null };
+
+test("createManualSession persists explicit owner-local times with a server-computed duration", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:30",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-04-21T12:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(mock.insertedSessions, [
+    {
+      owner_user_id: "owner-a",
+      task_id: "task-1",
+      started_at: "2026-04-21T09:00:00.000Z",
+      ended_at: "2026-04-21T10:30:00.000Z",
+      duration_seconds: 5400,
+    },
+  ]);
+});
+
+test("createManualSession derives shorthand-duration start/end on the server", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "duration",
+      duration: "1h 30m",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-04-21T12:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(mock.insertedSessions[0]?.started_at, "2026-04-21T10:30:00.000Z");
+  assert.equal(mock.insertedSessions[0]?.ended_at, "2026-04-21T12:00:00.000Z");
+  assert.equal(mock.insertedSessions[0]?.duration_seconds, 5400);
+});
+
+test("createManualSession converts owner-local wall times through the owner timezone", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:30",
+    },
+    {
+      timezone: "America/Los_Angeles",
+      nowIso: "2026-04-21T20:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, null);
+  // April in Los Angeles is PDT (UTC-7).
+  assert.equal(mock.insertedSessions[0]?.started_at, "2026-04-21T16:00:00.000Z");
+  assert.equal(mock.insertedSessions[0]?.ended_at, "2026-04-21T17:30:00.000Z");
+});
+
+test("createManualSession duration mode ends at the current local time in the owner timezone", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "duration",
+      duration: "90m",
+    },
+    {
+      timezone: "America/Los_Angeles",
+      // 12:00 PDT on the selected date.
+      nowIso: "2026-04-21T19:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(mock.insertedSessions[0]?.started_at, "2026-04-21T17:30:00.000Z");
+  assert.equal(mock.insertedSessions[0]?.ended_at, "2026-04-21T19:00:00.000Z");
+});
+
+test("createManualSession never trusts a client-supplied duration", async () => {
+  const mock = createManualSessionSupabaseMock({ task: MANUAL_TASK });
+
+  await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:30",
+      durationSeconds: 1,
+    } as never,
+    {
+      timezone: "UTC",
+      nowIso: "2026-04-21T12:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(mock.insertedSessions[0]?.duration_seconds, 5400);
+});
+
+test("manual session validation rejects reversed and zero-length times", () => {
+  const reversed = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "10:00",
+      endTime: "09:00",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T12:00:00.000Z" },
+  );
+  assert.equal(reversed.errorMessage, "End time must be after the start time.");
+
+  const zero = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "10:00",
+      endTime: "10:00",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T12:00:00.000Z" },
+  );
+  assert.equal(zero.errorMessage, "End time must be after the start time.");
+});
+
+test("manual session validation rejects future ends beyond the tolerance", () => {
+  const nowIso = "2026-04-21T12:00:00.000Z";
+  const justInside = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "11:00",
+      endTime: "12:02",
+    },
+    { timezone: "UTC", nowIso },
+  );
+  assert.equal(justInside.errorMessage, null);
+
+  const outside = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "11:00",
+      endTime: "12:03",
+    },
+    { timezone: "UTC", nowIso },
+  );
+  assert.equal(outside.errorMessage, "End time cannot be in the future.");
+  assert.equal(MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS, 120);
+});
+
+test("manual session validation rejects invalid durations and reversed shorthand days", () => {
+  const invalid = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "duration",
+      duration: "0m",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T12:00:00.000Z" },
+  );
+  assert.equal(invalid.errorMessage, "Enter a duration such as 45m, 1h 30m, or 90m.");
+
+  // At 00:30 local, a 90-minute duration starts on the previous local day.
+  const beforeDay = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "duration",
+      duration: "90m",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T00:30:00.000Z" },
+  );
+  assert.equal(beforeDay.errorMessage, "Session must stay within the selected date.");
+});
+
+test("manual session validation rejects unparseable input", () => {
+  const badDate = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-02-30",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:00",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T12:00:00.000Z" },
+  );
+  assert.equal(badDate.errorMessage, "Choose a valid date.");
+
+  const badTime = validateManualTimerSessionInput(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "9am",
+      endTime: "10:00",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T12:00:00.000Z" },
+  );
+  assert.equal(badTime.errorMessage, "Start time must be a valid HH:MM value.");
+
+  const missingTask = validateManualTimerSessionInput(
+    {
+      taskId: " ",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:00",
+    },
+    { timezone: "UTC", nowIso: "2026-04-21T12:00:00.000Z" },
+  );
+  assert.equal(missingTask.errorMessage, "Select a task before logging a session.");
+});
+
+test("createManualSession rejects archived, completed and canceled tasks without inserting", async () => {
+  for (const [task, expectedError] of [
+    [
+      { id: "task-1", status: "in_progress", archived_at: "2026-04-20T00:00:00.000Z" },
+      "Archived tasks cannot receive logged sessions.",
+    ],
+    [
+      { id: "task-1", status: "done", archived_at: null },
+      "Completed tasks cannot receive logged sessions.",
+    ],
+    [
+      { id: "task-1", status: "canceled", archived_at: null },
+      "Canceled tasks cannot receive logged sessions.",
+    ],
+  ] as const) {
+    const mock = createManualSessionSupabaseMock({ task });
+
+    const result = await createManualSession(
+      {
+        taskId: "task-1",
+        date: "2026-04-21",
+        mode: "times",
+        startTime: "09:00",
+        endTime: "10:00",
+      },
+      {
+        timezone: "UTC",
+        nowIso: "2026-04-21T12:00:00.000Z",
+        supabase: mock.supabase,
+      },
+    );
+
+    assert.equal(result.errorMessage, expectedError);
+    assert.deepEqual(mock.insertedSessions, []);
+  }
+});
+
+test("createManualSession reports a missing task and fails closed without identity", async () => {
+  const missing = createManualSessionSupabaseMock({ task: null });
+  const missingResult = await createManualSession(
+    {
+      taskId: "task-missing",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:00",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-04-21T12:00:00.000Z",
+      supabase: missing.supabase,
+    },
+  );
+  assert.equal(missingResult.errorMessage, "Task was not found or is no longer available.");
+  assert.deepEqual(missing.insertedSessions, []);
+
+  const anonymous = createManualSessionSupabaseMock({
+    task: MANUAL_TASK,
+    authUser: null,
+  });
+  const anonymousResult = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:00",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-04-21T12:00:00.000Z",
+      supabase: anonymous.supabase,
+    },
+  );
+  assert.equal(
+    anonymousResult.errorMessage,
+    "Your session expired. Sign in again to log a session.",
+  );
+  assert.deepEqual(anonymous.insertedSessions, []);
+});
+
+test("createManualSession surfaces an insert failure without claiming success", async () => {
+  const mock = createManualSessionSupabaseMock({
+    task: MANUAL_TASK,
+    insertError: { code: "PGRST301", message: "JWT expired" },
+  });
+
+  const result = await createManualSession(
+    {
+      taskId: "task-1",
+      date: "2026-04-21",
+      mode: "times",
+      startTime: "09:00",
+      endTime: "10:00",
+    },
+    {
+      timezone: "UTC",
+      nowIso: "2026-04-21T12:00:00.000Z",
+      supabase: mock.supabase,
+    },
+  );
+
+  assert.equal(result.errorMessage, "Unable to log this session right now.");
 });

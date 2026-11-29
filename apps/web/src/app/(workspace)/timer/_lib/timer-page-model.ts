@@ -72,6 +72,8 @@ export async function getTimerPageModel(searchParams: TimerSearchParams) {
     stoppedTaskId,
     ownerUserId: user?.id ?? null,
     timezone: timeContext?.timezone ?? null,
+    /** Canonical owner-local date, used as the manual-session default. */
+    todayDate: localToday,
     tasks,
     openSessions,
     todayTaskBreakdown,
