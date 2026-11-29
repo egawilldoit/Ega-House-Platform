@@ -103,6 +103,22 @@ async function render(
     bulkFieldAction = vi.fn(async () => applied("status")),
     bulkArchiveAction = vi.fn(async () => applied("archive")),
     unarchiveAction = vi.fn(),
+    timerAction,
+  }: {
+    view?: "active" | "archived";
+    bulkFieldAction?: (input: {
+      taskIds: string[];
+      field: string;
+      value: string;
+      returnTo?: string;
+    }) => Promise<BulkTaskResult>;
+    bulkArchiveAction?: (input: {
+      taskIds: string[];
+      archived: boolean;
+      returnTo?: string;
+    }) => Promise<BulkTaskResult>;
+    unarchiveAction?: (formData: FormData) => void | Promise<void>;
+    timerAction?: (formData: FormData) => void | Promise<void>;
   } = {},
 ) {
   await act(async () => {
@@ -113,6 +129,7 @@ async function render(
         view={view}
         bulkActions={{ bulkFieldAction, bulkArchiveAction }}
         unarchiveAction={unarchiveAction}
+        timerAction={timerAction}
       />,
     );
   });
@@ -294,6 +311,51 @@ describe("TaskList", () => {
     });
 
     expect(document.activeElement).toBe(rows[1]);
+  });
+
+  it("starts a timer from a compact row control on active tasks only", async () => {
+    const timerAction = vi.fn();
+    await render([buildTask({ id: "task-1" })], { timerAction });
+
+    const start = container.querySelector<HTMLButtonElement>(
+      '[data-testid="task-start-timer-task-1"]',
+    );
+    expect(start).not.toBeNull();
+    expect(start?.getAttribute("aria-label")).toBe(
+      "Start timer for Draft weekly execution review",
+    );
+    expect(start?.getAttribute("title")).toBe(
+      "Start timer for Draft weekly execution review",
+    );
+
+    const form = start?.closest("form");
+    expect(form).not.toBeNull();
+    expect(form?.querySelector('input[name="taskId"]')?.getAttribute("value")).toBe(
+      "task-1",
+    );
+    expect(
+      form?.querySelector('input[name="returnTo"]')?.getAttribute("value"),
+    ).toBe("/tasks?view=active");
+  });
+
+  it("omits the row timer control for completed rows and the archived view", async () => {
+    const timerAction = vi.fn();
+    await render([buildTask({ id: "task-done", status: "done" })], {
+      timerAction,
+    });
+    expect(
+      container.querySelector('[data-testid="task-start-timer-task-done"]'),
+    ).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(
+      [buildTask({ id: "task-archived", archived_at: "2026-05-02" })],
+      { view: "archived", timerAction },
+    );
+    expect(
+      container.querySelector('[data-testid="task-start-timer-task-archived"]'),
+    ).toBeNull();
   });
 
   it("shows the schedule time block and honest calendar opt-in label on scheduled rows without falsely claiming synced delivery", async () => {

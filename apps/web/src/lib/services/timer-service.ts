@@ -408,9 +408,23 @@ export async function getOpenTimerSessions(options?: {
   return { data: data ?? [], errorMessage: null };
 }
 
+export type StartTimerOutcome = "started" | "switched" | "already_active";
+
+/**
+ * Start a focus session for a task.
+ *
+ * `switchFromActive` opts into the one-click switch used by the ▶ controls:
+ * the current owner session is finalized (guarded by `ended_at IS NULL`) and
+ * the new session is inserted afterwards. The default path is unchanged so
+ * every other caller keeps the explicit "stop it first" contract.
+ */
 export async function startTimerForTask(
   taskId: string,
-  options?: { supabase?: SupabaseServerClient; nowIso?: string },
+  options?: {
+    supabase?: SupabaseServerClient;
+    nowIso?: string;
+    switchFromActive?: boolean;
+  },
 ) {
   const normalizedTaskId = taskId.trim();
   if (!normalizedTaskId) {
@@ -434,7 +448,8 @@ export async function startTimerForTask(
     };
   }
 
-  if (openSessions.length === 1) {
+  const activeSession = openSessions[0] ?? null;
+  if (activeSession && !options?.switchFromActive) {
     return { errorMessage: "A timer is already running. Stop it first." };
   }
 
@@ -471,9 +486,34 @@ export async function startTimerForTask(
     return { errorMessage: "Move this task to In progress before starting a timer." };
   }
 
+  if (activeSession && activeSession.task_id === normalizedTaskId) {
+    // Restarting the same task would discard its current interval. The task is
+    // already being tracked, so the switch is a deliberate no-op.
+    return { errorMessage: null, outcome: "already_active" as const };
+  }
+
+  const startedAtIso = options?.nowIso ?? new Date().toISOString();
+
+  if (activeSession) {
+    // Finalize before inserting: the partial unique index allows one open
+    // session per owner, so the insert can only succeed once the old interval
+    // has a durable end. `.is("ended_at", null)` makes a concurrent finalize
+    // lose instead of overwriting the recorded duration.
+    const finalizeResult = await finalizeOpenSessionById({
+      supabase,
+      sessionId: activeSession.id,
+      startedAtIso: activeSession.started_at,
+      endedAtIso: startedAtIso,
+    });
+
+    if (finalizeResult.errorMessage) {
+      return { errorMessage: finalizeResult.errorMessage };
+    }
+  }
+
   const { error: insertError } = await supabase.from("task_sessions").insert({
     task_id: normalizedTaskId,
-    started_at: options?.nowIso ?? new Date().toISOString(),
+    started_at: startedAtIso,
   });
 
   if (insertError) {
@@ -486,7 +526,10 @@ export async function startTimerForTask(
     return { errorMessage: "Unable to start timer right now." };
   }
 
-  return { errorMessage: null };
+  return {
+    errorMessage: null,
+    outcome: activeSession ? ("switched" as const) : ("started" as const),
+  };
 }
 
 export type TimerStopOutcome = "stopped" | "already_stopped";
@@ -671,6 +714,64 @@ export async function stopActiveTimerSessionsForTask(
   }
 
   return { errorMessage: null, stoppedCount };
+}
+
+export async function deleteTimerSession(options?: {
+  sessionId?: string;
+  supabase?: SupabaseServerClient;
+}): Promise<{ errorMessage: string | null }> {
+  const sessionId = options?.sessionId?.trim();
+  if (!sessionId) {
+    return { errorMessage: "A timer session id is required to delete the session." };
+  }
+
+  const supabase = await resolveSupabaseClient(options?.supabase);
+
+  // Fail closed: an unverified identity must not delete session state, even if
+  // the request-scoped client would be filtered by RLS.
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const ownerUserId = authData?.user?.id;
+  if (authError || !ownerUserId) {
+    return { errorMessage: "Your session expired. Sign in again to delete sessions." };
+  }
+
+  const { data: session, error } = await findTimerSessionById({
+    supabase,
+    sessionId,
+    ownerUserId,
+  });
+
+  if (error) {
+    return { errorMessage: "Unable to load the timer session." };
+  }
+
+  if (!session) {
+    return { errorMessage: "No timer session matches this request." };
+  }
+
+  if (!session.ended_at) {
+    // Deleting an open interval would silently drop tracked time; stop it first
+    // so the duration is recorded through the canonical path.
+    return { errorMessage: "Stop the timer before deleting this session." };
+  }
+
+  const { data, error: deleteError } = await supabase
+    .from("task_sessions")
+    .delete()
+    .eq("id", sessionId)
+    .eq("owner_user_id", ownerUserId)
+    .select("id")
+    .maybeSingle();
+
+  if (deleteError) {
+    return { errorMessage: "Unable to delete this session right now." };
+  }
+
+  if (!data) {
+    return { errorMessage: "No timer session matches this request." };
+  }
+
+  return { errorMessage: null };
 }
 
 export async function updateTimerSessionTimestamps(

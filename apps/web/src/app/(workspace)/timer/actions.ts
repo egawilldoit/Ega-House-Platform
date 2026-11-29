@@ -7,6 +7,7 @@ import {
   resumeTask,
 } from "@/lib/services/task-transition-service";
 import {
+  deleteTimerSession,
   resolveOpenTimerSessionConflict,
   startTimerForTask,
   stopTimerSession,
@@ -24,6 +25,9 @@ function redirectToTimer(
     successMessage?: string;
     anchor?: string;
     stoppedTaskId?: string;
+    taskId?: string;
+    taskErrorMessage?: string;
+    taskSuccessMessage?: string;
   },
 ): never {
   redirectWithWorkspaceFeedback(returnPath, {
@@ -32,6 +36,9 @@ function redirectToTimer(
     errorMessage: options?.errorMessage,
     stoppedTaskId: options?.stoppedTaskId,
     successMessage: options?.successMessage,
+    taskId: options?.taskId,
+    taskErrorMessage: options?.taskErrorMessage,
+    taskSuccessMessage: options?.taskSuccessMessage,
   });
 }
 
@@ -48,6 +55,45 @@ export async function startTimerAction(formData: FormData) {
 
   revalidateWorkspaceFor("timer", { returnTo: returnPath });
   redirectToTimer(returnPath);
+}
+
+/**
+ * One-click ▶ start used by task rows, Ready to track and Recent sessions.
+ *
+ * Unlike `startTimerAction`, an existing session is finalized and the new task
+ * becomes the single active session. The action still revalidates on failure so
+ * a losing concurrent switch immediately shows the server's authoritative
+ * active session.
+ */
+export async function switchTimerAction(formData: FormData) {
+  const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
+  const taskId = String(formData.get("taskId") ?? "").trim();
+  const result = await startTimerForTask(taskId, { switchFromActive: true });
+
+  if (result.errorMessage) {
+    revalidateWorkspaceFor("timer", { returnTo: returnPath });
+    redirectToTimer(returnPath, {
+      errorMessage: result.errorMessage,
+      // The same ▶ control can live on /tasks, whose feedback row is keyed by
+      // task id rather than the timer page's actionError channel.
+      taskErrorMessage: result.errorMessage,
+      taskId: taskId || undefined,
+    });
+  }
+
+  revalidateWorkspaceFor("timer", { returnTo: returnPath });
+  const outcome = "outcome" in result ? result.outcome : null;
+  const successMessage =
+    outcome === "already_active"
+      ? "This task is already tracking."
+      : outcome === "switched"
+        ? "Timer switched to the new task."
+        : "Timer started.";
+  redirectToTimer(returnPath, {
+    successMessage,
+    taskSuccessMessage: successMessage,
+    taskId: taskId || undefined,
+  });
 }
 
 export async function stopTimerAction(formData: FormData) {
@@ -236,4 +282,17 @@ export async function updateSessionTimingAction(
     successMessage: "Session timing updated.",
     sessionId: sessionId || null,
   };
+}
+
+export async function deleteTimerSessionAction(formData: FormData) {
+  const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
+  const sessionId = String(formData.get("sessionId") ?? "").trim();
+  const result = await deleteTimerSession({ sessionId });
+
+  if (result.errorMessage) {
+    redirectToTimer(returnPath, { errorMessage: result.errorMessage });
+  }
+
+  revalidateWorkspaceFor("timer", { returnTo: returnPath });
+  redirectToTimer(returnPath, { successMessage: "Session deleted." });
 }

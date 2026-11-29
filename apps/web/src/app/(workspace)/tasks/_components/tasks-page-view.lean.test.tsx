@@ -40,6 +40,10 @@ vi.mock("@/app/(workspace)/tasks/actions", () => ({
   bulkTaskArchiveAction: vi.fn(),
 }));
 
+vi.mock("@/app/(workspace)/timer/actions", () => ({
+  switchTimerAction: vi.fn(),
+}));
+
 vi.mock("@/lib/task-subtask-actions", () => ({
   TASK_SUBTASK_ACTIONS: {
     addAction: vi.fn(),

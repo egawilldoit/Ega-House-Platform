@@ -106,6 +106,15 @@ export function useActiveTimer() {
   return value;
 }
 
+/**
+ * Non-throwing context read for optional chrome (the compact top-bar pill) that
+ * may be rendered in isolation, for example in a component test or a public
+ * surface without the workspace provider.
+ */
+export function useOptionalActiveTimer() {
+  return useContext(ActiveTimerContext);
+}
+
 function toInitialState(result: ActiveTimerReadResult): ProviderState {
   if (result.ok) {
     return {

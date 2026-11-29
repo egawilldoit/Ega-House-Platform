@@ -19,6 +19,20 @@ export function formatDurationClock(totalSeconds: number) {
     .join(":");
 }
 
+/**
+ * Hour/minute clock for low-frequency surfaces such as the browser tab title,
+ * where second precision would churn the title without adding information.
+ */
+export function formatDurationHourMinute(totalSeconds: number) {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+
+  return [hours, minutes]
+    .map((value) => value.toString().padStart(2, "0"))
+    .join(":");
+}
+
 export function formatTimerDateTime(value: string) {
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
