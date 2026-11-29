@@ -121,3 +121,44 @@ CREATE POLICY daily_work_block_tasks_owner ON public.daily_work_block_tasks FOR 
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.routine_blocks, public.daily_work_blocks, public.daily_work_block_tasks TO authenticated;
+
+--> statement-breakpoint
+CREATE FUNCTION public.materialize_daily_work_blocks(day_key date, projection jsonb)
+RETURNS SETOF public.daily_work_blocks
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  owner_id uuid := auth.uid();
+BEGIN
+  IF owner_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(owner_id::text || ':' || day_key::text, 0)
+  );
+  IF NOT EXISTS (
+    SELECT FROM public.daily_work_blocks WHERE owner_user_id = owner_id AND local_date = day_key
+  ) THEN
+    INSERT INTO public.daily_work_blocks (
+      owner_user_id, local_date, routine_block_id, title, kind, starts_at, ends_at,
+      budget_minutes, project_id, area_id, sort_order
+    )
+    SELECT owner_id, day_key, p.routine_block_id, p.title, p.kind, p.starts_at, p.ends_at,
+      p.budget_minutes, p.project_id, p.area_id, p.sort_order
+    FROM pg_catalog.jsonb_to_recordset(projection) AS p(
+      routine_block_id uuid, title text, kind text, starts_at timestamptz, ends_at timestamptz,
+      budget_minutes integer, project_id uuid, area_id uuid, sort_order integer
+    )
+    WHERE p.routine_block_id IS NOT NULL
+    ON CONFLICT DO NOTHING;
+  END IF;
+  RETURN QUERY SELECT b.* FROM public.daily_work_blocks b
+    WHERE b.owner_user_id = owner_id AND b.local_date = day_key
+    ORDER BY b.starts_at, b.sort_order, b.id;
+END;
+$$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.materialize_daily_work_blocks(date, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.materialize_daily_work_blocks(date, jsonb) TO authenticated;

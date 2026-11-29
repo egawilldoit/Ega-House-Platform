@@ -2,6 +2,7 @@ import { getLocalDateInTimezone, getLocalDayWindow } from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
+import { getDailySchedule, type DailySchedule, type TodayScheduleReader } from "../today/schedule";
 import type { TodayReadPort, TodayActiveTimer } from "../today/ports";
 import { buildTodayPlan, isTodayFocusEligible, type TodayPlan, type TodayPlanTask } from "../today/plan";
 import { resolveTimeContext, type TimeContextRepository } from "../shared/time-context";
@@ -61,6 +62,7 @@ export type OperatorSnapshot = Readonly<{
     blocks: OperatorTask[];
     flexible: OperatorTask[];
   }>;
+  dailySchedule?: DailySchedule | null;
   plannedToday: OperatorTask[];
   suggestions: Readonly<{
     pinned: OperatorTask[];
@@ -252,15 +254,25 @@ export type OperatorSignalProviders = Readonly<{
   weeklyObjective?: (actor: AuthenticatedActor, date: string) => Promise<unknown | null>;
 }>;
 
+type OperatorSnapshotOptions = Readonly<{
+  date?: unknown;
+  now?: Date;
+  signals?: OperatorSignalProviders;
+  workProgress?: OperatorWorkProvider;
+  requestedTimezone?: unknown;
+  timezone?: unknown;
+  scheduleRepository?: TodayScheduleReader;
+}>;
+
 export async function getOperatorSnapshot(
   actor: AuthenticatedActor,
   todayPort: TodayReadPort,
-  timeContextRepoOrInput: TimeContextRepository | Readonly<{ date?: unknown; now?: Date; signals?: OperatorSignalProviders; workProgress?: OperatorWorkProvider; requestedTimezone?: unknown; timezone?: unknown }> = {},
-  maybeInput: Readonly<{ date?: unknown; now?: Date; signals?: OperatorSignalProviders; workProgress?: OperatorWorkProvider; requestedTimezone?: unknown; timezone?: unknown }> = {},
+  timeContextRepoOrInput: TimeContextRepository | OperatorSnapshotOptions = {},
+  maybeInput: OperatorSnapshotOptions = {},
 ): Promise<ApplicationResult<OperatorSnapshot>> {
   // Support both signatures: (actor, port, repo, input) and legacy (actor, port, input)
   let timeContextRepo: TimeContextRepository | null = null;
-  let input: Readonly<{ date?: unknown; now?: Date; signals?: OperatorSignalProviders; workProgress?: OperatorWorkProvider; requestedTimezone?: unknown; timezone?: unknown }> = {};
+  let input: OperatorSnapshotOptions = {};
   if (
     timeContextRepoOrInput &&
     typeof (timeContextRepoOrInput as TimeContextRepository).getTimezone === "function"
@@ -268,7 +280,7 @@ export async function getOperatorSnapshot(
     timeContextRepo = timeContextRepoOrInput as TimeContextRepository;
     input = maybeInput;
   } else {
-    input = (timeContextRepoOrInput as Readonly<{ date?: unknown; now?: Date; signals?: OperatorSignalProviders; workProgress?: OperatorWorkProvider; requestedTimezone?: unknown; timezone?: unknown }>) ?? {};
+    input = (timeContextRepoOrInput as OperatorSnapshotOptions) ?? {};
   }
 
   const now = input.now ?? new Date();
@@ -330,7 +342,7 @@ export async function getOperatorSnapshot(
   const nowIso = now.toISOString();
   const windowStartIso = dayWindow.startUtcIso;
 
-  const [selectedResult, pinnedResult, inProgressResult, timerResult] = await Promise.all([
+  const [selectedResult, pinnedResult, inProgressResult, timerResult, scheduleResult] = await Promise.all([
     todayPort.listSelectedTasks(actor, {
       today: localDate,
       windowStartIso: dayWindow.startUtcIso,
@@ -339,6 +351,7 @@ export async function getOperatorSnapshot(
     todayPort.listPinnedSuggestions(actor, { limit: 80 }),
     todayPort.listInProgressSuggestions(actor, { limit: 80 }),
     todayPort.getTodayTimerSnapshot(actor, { nowIso, windowStartIso }),
+    input.scheduleRepository && getDailySchedule(actor, input.scheduleRepository, { date: localDate, timezone }),
   ]);
 
   if (!selectedResult.ok) return applicationFailure("Unable to load Today right now.");
@@ -351,10 +364,12 @@ export async function getOperatorSnapshot(
     ? timerResult.value
     : { activeTimer: null, trackedTodaySeconds: 0 };
 
+  const dailySchedule = scheduleResult?.ok ? scheduleResult.data : null;
+
   // Build base TodayPlan via shared plan builder
   const plan = buildTodayPlan({
     today: localDate,
-    selectedRows: selectedResult.value,
+    selectedRows: [...selectedResult.value, ...(dailySchedule?.assignments.map(({ task }) => task) ?? [])],
     pinnedRows,
     inProgressRows,
     activeTimer: timerSnapshot.activeTimer,
@@ -402,5 +417,5 @@ export async function getOperatorSnapshot(
     work,
   });
 
-  return applicationSuccess(snapshot);
+  return applicationSuccess(input.scheduleRepository ? { ...snapshot, dailySchedule } : snapshot);
 }

@@ -270,3 +270,28 @@ test("Operator snapshot respects dueBucket and isPlannedForToday from shared pla
   assert.equal(due?.dueBucket, "today");
   assert.equal(over?.isPlannedForToday, true);
 });
+
+test("dated assignments join Today once without changing a task's planned date", async () => {
+  const planned = task({ id: "planned", plannedForDate: TODAY });
+  const assigned = task({ id: "assigned", plannedForDate: null });
+  const port = new FakeTodayPort([planned]);
+  const result = await getOperatorSnapshot(createAuthenticatedActor("owner"), port, {
+    date: TODAY,
+    scheduleRepository: {
+      listRoutine: async () => { throw new Error("A snapshot already exists"); },
+      listBlocks: async () => ok([{
+        id: "block", localDate: TODAY, routineBlockId: null, title: "Focus", kind: "core",
+        startsAt: `${TODAY}T09:00:00Z`, endsAt: `${TODAY}T10:00:00Z`, status: "planned",
+        updatedAt: null, budgetMinutes: 60, sortOrder: 0, projectId: null, areaId: null,
+      }]),
+      listAssignments: async () => ok([
+        { blockId: "block", task: planned },
+        { blockId: "block", task: assigned },
+      ]),
+    },
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.data.sections.planned.map(({ id }) => id).sort(), ["assigned", "planned"]);
+  assert.equal(result.data.sections.planned.find(({ id }) => id === "assigned")?.isPlannedForToday, false);
+});
