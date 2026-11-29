@@ -43,7 +43,7 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
           Tasks
         </h1>
         <div className="app-page-actions">
-          <TasksNewTaskButton testId="tasks-new-task" />
+          <TasksNewTaskButton testId="tasks-new-task" shortcutOwnerId={user?.id} />
         </div>
       </header>
       <TasksPageView

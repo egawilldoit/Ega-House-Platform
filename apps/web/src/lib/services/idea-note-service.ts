@@ -543,7 +543,7 @@ async function updateIdeaNoteStatus(
   idInput: unknown,
   status: "archived" | "inbox",
   errorMessage: string,
-  options?: { supabase?: SupabaseServerClient },
+  options?: { supabase?: SupabaseServerClient; expectedUpdatedAt?: string },
 ): Promise<IdeaNoteMutationResult> {
   const supabase = await resolveSupabaseClient(options?.supabase);
   const normalizedId = normalizeIdeaNoteId(idInput);
@@ -560,11 +560,14 @@ async function updateIdeaNoteStatus(
     updated_at: new Date().toISOString(),
   } satisfies TablesUpdate<"idea_notes">;
 
-  const { data, error } = await supabase
+  let request = supabase
     .from("idea_notes")
     .update(row)
-    .eq("id", normalizedId.id)
-    .select(
+    .eq("id", normalizedId.id);
+  if (options?.expectedUpdatedAt) {
+    request = request.eq("updated_at", options.expectedUpdatedAt).eq("status", "inbox");
+  }
+  const { data, error } = await request.select(
       "id, title, body, status, type, project_id, priority, tags, created_at, updated_at, projects(name)",
     )
     .maybeSingle();
@@ -591,7 +594,7 @@ async function updateIdeaNoteStatus(
 
 export async function archiveIdeaNote(
   id: unknown,
-  options?: { supabase?: SupabaseServerClient },
+  options?: { supabase?: SupabaseServerClient; expectedUpdatedAt?: string },
 ): Promise<ArchiveIdeaNoteResult> {
   return updateIdeaNoteStatus(id, "archived", "Unable to archive idea right now.", options);
 }

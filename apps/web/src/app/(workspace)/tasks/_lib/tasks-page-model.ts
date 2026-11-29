@@ -263,7 +263,7 @@ export async function getTasksPageModel(
     taskMode: searchParams.taskMode,
   };
   const returnPath = buildTaskListUrl("/tasks", { ...taskUrlFilters, tab: parsed.activeTab, page });
-  const inProgressCount = tasks.filter((t) => t.status === "in_progress").length;
+  const inProgressCount = rows?.inProgressCount ?? 0;
   const blockedCount = tasks.filter((t) => t.status === "blocked").length;
   const overdueCount = tasks.filter((t) =>
     isTaskOverdue(t.due_date, t.status, accountLocalDate ?? undefined),

@@ -60,6 +60,15 @@ function stubSupabase(options: {
       }
 
       return {
+        update(row: Record<string, unknown>) {
+          updates.push(row);
+          const query = {
+            eq() { return query; },
+            select() { return query; },
+            async maybeSingle() { return { data: { id: options.task?.id }, error: null }; },
+          };
+          return query;
+        },
         select() {
           const query = {
             eq() {
@@ -204,4 +213,35 @@ test("undo reports expired and already-consumed receipts without touching tasks"
 
   const result = await undoTaskOperationForOwner("op-1", { supabase: client as never });
   assert.deepEqual(result.results.map((entry) => entry.outcome), ["expired", "already_undone"]);
+});
+
+test("completion undo restores the recorded review status in one task write", async () => {
+  const completion = {
+    taskId: "t1",
+    previousStatus: "review",
+    expectedUpdatedAt: "2026-11-12T01:02:03.000Z",
+  };
+  const { client, updates } = stubSupabase({
+    task: { id: "t1", status: "done", updated_at: "2026-11-12T01:02:03+00:00" },
+    receipts: [{
+      id: "receipt-1", task_id: "t1",
+      before_values: { status: "review" },
+      after_values: { status: "done", updated_at: completion.expectedUpdatedAt },
+      expires_at: "2999-01-01T00:00:00.000Z", undone_at: null,
+    }],
+  });
+
+  const stale = await undoTaskOperationForOwner("op-1", {
+    supabase: client as never,
+    completion: { ...completion, expectedUpdatedAt: "2026-11-12T01:02:04.000Z" },
+  });
+  assert.equal(stale.results[0]?.outcome, "conflict");
+  assert.equal(updates.length, 0);
+
+  const result = await undoTaskOperationForOwner("op-1", { supabase: client as never, completion });
+  assert.equal(result.results[0]?.outcome, "restored");
+  assert.equal(updates.length, 2);
+  assert.equal(updates[0]?.status, "review");
+  assert.equal(updates[0]?.completed_at, null);
+  assert.ok(updates[1]?.undone_at);
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -55,7 +55,9 @@ type TaskListBulkActions = {
     field: string;
     value: string;
     returnTo?: string;
+    receiptForCompletion?: boolean;
   }) => Promise<BulkTaskResult>;
+  undoCompletionAction?: typeof import("../actions").undoTaskCompletionAction;
   bulkArchiveAction: (input: {
     taskIds: string[];
     archived: boolean;
@@ -75,11 +77,19 @@ type QuickRescheduleAction = (input: {
   returnTo?: string;
 }) => Promise<QuickRescheduleActionResult>;
 
+type ListTask = NormalizedTaskRow & {
+  inheritedArchive?: { kind: "project" | "goal"; id: string; name: string; slug: string | null } | null;
+};
+
 type TaskListProps = {
-  tasks: NormalizedTaskRow[];
+  tasks: ListTask[];
+  projects?: { id: string; name: string; area_id: string | null }[];
+  areas?: { id: string; name: string; color: string | null }[];
+  today?: string;
   returnTo: string;
-  view: "active" | "archived";
+  view: "active" | "completed" | "archived";
   bulkActions: TaskListBulkActions;
+  planTodayAction?: (formData: FormData) => void | Promise<void>;
   unarchiveAction?: (formData: FormData) => void | Promise<void>;
   /** One-click ▶ start; the timer action switches any running session. */
   timerAction?: (formData: FormData) => void | Promise<void>;
@@ -129,10 +139,14 @@ const RESCHEDULE_MENU_ITEMS: MenuListItem[] = TASK_QUICK_RESCHEDULE_OPTIONS.map(
  */
 export function TaskList({
   tasks,
+  projects,
+  areas,
+  today,
   returnTo,
   view,
   bulkActions,
   unarchiveAction,
+  planTodayAction,
   timerAction,
   quickRescheduleAction,
   commentCounts = {},
@@ -146,6 +160,7 @@ export function TaskList({
   const listRef = useRef<HTMLUListElement | null>(null);
   const prioritySequenceRef = useRef<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   // Owner-scoped preference for character shortcuts that mutate data (WCAG 2.2).
   const [shortcutsEnabled] = useState(() =>
@@ -160,8 +175,23 @@ export function TaskList({
   const [isPending, startTransition] = useTransition();
 
   const hiddenTaskIds = hiddenByList[returnTo] ?? [];
-  const visibleTasks = tasks.filter((task) => !hiddenTaskIds.includes(task.id));
-  const visibleIds = visibleTasks.map((task) => task.id);
+  const projectsById = new Map(projects?.map((project) => [project.id, project]));
+  const areasById = new Map(areas?.map((area) => [area.id, area]));
+  const groups = new Map<string, { label: string; color: string | null; tasks: ListTask[] }>();
+  for (const task of tasks) {
+    if (hiddenTaskIds.includes(task.id)) continue;
+    const project = view === "active" ? projectsById.get(task.project_id) : undefined;
+    const area = project?.area_id ? areasById.get(project.area_id) : undefined;
+    const key = area ? `area:${area.id}` : project ? `project:${project.id}` : "tasks";
+    let group = groups.get(key);
+    if (!group) {
+      group = { label: area?.name ?? project?.name ?? "", color: area?.color ?? null, tasks: [] };
+      groups.set(key, group);
+    }
+    group.tasks.push(task);
+  }
+  const visibleTasks = [...groups].flatMap(([key, group]) => collapsedGroups.includes(key) ? [] : group.tasks);
+  const visibleIds = visibleTasks.filter((task) => !task.inheritedArchive).map((task) => task.id);
   const selectedVisibleIds = selectedIds.filter((id) => visibleIds.includes(id));
   const allSelected =
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
@@ -221,7 +251,6 @@ export function TaskList({
    */
   const completeTask = useCallback(
     (task: NormalizedTaskRow) => {
-      const previousStatus = task.status;
       setMessage(null);
       hideTask(task.id);
       startTransition(async () => {
@@ -229,6 +258,7 @@ export function TaskList({
           taskIds: [task.id],
           field: "status",
           value: "done",
+          receiptForCompletion: true,
           returnTo,
         });
         if (result.applied === 0) {
@@ -237,19 +267,26 @@ export function TaskList({
           return;
         }
         router.refresh();
+        const { completion, operationId } = result;
+        const undoCompletion = bulkActions.undoCompletionAction;
+        if (!completion || !operationId || !undoCompletion) {
+          setMessage(`Task completed: ${task.title}`);
+          return;
+        }
         showUndo({
           message: `Task completed: ${task.title}`,
           undo: async () => {
-            const reverted = await bulkActions.bulkFieldAction({
-              taskIds: [task.id],
-              field: "status",
-              value: previousStatus,
+            const reverted = await undoCompletion({
+              taskId: task.id,
+              ...completion,
+              operationId,
               returnTo,
             });
-            if (reverted.applied === 0) return "failure";
-            showTask(task.id);
-            router.refresh();
-            return "success";
+            if (reverted === "success") {
+              showTask(task.id);
+              router.refresh();
+            }
+            return reverted;
           },
         });
       });
@@ -418,6 +455,7 @@ export function TaskList({
       if (event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
       if (event.key !== "j" && event.key !== "k") return;
+      if (!readCharacterShortcutsEnabled(window.localStorage, ownerId)) return;
       if (isEditableShortcutTarget(event.target)) return;
       const active = document.activeElement as HTMLElement | null;
       if (active && active !== document.body) return;
@@ -441,14 +479,17 @@ export function TaskList({
 
     window.addEventListener("keydown", handleWindowKeyDown);
     return () => window.removeEventListener("keydown", handleWindowKeyDown);
-  }, []);
+  }, [ownerId]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
     const target = event.target as HTMLElement;
     const editable =
       target.isContentEditable ||
       ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName);
-    if (editable) return;
+    if (editable || isEditableShortcutTarget(target) || event.defaultPrevented ||
+        event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
+    if (["j", "k", " "].includes(event.key) &&
+        !readCharacterShortcutsEnabled(window.localStorage, ownerId)) return;
 
     const rows = Array.from(
       listRef.current?.querySelectorAll<HTMLElement>("[data-task-row]") ?? [],
@@ -480,7 +521,7 @@ export function TaskList({
     }
     if (event.key === " ") {
       event.preventDefault();
-      if (task) toggle(task.id);
+      if (task && !task.inheritedArchive) toggle(task.id);
       return;
     }
     if (event.key === "Enter") {
@@ -490,7 +531,7 @@ export function TaskList({
       }
       return;
     }
-    if (!task) return;
+    if (!task || view !== "active") return;
 
     // Character triage mirrors the drawer: digits set status, `p` opens the
     // one-shot priority sequence. Modifiers and IME are ignored.
@@ -615,12 +656,34 @@ export function TaskList({
       <ul
         ref={listRef}
         aria-label="Tasks"
+        aria-keyshortcuts="J K Space"
         className="divide-y divide-[var(--ega-divider)]"
         onKeyDown={handleKeyDown}
       >
-        {visibleTasks.map((task, index) => {
+        {[...groups].map(([key, group]) => (
+          <Fragment key={key}>
+            {group.label ? (
+              <li>
+                <button type="button" aria-expanded={!collapsedGroups.includes(key)}
+                  className="flex w-full flex-wrap items-center gap-2 px-4 py-2 text-left text-sm"
+                  onClick={() => setCollapsedGroups((current) => current.includes(key)
+                    ? current.filter((item) => item !== key) : [...current, key])}>
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: group.color || "var(--ega-text-tertiary)" }} />
+                  <span className="font-medium">{group.label}</span>
+                  <span>{group.tasks.length} tasks</span>
+                  <span>{group.tasks.filter((task) => today && task.planned_for_date === today).length} planned today</span>
+                </button>
+              </li>
+            ) : null}
+            {collapsedGroups.includes(key) ? null : group.tasks.map((task) => {
           const completed = isTaskCompletedStatus(task.status);
           const selected = selectedIds.includes(task.id);
+          const inherited = task.inheritedArchive;
+          const ancestorHref = inherited?.kind === "goal"
+            ? `/goals?view=archived&goal=${inherited.id}#goal-${inherited.id}`
+            : inherited?.slug ? `/tasks/projects/${encodeURIComponent(inherited.slug)}?view=archived`
+              : "/tasks/projects?view=archived";
           const drawerHref = buildTaskDrawerLink(returnTo, task.id);
           const priority = isPriority(task.priority) ? task.priority : "medium";
           const statusValue = isTaskStatus(task.status) ? task.status : "todo";
@@ -660,7 +723,7 @@ export function TaskList({
                 router.push(drawerHref, { scroll: false });
               }}
             >
-              <input
+              {view === "active" ? <input
                 type="checkbox"
                 checked={completed}
                 disabled={isPending}
@@ -672,14 +735,14 @@ export function TaskList({
                 }
                 className="h-4 w-4 shrink-0"
                 data-testid={`task-status-${task.id}`}
-              />
-              <input
+              /> : null}
+              {inherited ? null : <input
                 type="checkbox"
                 checked={selected}
                 onChange={() => toggle(task.id)}
                 aria-label={`Select ${task.title}`}
                 className="h-4 w-4 shrink-0 opacity-60"
-              />
+              />}
 
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -701,13 +764,14 @@ export function TaskList({
                   <Badge tone="muted">
                     {task.projects?.name ?? "No project"}
                   </Badge>
-                  {view === "archived" ? <Badge tone="muted">Archived</Badge> : null}
+                  {today && task.planned_for_date === today ? <Badge tone="muted">Today</Badge> : null}
+                  {task.status === "in_progress" ? <Badge tone="muted">In progress</Badge> : null}
+                  {inherited ? (
+                    <Badge tone="muted">
+                      <Link href={ancestorHref} className="underline">Archived with {inherited.name}</Link>
+                    </Badge>
+                  ) : view === "archived" ? <Badge tone="muted">Archived</Badge> : null}
                 </div>
-                {task.description ? (
-                  <p className="line-clamp-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
-                    {task.description}
-                  </p>
-                ) : null}
                 {rowError ? (
                   <p role="alert" className="text-[length:var(--text-meta)] text-[color:var(--status-overdue)]">
                     {rowError}
@@ -771,12 +835,19 @@ export function TaskList({
                 {formatTaskToken(priority)}
               </span>
 
-              <span
+              {view === "active" ? <span
                 role="group"
                 aria-label={`Quick actions for ${task.title}`}
                 data-testid={`task-quick-actions-${task.id}`}
                 className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[var(--duration-fast)] motion-reduce:transition-none group-hover:opacity-100 group-focus-within:opacity-100 max-[761px]:opacity-100"
               >
+                {planTodayAction && task.planned_for_date !== today ? (
+                  <form action={planTodayAction}>
+                    <input type="hidden" name="taskId" value={task.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <Button type="submit" variant="ghost" size="sm">Plan today</Button>
+                  </form>
+                ) : null}
                 {timerAction && view === "active" && !completed ? (
                   <form action={timerAction} className="shrink-0">
                     <input type="hidden" name="taskId" value={task.id} />
@@ -835,9 +906,13 @@ export function TaskList({
                     <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
-              </span>
+              </span> : null}
 
-              {view === "archived" && unarchiveAction ? (
+              {view === "completed" ? (
+                <Button type="button" variant="secondary" size="sm" disabled={isPending}
+                  onClick={() => toggleComplete(task)}>Reopen</Button>
+              ) : null}
+              {view === "archived" && !inherited && unarchiveAction ? (
                 <form action={unarchiveAction} className="flex shrink-0">
                   <input type="hidden" name="taskId" value={task.id} />
                   <input type="hidden" name="returnTo" value={returnTo} />
@@ -855,10 +930,11 @@ export function TaskList({
                 </form>
               ) : null}
 
-              <span className="sr-only">Row {index + 1}</span>
             </li>
           );
-        })}
+            })}
+          </Fragment>
+        ))}
       </ul>
     </div>
   );

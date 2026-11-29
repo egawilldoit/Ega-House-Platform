@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { Plus } from "lucide-react";
 
+import { isEditableShortcutTarget, readCharacterShortcutsEnabled } from "@/lib/keyboard-shortcuts";
 import { cn } from "@/lib/utils";
 import { QUICK_TASK_EVENT } from "@/lib/workspace-events";
 
@@ -9,6 +11,7 @@ type TasksNewTaskButtonProps = {
   label?: string;
   className?: string;
   testId?: string;
+  shortcutOwnerId?: string;
   /** Icon-only rendering for dense toolbars; the label becomes the aria-label. */
   compact?: boolean;
 };
@@ -23,12 +26,29 @@ export function TasksNewTaskButton({
   label = "New task",
   className,
   testId,
+  shortcutOwnerId,
   compact = false,
 }: TasksNewTaskButtonProps) {
+  useEffect(() => {
+    if (!shortcutOwnerId) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() !== "n" || event.defaultPrevented || event.repeat ||
+          event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+          isEditableShortcutTarget(event.target) ||
+          document.querySelector('[role="dialog"], [role="menu"]') ||
+          !readCharacterShortcutsEnabled(window.localStorage, shortcutOwnerId ?? null)) return;
+      event.preventDefault();
+      window.dispatchEvent(new CustomEvent(QUICK_TASK_EVENT));
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [shortcutOwnerId]);
+
   return (
     <button
       type="button"
       aria-haspopup="dialog"
+      aria-keyshortcuts={shortcutOwnerId ? "N" : undefined}
       aria-label={compact ? label : undefined}
       data-testid={testId}
       className={cn(

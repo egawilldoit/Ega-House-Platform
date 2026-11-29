@@ -871,7 +871,7 @@ export async function getLeanTasksWorkspace(input: {
     const applyQuery = (query: TaskReadQuery) =>
       applyTaskListFilters(query, view, input.today, activeProjectId, activeGoalId, scope);
     const offset = (input.page - 1) * TASK_READ_MAX_ROWS;
-    const [rows, filteredTotal] = await Promise.all([
+    const [rows, filteredTotal, inProgressCount] = await Promise.all([
       getActiveTasksForOwner({
         supabase,
         workspace: { scope, ancestry: ancestry.value },
@@ -879,6 +879,7 @@ export async function getLeanTasksWorkspace(input: {
         offset,
       }),
       countScope(scope, applyQuery),
+      scope === "active" ? countScope("active", (query) => query.eq("status", "in_progress")) : 0,
     ]);
     if (rows.errorMessage) throw new Error(rows.errorMessage);
 
@@ -898,7 +899,7 @@ export async function getLeanTasksWorkspace(input: {
     });
     return {
       tasks, projects: projects.data, goals: visibleGoals, areas: areas.data,
-      activeProjectId, activeGoalId, view, filteredTotal,
+      activeProjectId, activeGoalId, view, filteredTotal, inProgressCount,
       page: input.page, pageSize: TASK_READ_MAX_ROWS, loadedCount: tasks.length,
       truncated: filteredTotal > tasks.length,
       hasNextPage: offset + tasks.length < filteredTotal && tasks.length > 0,

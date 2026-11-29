@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { convertInboxItemToTask, createAuthenticatedActor } from "@ega/application";
 import { SupabaseInboxRepository, SupabaseTasksRepository } from "@ega/data-access";
 
-import { archiveIdeaNote, restoreIdeaNote } from "@/lib/services/idea-note-service";
+import { archiveIdeaNote, createIdeaNote, restoreIdeaNote } from "@/lib/services/idea-note-service";
 import { requireAuthenticatedUser } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 
@@ -92,4 +92,21 @@ export async function convertTaskInboxItemAction(
 
   revalidateTaskSurfaces();
   redirect(`/tasks#task-${result.data.task.id}`);
+}
+
+export async function captureTaskInboxAction(title: string) {
+  const result = await createIdeaNote({ title });
+  if (result.errorMessage || !result.data) {
+    return { capture: null, error: result.errorMessage ?? "Unable to capture task." };
+  }
+  revalidateTaskSurfaces();
+  return { capture: { id: result.data.id, updatedAt: result.data.updated_at }, error: null };
+}
+
+export async function undoTaskInboxCaptureAction(id: string, updatedAt: string) {
+  if (!updatedAt || !Number.isFinite(Date.parse(updatedAt))) return "failure";
+  const result = await archiveIdeaNote(id, { expectedUpdatedAt: updatedAt });
+  if (result.errorMessage || !result.data) return "failure";
+  revalidateTaskSurfaces();
+  return "success";
 }

@@ -1,3 +1,4 @@
+import { isTaskStatusTransitionAllowed } from "@ega/domain";
 import { createClient } from "@/lib/supabase/server";
 import type { Tables, TablesUpdate } from "@/lib/supabase/database.types";
 import {
@@ -29,6 +30,7 @@ export type BulkTaskResult = {
   applied: number;
   results: BulkTaskOutcome[];
   undoable: boolean;
+  completion?: { previousStatus: string; expectedUpdatedAt: string };
   errorMessage: string | null;
 };
 
@@ -124,10 +126,10 @@ async function writeReceipt(
  * `updated_at` it read, so a concurrent editor produces a conflict rather than
  * a silent overwrite. Items are independent: partial success is reported, never
  * presented as all-or-nothing. Receipts are written only for operations with a
- * safe inverse (ordinary field patches excluding completion transitions).
+ * safe inverse. Row completion receipts additionally bind to the write version.
  */
 export async function bulkPatchTasksForOwner(
-  input: { taskIds: string[]; field: string; value: string },
+  input: { taskIds: string[]; field: string; value: string; receiptForCompletion?: boolean },
   options?: { supabase?: SupabaseServerClient },
 ): Promise<BulkTaskResult> {
   const supabase = await resolveSupabaseClient(options?.supabase);
@@ -157,6 +159,7 @@ export async function bulkPatchTasksForOwner(
   const results: BulkTaskOutcome[] = [];
   let receiptsWritten = 0;
   let undoEligible = 0;
+  let completion: BulkTaskResult["completion"];
 
   for (const taskId of taskIds) {
     const current = await readOwnedTask(supabase, ownerUserId, taskId);
@@ -206,9 +209,14 @@ export async function bulkPatchTasksForOwner(
     before.project_id = current.project_id;
     before.goal_id = current.goal_id;
 
+    const trackCompletion = input.receiptForCompletion && taskIds.length === 1 &&
+      input.field === "status" && input.value === "done" &&
+      isTaskStatusTransitionAllowed(current.status, "done");
+    const updatedAtIso = trackCompletion ? new Date().toISOString() : undefined;
     const { errorMessage } = await updateTaskInline(validation.data, {
       supabase,
       expectedUpdatedAt: current.updated_at,
+      updatedAtIso,
     });
 
     if (errorMessage) {
@@ -229,7 +237,7 @@ export async function bulkPatchTasksForOwner(
     );
     const undoable =
       changedKeys.length > 0 &&
-      !(input.field === "status" && isDoneTransition(current.status, input.value));
+      (trackCompletion || !(input.field === "status" && isDoneTransition(current.status, input.value)));
 
     if (undoable) {
       undoEligible += 1;
@@ -241,11 +249,15 @@ export async function bulkPatchTasksForOwner(
         beforeValues: Object.fromEntries(
           changedKeys.map((key) => [key, before[key]]),
         ) as Record<string, string | number | null>,
-        afterValues: Object.fromEntries(
-          changedKeys.map((key) => [key, after[key]]),
-        ) as Record<string, string | number | null>,
+        afterValues: {
+          ...Object.fromEntries(changedKeys.map((key) => [key, after[key]])),
+          ...(updatedAtIso ? { updated_at: updatedAtIso } : {}),
+        } as Record<string, string | number | null>,
       });
-      if (written) receiptsWritten += 1;
+      if (written) {
+        receiptsWritten += 1;
+        if (updatedAtIso) completion = { previousStatus: current.status, expectedUpdatedAt: updatedAtIso };
+      }
     }
 
     results.push({ taskId, outcome: "applied", message: null });
@@ -255,6 +267,7 @@ export async function bulkPatchTasksForOwner(
   return {
     operationId: receiptsWritten > 0 ? operationId : null,
     field: input.field,
+    ...(completion ? { completion } : {}),
     applied,
     results,
     undoable: undoEligible > 0 && receiptsWritten === undoEligible,
@@ -356,7 +369,7 @@ export type UndoTaskOutcome = {
  */
 export async function undoTaskOperationForOwner(
   operationId: string,
-  options?: { supabase?: SupabaseServerClient },
+  options?: { supabase?: SupabaseServerClient; completion?: { taskId: string; previousStatus: string; expectedUpdatedAt: string } },
 ): Promise<{ results: UndoTaskOutcome[]; errorMessage: string | null }> {
   const supabase = await resolveSupabaseClient(options?.supabase);
   const ownerUserId = await getAuthenticatedUserId(supabase);
@@ -394,6 +407,27 @@ export async function undoTaskOperationForOwner(
     }
 
     const afterValues = (receipt.after_values ?? {}) as Record<string, unknown>;
+    const beforeValues = (receipt.before_values ?? {}) as Record<string, string | number | null>;
+    const completion = options?.completion;
+    const isCompletion = afterValues.status === "done" && typeof afterValues.updated_at === "string";
+    if (isCompletion || completion) {
+      const previousStatus = beforeValues.status;
+      const validTransition = typeof previousStatus === "string" &&
+        isTaskStatusTransitionAllowed(previousStatus, "done") &&
+        isTaskStatusTransitionAllowed("done", "todo") &&
+        (previousStatus === "todo" || isTaskStatusTransitionAllowed("todo", previousStatus) ||
+          (previousStatus === "review" &&
+           isTaskStatusTransitionAllowed("todo", "in_progress") &&
+           isTaskStatusTransitionAllowed("in_progress", previousStatus)));
+      if (!isCompletion || !completion || receipt.task_id !== completion.taskId ||
+          previousStatus !== completion.previousStatus ||
+          afterValues.updated_at !== completion.expectedUpdatedAt ||
+          current.archived_at || !validTransition) {
+        results.push({ taskId: receipt.task_id, outcome: "conflict" });
+        continue;
+      }
+    }
+
     const currentByColumn: Record<string, unknown> = {
       status: current.status,
       priority: current.priority,
@@ -407,6 +441,9 @@ export async function undoTaskOperationForOwner(
     };
 
     const drifted = Object.entries(afterValues).some(([key, value]) => {
+      if (isCompletion && key === "updated_at") {
+        return typeof value !== "string" || Date.parse(current.updated_at) !== Date.parse(value);
+      }
       if (!RECEIPT_COLUMNS.has(key)) return true;
       return JSON.stringify(currentByColumn[key] ?? null) !== JSON.stringify(value ?? null);
     });
@@ -415,16 +452,15 @@ export async function undoTaskOperationForOwner(
       continue;
     }
 
-    const beforeValues = (receipt.before_values ?? {}) as Record<
-      string,
-      string | number | null
-    >;
     const update: Record<string, string | number | null> = {
       updated_at: new Date().toISOString(),
+      ...(isCompletion ? { completed_at: null } : {}),
     };
     for (const [key, value] of Object.entries(beforeValues)) {
       if (RECEIPT_COLUMNS.has(key)) update[key] = value ?? null;
     }
+    // Commit the validated reopen/restore path in one guarded write. No timer
+    // mutation or intermediate task status should escape the inverse.
     const updatePayload = update as TablesUpdate<"tasks">;
 
     const { data: updated, error: updateError } = await supabase

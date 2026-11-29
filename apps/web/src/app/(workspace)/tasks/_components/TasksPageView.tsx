@@ -11,44 +11,36 @@ import {
   updateTaskFieldDraftAction,
   bulkTaskFieldAction,
   bulkTaskArchiveAction,
+  undoTaskCompletionAction,
   quickRescheduleTaskAction,
+  planTaskForTodayAction,
 } from "@/app/(workspace)/tasks/actions";
 import { switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterPill } from "@/components/ui/filter-pill";
 import { buildTaskListUrl } from "@/lib/task-list";
-import { isTaskCompletedStatus } from "@/lib/task-domain";
 import { formatDisplayCount } from "@/lib/presentation-format";
 import type { TasksPageModel } from "../_lib/tasks-page-model";
-import { buildTaskTriageChips } from "../_lib/task-triage-chips";
 import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
 import { TASK_SUBTASK_ACTIONS } from "@/lib/task-subtask-actions";
 import { TASK_COMMENT_ACTIONS } from "@/lib/task-comment-actions";
 import { TaskFilterBar } from "./task-filter-bar";
 import { TaskList } from "./task-list";
 import { TaskInboxPanel } from "./task-inbox-panel";
-import { TaskCalendarSyncPanel } from "@/components/tasks/task-calendar-sync-panel";
-import type { CalendarSyncStatusView } from "@ega/application/calendar-sync/service";
 
-/**
- * Lean Tasks workbench.
- *
- * Three scope tabs (Active / Inbox / Archived), one four-control filter bar and
- * one semantic task list. Every edit entry point opens the canonical
- * TaskDrawerHost; the list itself only completes, selects and archives.
- */
+import { TaskCaptureBar } from "./task-capture-bar";
+import { BacklogPreparation } from "./backlog-preparation";
+
 export function TasksPageView({
   model,
   ownerId = null,
   favouriteAction,
-  calendarSyncStatus,
   calendarOAuthNotice,
 }: {
   model: TasksPageModel;
   ownerId?: string | null;
   favouriteAction?: (formData: FormData) => void | Promise<void>;
-  calendarSyncStatus?: CalendarSyncStatusView;
   calendarOAuthNotice?: { tone: "success" | "error"; message: string } | null;
 }) {
   const {
@@ -92,25 +84,6 @@ export function TasksPageView({
     parsed.view.search !== "" ||
     parsed.view.activeOnly ||
     Boolean(parsed.projectParam);
-  const triageChips =
-    activeTab === "active"
-      ? buildTaskTriageChips({
-          basePath: "/tasks",
-          filters: { ...taskUrlFilters, activeTasks: parsed.view.activeOnly },
-          activeStatus: parsed.activeStatus,
-          activeDueFilter: parsed.activeDueFilter,
-          counts: {
-            // `tasks=active` excludes completed work, so the count matches the
-            // list the chip links to.
-            active: tasks.filter((task) => !isTaskCompletedStatus(task.status)).length,
-            inProgress: model.inProgressCount,
-            overdue: model.overdueCount,
-            dueToday: model.dueTodayCount,
-            blocked: model.blockedCount,
-          },
-        })
-      : [];
-
   const emptyState = (
     <EmptyState
       icon={ListChecks}
@@ -143,13 +116,13 @@ export function TasksPageView({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {calendarSyncStatus && activeTab === "active" ? (
-        <TaskCalendarSyncPanel initialStatus={calendarSyncStatus} />
-      ) : null}
+      <Link href="/settings?tab=integrations" className="self-start text-sm underline">
+        Google Calendar settings
+      </Link>
 
       {calendarOAuthNotice ? (
         <p
-          className={calendarOAuthNotice.tone === "error" ? "feedback-block" : "feedback-block"}
+          className="feedback-block"
           role={calendarOAuthNotice.tone === "error" ? "alert" : "status"}
         >
           {calendarOAuthNotice.message}
@@ -180,33 +153,17 @@ export function TasksPageView({
             ))}
           </div>
 
-          <div
-            className="flex min-w-0 flex-wrap items-center gap-1.5"
-            data-testid="tasks-summary"
-            role="group"
-            aria-label="Task triage filters"
-          >
-            {activeTab === "active" ? (
-              triageChips.map((chip) => (
-                <FilterPill
-                  key={chip.key}
-                  href={chip.href}
-                  label={`${chip.label} ${formatDisplayCount(chip.count)}`}
-                  active={chip.active}
-                  ariaCurrent={chip.active ? "page" : undefined}
-                />
-              ))
-            ) : (
-              <span className="min-w-0 truncate text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-tertiary)]">
-                {activeTab === "inbox"
-                  ? `${formatDisplayCount(inboxIdeas.length)} captured`
-                  : `${formatDisplayCount(summary.active)} active · ${formatDisplayCount(
-                      model.inProgressCount,
-                    )} in progress · ${formatDisplayCount(model.overdueCount)} overdue`}
-              </span>
-            )}
-          </div>
         </div>
+        {activeTab === "active" && model.inProgressCount > 3 ? (
+          <p className="feedback-block m-4">
+            {model.inProgressCount} tasks are in progress.{" "}
+            <Link href="/tasks?status=in_progress" className="underline">Review work in progress</Link>
+          </p>
+        ) : null}
+        {activeTab === "active" && ownerId ? (
+          <BacklogPreparation key={ownerId} ownerId={ownerId} />
+        ) : null}
+        {activeTab === "active" || activeTab === "inbox" ? <TaskCaptureBar /> : null}
 
         {taskUpdateSuccess ? (
           <p className="feedback-block m-[18px]">{taskUpdateSuccess}</p>
@@ -238,7 +195,15 @@ export function TasksPageView({
               project={parsed.projectParam}
               due={parsed.activeDueFilter}
               projects={projects}
-              returnTo={activeTab === "archived" ? tabHref("archived") : "/tasks"}
+              returnTo={buildTaskListUrl("/tasks", {
+                tab: activeTab,
+                task: taskUrlFilters.task,
+                taskMode: taskUrlFilters.taskMode,
+              })}
+              ownerId={ownerId}
+              goal={parsed.goalParam}
+              task={taskUrlFilters.task}
+              taskMode={taskUrlFilters.taskMode}
               hasActiveFilters={hasActiveFilters}
               activeTasksOnly={parsed.view.activeOnly}
             />
@@ -258,15 +223,20 @@ export function TasksPageView({
               emptyState
             ) : (
               <TaskList
-                key={activeTab}
+                key={`${ownerId ?? "anonymous"}:${activeTab}`}
                 tasks={tasks}
                 returnTo={returnPath}
-                view={activeTab === "archived" ? "archived" : "active"}
+                view={activeTab}
+                projects={projects}
+                areas={model.areas}
+                today={model.ownerToday}
                 bulkActions={{
                   bulkFieldAction: bulkTaskFieldAction,
                   bulkArchiveAction: bulkTaskArchiveAction,
+                  undoCompletionAction: undoTaskCompletionAction,
                 }}
                 unarchiveAction={unarchiveTaskAction}
+                planTodayAction={planTaskForTodayAction}
                 timerAction={activeTab === "active" ? switchTimerAction : undefined}
                 quickRescheduleAction={quickRescheduleTaskAction}
                 commentCounts={model.commentCounts}
