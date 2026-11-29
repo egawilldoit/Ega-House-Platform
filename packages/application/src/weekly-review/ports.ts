@@ -16,7 +16,17 @@ export type WeeklyReviewRow = Readonly<{
   officialEmailSentAt: string | null;
 }>;
 
+export type WeeklyRoutineBlock = Pick<
+  import("@ega/domain").DailyWorkBlock,
+  "id" | "localDate" | "title" | "kind" | "status" | "budgetMinutes" | "endsAt" | "updatedAt" | "areaId"
+> & { areaName: string | null };
+
 export interface WeeklyReviewRepository {
+  listRoutineBlocks?(
+    actor: AuthenticatedActor,
+    weekStart: string,
+    weekEnd: string,
+  ): Promise<RepositoryResult<WeeklyRoutineBlock[]>>;
   getSavedReview(
     actor: AuthenticatedActor,
     weekStart: string,

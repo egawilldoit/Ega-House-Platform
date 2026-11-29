@@ -3,6 +3,7 @@ import type {
   RepositoryResult,
   WeeklyReviewRepository,
   WeeklyReviewRow,
+  WeeklyRoutineBlock,
   WeeklyReviewTaskRepository,
   WeeklyReviewTaskActivityRow,
   ExecutionEvidenceWindow,
@@ -71,6 +72,48 @@ function previousWeekStart(weekStart: string): string {
 
 export class SupabaseWeeklyReviewRepository implements WeeklyReviewRepository {
   constructor(private readonly supabase: SupabaseClient) {}
+
+  async listRoutineBlocks(
+    actor: AuthenticatedActor,
+    weekStart: string,
+    weekEnd: string,
+  ): Promise<RepositoryResult<WeeklyRoutineBlock[]>> {
+    const blocks: WeeklyRoutineBlock[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const result = await this.supabase.from("daily_work_blocks")
+        .select("id, local_date, title, kind, status, budget_minutes, ends_at, updated_at, area_id, area:areas!daily_work_blocks_area_owner_fk(name)")
+        .eq("owner_user_id", actor.userId).gte("local_date", weekStart).lte("local_date", weekEnd)
+        .order("local_date").order("starts_at").order("id").range(offset, offset + pageSize - 1);
+      if (result.error) return failure(result.error);
+
+      const rows = (result.data ?? []) as unknown as Array<{
+        id: string;
+        local_date: string;
+        title: string;
+        kind: WeeklyRoutineBlock["kind"];
+        status: WeeklyRoutineBlock["status"];
+        budget_minutes: number;
+        ends_at: string;
+        updated_at: string;
+        area_id: string | null;
+        area: { name: string } | null;
+      }>;
+      blocks.push(...rows.map((row) => ({
+        id: row.id,
+        localDate: row.local_date,
+        title: row.title,
+        kind: row.kind,
+        status: row.status,
+        budgetMinutes: row.budget_minutes,
+        endsAt: row.ends_at,
+        updatedAt: row.updated_at,
+        areaId: row.area_id,
+        areaName: row.area?.name ?? null,
+      })));
+      if (rows.length < pageSize) return { ok: true, value: blocks };
+    }
+  }
 
   async getSavedReview(
     actor: AuthenticatedActor,

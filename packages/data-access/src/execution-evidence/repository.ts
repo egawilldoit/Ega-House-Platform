@@ -31,7 +31,7 @@ export class SupabaseExecutionEvidenceRepository implements ExecutionEvidenceRep
   async listSessionsForWindow(
     actor: AuthenticatedActor,
     window: ExecutionEvidenceWindow,
-    options: Readonly<{ limit?: number }> = {},
+    options: Readonly<{ limit?: number | null; includeWorkBlocks?: boolean }> = {},
   ): Promise<RepositoryResult<ExecutionEvidenceSessionRow[]>> {
     const limit = options.limit ?? 2000;
 
@@ -45,26 +45,37 @@ export class SupabaseExecutionEvidenceRepository implements ExecutionEvidenceRep
       return { ok: false, error: { code: "unknown" } };
     }
     const safeStartIso = window.startIso;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const query: any = this.supabase
+    const attributionColumns = options.includeWorkBlocks
+      ? ", work_block_id, block:daily_work_blocks!task_sessions_work_block_owner_fk(title, area_id, area:areas!daily_work_blocks_area_owner_fk(name))"
+      : "";
+    const buildQuery = () => this.supabase
       .from("task_sessions")
       .select(
-        "id, task_id, started_at, ended_at, duration_seconds, tasks(id, title, project_id, goal_id, estimate_minutes, projects(id, name), goals(id, title))",
+        `id, task_id, started_at, ended_at, duration_seconds, tasks(id, title, project_id, goal_id, estimate_minutes, projects(id, name), goals(id, title))${attributionColumns}`,
       )
       .eq("owner_user_id", actor.userId)
       .lt("started_at", window.endIso)
       .or(`ended_at.is.null,ended_at.gte.${safeStartIso}`)
       .order("started_at", { ascending: true })
       .order("task_id", { ascending: true })
-      .limit(limit);
+      .order("id", { ascending: true });
 
-    const result = await query;
-
-    if (result.error) {
-      return { ok: false, error: sanitizeSupabaseError(result.error) };
+    const rows: Row[] = [];
+    if (options.limit === null) {
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const page = await buildQuery().range(offset, offset + pageSize - 1);
+        if (page.error) return { ok: false, error: sanitizeSupabaseError(page.error) };
+        const pageRows = (page.data ?? []) as unknown as Row[];
+        rows.push(...pageRows);
+        if (pageRows.length < pageSize) break;
+      }
+    } else {
+      const result = await buildQuery().limit(limit);
+      if (result.error) return { ok: false, error: sanitizeSupabaseError(result.error) };
+      rows.push(...((result.data ?? []) as unknown as Row[]));
     }
 
-    const rows = (result.data ?? []) as Row[];
     const mapped: ExecutionEvidenceSessionRow[] = rows.map((row) => {
       const tasks = row.tasks as
         | {
@@ -79,7 +90,12 @@ export class SupabaseExecutionEvidenceRepository implements ExecutionEvidenceRep
         | null
         | undefined;
 
+      const block = row.block as { title: string; area_id: string | null; area: { name: string } | null } | null | undefined;
       return {
+        ...(options.includeWorkBlocks ? {
+          work_block_id: typeof row.work_block_id === "string" ? row.work_block_id : null,
+          workBlock: block ? { title: block.title, areaId: block.area_id, areaName: block.area?.name ?? null } : null,
+        } : {}),
         id: row.id !== undefined && row.id !== null ? String(row.id) : undefined,
         task_id: String(row.task_id),
         started_at: String(row.started_at),
