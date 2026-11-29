@@ -1,5 +1,5 @@
 import { expect, test, ownerClient } from "./disposable-fixtures";
-import type { Request } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import { getPwaOwners, signInPwaOwner } from "./pwa-fixtures";
 
@@ -92,17 +92,27 @@ test("two timer clients reconcile a competing start and safely retry an old stop
   const project = await client.from("projects").select("id").single();
   expect(project.error).toBeNull();
   if (!project.data) throw new Error("Fixture project is missing.");
-  const task = await client.from("tasks").insert({ project_id: project.data.id, owner_user_id: owners.ownerA.id, title: "E2E timer concurrency", status: "todo" }).select("id").single();
+  const taskTitle = "E2E timer concurrency";
+  const task = await client.from("tasks").insert({ project_id: project.data.id, owner_user_id: owners.ownerA.id, title: taskTitle, status: "todo" }).select("id").single();
   expect(task.error).toBeNull();
   if (!task.data) throw new Error("Fixture task is missing.");
+  const taskId = task.data.id;
+  async function selectTimerTask(browserPage: Page) {
+    const picker = browserPage.getByRole("combobox", { name: "Task", exact: true });
+    await picker.fill(taskTitle);
+    await picker.press("Escape");
+    const startForm = browserPage.locator("form").filter({ has: picker });
+    await expect(startForm.locator('input[name="taskId"]')).toHaveValue(taskId);
+  }
+
   await signInPwaOwner(page, owners.ownerA, "/timer");
   const other = await context.newPage();
   let releaseStart = () => {};
   const startGate = new Promise<void>(resolve => { releaseStart = resolve; });
   try {
     await other.goto("/timer");
-    await page.getByLabel("Select task", { exact: true }).selectOption(task.data.id);
-    await other.getByLabel("Select task", { exact: true }).selectOption(task.data.id);
+    await selectTimerTask(page);
+    await selectTimerTask(other);
     // Submit from an idle second client, then let the first commit before the
     // delayed request arrives. This deterministically exercises stale-client recovery.
     await other.route("**/timer", async route => {
@@ -126,9 +136,10 @@ test("two timer clients reconcile a competing start and safely retry an old stop
     await expect(other.locator('input[name="sessionId"]').first()).toHaveValue(firstId);
 
     let stoppedRequest: Request | undefined;
+    const matchesTimerPath = (url: URL) => url.pathname === "/timer";
     let stopResponseLost = () => {};
     const lostResponse = new Promise<void>(resolve => { stopResponseLost = resolve; });
-    await page.route("**/timer", async route => {
+    await page.route(matchesTimerPath, async route => {
       if (route.request().method() !== "POST") { await route.continue(); return; }
       stoppedRequest = route.request();
       await route.fetch(); // The real stop commits; only its response is lost.
@@ -141,7 +152,7 @@ test("two timer clients reconcile a competing start and safely retry an old stop
       return result.data?.ended_at;
     }).toBeTruthy();
     await lostResponse;
-    await page.unroute("**/timer");
+    await page.unroute(matchesTimerPath);
     if (!stoppedRequest) throw new Error("The real stop action was not captured.");
     const stopUrl = stoppedRequest.url();
     const headers = await stoppedRequest.allHeaders();
@@ -169,7 +180,7 @@ test("two timer clients reconcile a competing start and safely retry an old stop
     await retryOldStop();
     await page.reload();
     await expect(page.getByRole("button", { name: "Stop session", exact: true })).toHaveCount(0);
-    await page.getByLabel("Select task", { exact: true }).selectOption(task.data.id);
+    await selectTimerTask(page);
     await page.getByRole("button", { name: "Start session", exact: true }).click();
     await expect(page.getByRole("button", { name: "Stop session", exact: true })).toBeVisible();
     const second = await client.from("task_sessions").select("id,ended_at").is("ended_at", null).single();
