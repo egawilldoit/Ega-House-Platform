@@ -176,6 +176,7 @@ test("money routes require a verified bearer token", async () => {
   const app = makeApp(new FakeSupabase());
   for (const [method, path] of [
     ["GET", "/api/money/state"],
+    ["GET", "/api/money/state?projection=cockpit"],
     ["POST", "/api/money/periods"],
     ["PATCH", `/api/money/periods/${PERIOD_ID}/settings`],
   ] as const) {
@@ -202,6 +203,22 @@ test("GET /api/money/state reports local today without inventing a period", asyn
   assert.equal(body.opening.status, "unknown");
   assert.equal(body.cash.available, false);
   assert.equal(body.dateResolution.basis, "local_today_no_period");
+  assert.equal(Object.hasOwn(body, "projection"), false);
+
+  const optedIn = await makeApp(new FakeSupabase()).request("/api/money/state?projection=cockpit", {
+    headers: AUTH,
+  });
+  assert.equal(optedIn.status, 200);
+  const { projection, ...unchanged } = await optedIn.json();
+  assert.deepEqual(unchanged, body);
+  const unavailable = { available: false, reason: "no_tracking_period" };
+  assert.deepEqual(projection, {
+    cutoffDate: body.dateResolution.projectionCutoffDate,
+    availableSpend: unavailable,
+    dailyAllowance: unavailable,
+    dailyRemaining: unavailable,
+    historicalDailyReference: false,
+  });
 });
 
 test("POST /api/money/periods creates through the atomic RPC with 201", async () => {

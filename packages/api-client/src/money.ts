@@ -159,6 +159,7 @@ export function createMoneyApi(http: HttpClient): MoneyApi {
           periodId: query?.periodId?.trim() || undefined,
           date: query?.date?.trim() || undefined,
           mode: query?.mode ?? undefined,
+          projection: query?.projection,
         },
       });
     },

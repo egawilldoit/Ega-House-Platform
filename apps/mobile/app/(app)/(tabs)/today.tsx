@@ -583,6 +583,7 @@ export default function TodayScreen() {
               errorMessage={healthQuery.isError ? (healthQuery.error instanceof Error ? healthQuery.error.message : "Unable to load workload snapshot.") : null}
             />
 
+            <Button title="Open Money" variant="secondary" onPress={() => router.push('/money')} />
             <TodayQuickActions localDate={today.date} timezone={today.timezone ?? 'UTC'} />
 
             {actionError ? (

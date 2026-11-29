@@ -176,9 +176,25 @@ export type GetMoneyStateQuery = Readonly<{
   periodId?: string | null;
   date?: string | null;
   mode?: MoneyStateMode | null;
+  projection?: "cockpit";
 }>;
 
-export type GetMoneyStateResponse = Readonly<{ ok: true } & MoneyStateDto>;
+export type MoneyCockpitProjectionDto = Readonly<{
+  cutoffDate: string;
+  availableSpend: MoneyCockpitMetricDto;
+  dailyAllowance: MoneyCockpitMetricDto;
+  historicalDailyReference: boolean;
+  dailyRemaining: MoneyCockpitMetricDto;
+}>;
+
+export type MoneyCockpitMetricDto =
+  | Readonly<{ available: true; amountMinor: number }>
+  | Readonly<{ available: false; reason: string }>;
+
+export type GetMoneyStateResponse = Readonly<{
+  ok: true;
+  projection?: MoneyCockpitProjectionDto;
+} & MoneyStateDto>;
 
 export type MoneyOpeningRequest = Readonly<{
   amountMinor: number;
