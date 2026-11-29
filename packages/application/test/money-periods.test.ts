@@ -24,12 +24,6 @@ const ACTOR = createAuthenticatedActor("owner-money");
 const OTHER = createAuthenticatedActor("owner-other");
 const NOW = new Date("2026-11-11T12:00:00.000Z");
 
-function addDays(date: string, days: number): string {
-  const value = new Date(`${date}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
 test("rebases a day-start baseline through the explicit use case", async () => {
   let calls = 0;
   const result = await rebaseMoneyDayStartBaseline(ACTOR, {

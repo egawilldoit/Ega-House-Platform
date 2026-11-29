@@ -1,7 +1,7 @@
 # MONEY-001-A F04 — Period continuity design
 
 Status: implemented on `feat/money-001-core-ux`
-(migration `0112_money_001_a_period_continuity`). No production migration or
+(migration `0114_money_001_a_period_continuity`). No production migration or
 deployment is part of this patch. The disposable continuity, optional-close and
 MONEY-10 rollover proofs pass against the disposable PostgreSQL cluster; see
 `money-10-rollover.md` for the verification record.

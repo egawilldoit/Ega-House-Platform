@@ -20,10 +20,10 @@ integrated.
   bridge/variance rows, the single-transaction rollover function,
   `money_rollover_close_snapshot_summary`, and the ledger correction trigger.
   Journal position `0107` follows MONEY-09's `0104`–`0106` migrations.
-- `drizzle/0111_money_11_optional_close_rollover.sql`: optional close, reviewed
+- `drizzle/0113_money_11_optional_close_rollover.sql`: optional close, reviewed
   finalization with retained unverified-day evidence, and the finalization
   variant of the atomic rollover RPC.
-- `drizzle/0112_money_001_a_period_continuity.sql`: the `superseded` lifecycle,
+- `drizzle/0114_money_001_a_period_continuity.sql`: the `superseded` lifecycle,
   the controlled `money_continue_period` RPC, the atomic
   `money_record_routine_movement` continue-and-insert path, the guard/transition
   extensions, rollover adoption of an already-continued successor, and the
@@ -190,7 +190,7 @@ integrated.
   receipts replay and explicit `true` conflicts, and an out-of-cutoff
   carry-forward is refused before any receipt.
 - The disposable PostgreSQL proofs pass against `pg17dev` (all 105 migrations
-  through `0112_money_001_a_period_continuity`):
+  through `0114_money_001_a_period_continuity`):
   `money-001-a-period-continuity-verify.mjs` (continuation through the atomic
   routine RPC, future-date refusal, direct continuation-grant denial, routine
   backfill, concurrent routine writes converging on one successor,
@@ -215,7 +215,7 @@ integrated.
 
 ### Earlier MONEY-09/MONEY-10 proof runs (before the continuity slice was added)
 - Full migration journal applied cleanly to a disposable PostgreSQL cluster
-  (all entries through `0111_money_11_optional_close_rollover`), including the
+  (all entries through `0113_money_11_optional_close_rollover`), including the
   MONEY-001-A finalization rules and the `money-001-a-optional-close-rollover-verify.mjs`
   proof.
 - `scripts/db/money-10-rollover-verify.mjs` passed against that cluster. It
