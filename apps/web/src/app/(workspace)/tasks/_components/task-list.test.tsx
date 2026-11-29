@@ -37,7 +37,6 @@ import type { BulkTaskResult } from "@/lib/services/task-bulk-service";
 import type { TaskRecord } from "@/lib/services/task-service";
 import { ToastProvider } from "@/components/ui/toast-provider";
 import { TaskList } from "./task-list";
-
 function buildTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
     id: "task-1",
@@ -105,6 +104,13 @@ async function render(
     bulkArchiveAction = vi.fn(async () => applied("archive")),
     unarchiveAction = vi.fn(),
     timerAction,
+    quickRescheduleAction = vi.fn(async () => ({
+      errorMessage: null,
+      successMessage: "Due date set to May 2, 2026.",
+      date: "2026-05-02",
+    })),
+    commentCounts,
+    ownerId = "owner-1",
   }: {
     view?: "active" | "archived";
     bulkFieldAction?: (input: {
@@ -120,6 +126,17 @@ async function render(
     }) => Promise<BulkTaskResult>;
     unarchiveAction?: (formData: FormData) => void | Promise<void>;
     timerAction?: (formData: FormData) => void | Promise<void>;
+    quickRescheduleAction?: (input: {
+      taskId: string;
+      preset: "today" | "tomorrow" | "next_week";
+      returnTo?: string;
+    }) => Promise<{
+      errorMessage: string | null;
+      successMessage: string | null;
+      date: string | null;
+    }>;
+    commentCounts?: Record<string, number>;
+    ownerId?: string | null;
   } = {},
 ) {
   await act(async () => {
@@ -132,16 +149,40 @@ async function render(
           bulkActions={{ bulkFieldAction, bulkArchiveAction }}
           unarchiveAction={unarchiveAction}
           timerAction={timerAction}
+          quickRescheduleAction={quickRescheduleAction}
+          commentCounts={commentCounts}
+          ownerId={ownerId}
         />
       </ToastProvider>,
     );
   });
-  return { bulkFieldAction, bulkArchiveAction, unarchiveAction };
+  return {
+    bulkFieldAction,
+    bulkArchiveAction,
+    unarchiveAction,
+    quickRescheduleAction,
+  };
 }
 
 function click(element: Element) {
   return act(async () => {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+}
+
+// Radix opens on a cancelable primary click and dismisses on pointerdown.
+function pointerClick(element: Element) {
+  return act(async () => {
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }),
+    );
+  });
+}
+
+async function pressRow(row: HTMLElement, key: string) {
+  await act(async () => {
+    row.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -443,5 +484,260 @@ describe("TaskList", () => {
       "Scheduled time block (calendar sync off)",
     );
     expect(container.textContent).not.toContain("No due date");
+  });
+
+  it("exposes an accessible hover/focus quick-action cluster without opening the drawer", async () => {
+    await render([buildTask()], { timerAction: vi.fn() });
+
+    const cluster = container.querySelector<HTMLElement>(
+      '[data-testid="task-quick-actions-task-1"]',
+    );
+    expect(cluster).not.toBeNull();
+    expect(cluster?.getAttribute("role")).toBe("group");
+    expect(cluster?.getAttribute("aria-label")).toBe(
+      "Quick actions for Draft weekly execution review",
+    );
+    // Hidden until row hover or keyboard focus, always visible on touch widths.
+    expect(cluster?.className).toContain("opacity-0");
+    expect(cluster?.className).toContain("group-hover:opacity-100");
+    expect(cluster?.className).toContain("group-focus-within:opacity-100");
+    expect(cluster?.className).toContain("max-[761px]:opacity-100");
+
+    // Four fast actions: timer, reschedule, status, archive.
+    expect(
+      cluster?.querySelector('[data-testid="task-start-timer-task-1"]'),
+    ).not.toBeNull();
+    expect(
+      cluster
+        ?.querySelector('button[aria-label="Reschedule Draft weekly execution review"]')
+        ?.getAttribute("aria-haspopup"),
+    ).toBe("listbox");
+    expect(
+      cluster?.querySelector('button[aria-label^="Change status for"]'),
+    ).not.toBeNull();
+    expect(
+      cluster?.querySelector('[data-testid="task-archive-task-1"]'),
+    ).not.toBeNull();
+  });
+
+  it("submits only the relative reschedule preset so the server owns the date", async () => {
+    const { quickRescheduleAction } = await render([buildTask()]);
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reschedule Draft weekly execution review"]',
+    )!;
+    await pointerClick(trigger);
+
+    const tomorrow = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ).find((option) => option.textContent?.includes("Tomorrow"));
+    expect(tomorrow).not.toBeUndefined();
+    await pointerClick(tomorrow!);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // No client-computed date field: the action resolves it server-side.
+    expect(quickRescheduleAction).toHaveBeenCalledWith({
+      taskId: "task-1",
+      preset: "tomorrow",
+      returnTo: "/tasks?view=active",
+    });
+    expect(container.querySelector('[data-testid="task-list-message"]')?.textContent).toContain(
+      "Due date set to May 2, 2026.",
+    );
+  });
+
+  it("writes a status chosen from the row menu through the authorized field path", async () => {
+    const { bulkFieldAction } = await render([buildTask()]);
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Change status for"]',
+    )!;
+    await pointerClick(trigger);
+
+    const inProgress = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ).find((option) => option.textContent?.includes("In progress"));
+    expect(inProgress).not.toBeUndefined();
+    await pointerClick(inProgress!);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(bulkFieldAction).toHaveBeenCalledWith({
+      taskIds: ["task-1"],
+      field: "status",
+      value: "in_progress",
+      returnTo: "/tasks?view=active",
+    });
+  });
+
+  it("refuses Blocked from the row menu without a blocked reason", async () => {
+    const { bulkFieldAction } = await render([buildTask()]);
+
+    await pointerClick(
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label^="Change status for"]',
+      )!,
+    );
+    const blocked = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ).find((option) => option.textContent?.includes("Blocked"));
+    await pointerClick(blocked!);
+
+    expect(bulkFieldAction).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="task-list-message"]')?.textContent).toContain(
+      "Add a blocked reason",
+    );
+  });
+
+  it("archives a single row from its quick action", async () => {
+    const { bulkArchiveAction } = await render([buildTask()]);
+
+    await click(
+      container.querySelector('[data-testid="task-archive-task-1"]')!,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(bulkArchiveAction).toHaveBeenCalledWith({
+      taskIds: ["task-1"],
+      archived: true,
+      returnTo: "/tasks?view=active",
+    });
+    expect(container.querySelector('[data-testid="task-list-message"]')?.textContent).toContain(
+      "Task archived: Draft weekly execution review",
+    );
+  });
+
+  it("moves row focus with j/k as well as ArrowDown/ArrowUp", async () => {
+    await render([
+      buildTask({ id: "task-1" }),
+      buildTask({ id: "task-2", title: "Second task" }),
+    ]);
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-task-row]"),
+    );
+
+    rows[0].focus();
+    await pressRow(rows[0], "j");
+    expect(document.activeElement).toBe(rows[1]);
+    expect(rows[1].className).toContain("focus:outline-2");
+
+    await pressRow(rows[1], "k");
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
+  it("starts j/k navigation from the page unless an editable control owns focus", async () => {
+    await render([
+      buildTask({ id: "task-1" }),
+      buildTask({ id: "task-2", title: "Second task" }),
+    ]);
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-task-row]"),
+    );
+
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "j", bubbles: true }),
+      );
+    });
+    expect(document.activeElement).toBe(rows[0]);
+
+    // A page-level editable control keeps its own keyboard.
+    rows[0].blur();
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
+
+  it("sets status with 1–5 on the focused row", async () => {
+    const { bulkFieldAction } = await render([buildTask({ status: "todo" })]);
+    const row = container.querySelector<HTMLElement>("[data-task-row]")!;
+    row.focus();
+
+    await pressRow(row, "2");
+    expect(bulkFieldAction).toHaveBeenCalledWith({
+      taskIds: ["task-1"],
+      field: "status",
+      value: "in_progress",
+      returnTo: "/tasks?view=active",
+    });
+
+    vi.mocked(bulkFieldAction).mockClear();
+    await pressRow(row, "5");
+    // Blocked needs a reason, so the guard reports instead of writing.
+    expect(bulkFieldAction).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="task-list-message"]')?.textContent).toContain(
+      "Add a blocked reason",
+    );
+  });
+
+  it("sets priority with p then 1–4 on the focused row", async () => {
+    const { bulkFieldAction } = await render([buildTask({ priority: "high" })]);
+    const row = container.querySelector<HTMLElement>("[data-task-row]")!;
+    row.focus();
+
+    await pressRow(row, "p");
+    expect(container.querySelector('[data-testid="task-list-message"]')?.textContent).toContain(
+      "Priority: press 1 low",
+    );
+
+    await pressRow(row, "4");
+    expect(bulkFieldAction).toHaveBeenCalledWith({
+      taskIds: ["task-1"],
+      field: "priority",
+      value: "urgent",
+      returnTo: "/tasks?view=active",
+    });
+  });
+
+  it("never fires character triage while an editable target owns the key", async () => {
+    const { bulkFieldAction } = await render([buildTask()]);
+    const list = container.querySelector("ul")!;
+
+    for (const tag of ["input", "textarea", "select"]) {
+      const control = document.createElement(tag);
+      list.append(control);
+      await pressRow(control, "2");
+      await pressRow(control, "p");
+      control.remove();
+    }
+
+    const editable = document.createElement("div");
+    Object.defineProperty(editable, "isContentEditable", { value: true });
+    list.append(editable);
+    await pressRow(editable, "1");
+    editable.remove();
+
+    expect(bulkFieldAction).not.toHaveBeenCalled();
+  });
+
+  it("shows a comment count badge only when the row has comments", async () => {
+    await render([buildTask()], { commentCounts: {} });
+    expect(
+      container.querySelector('[data-testid="task-comments-task-1"]'),
+    ).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render([buildTask()], { commentCounts: { "task-1": 3 } });
+
+    const badge = container.querySelector(
+      '[data-testid="task-comments-task-1"]',
+    );
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toContain("3");
+    expect(badge?.getAttribute("title")).toBe("3 comments");
   });
 });

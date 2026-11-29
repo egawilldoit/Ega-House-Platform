@@ -11,6 +11,7 @@ import {
   updateTaskFieldDraftAction,
   bulkTaskFieldAction,
   bulkTaskArchiveAction,
+  quickRescheduleTaskAction,
 } from "@/app/(workspace)/tasks/actions";
 import { switchTimerAction } from "@/app/(workspace)/timer/actions";
 import { Card } from "@/components/ui/card";
@@ -255,6 +256,9 @@ export function TasksPageView({
                 }}
                 unarchiveAction={unarchiveTaskAction}
                 timerAction={activeTab === "active" ? switchTimerAction : undefined}
+                quickRescheduleAction={quickRescheduleTaskAction}
+                commentCounts={model.commentCounts}
+                ownerId={ownerId}
                 taskUpdateTaskId={taskUpdateTaskId}
                 taskUpdateError={taskUpdateError}
               />

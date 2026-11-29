@@ -1,20 +1,44 @@
 "use client";
 
-import { useCallback, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArchiveRestore, CalendarDays, Check, Play, RotateCcw } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  CalendarClock,
+  CalendarDays,
+  Check,
+  MessageSquare,
+  Play,
+  RotateCcw,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PriorityIcon } from "@/components/ui/priority-icon";
-import { StatusIcon } from "@/components/ui/status-icon";
+import { PropertyPill } from "@/components/ui/property-pill";
+import type { MenuListItem } from "@/components/ui/menu-list";
+import { StatusIcon, taskStatusLabel } from "@/components/ui/status-icon";
 import { TaskDueDateLabel } from "@/components/tasks/task-due-date-label";
 import { useUndoToast } from "@/components/ui/use-undo-toast";
 import { formatTaskScheduleSummary } from "@/lib/calendar-schedule-draft";
 import { useDisplayTimezone } from "@/lib/hooks/use-display-timezone";
+import {
+  SHORTCUT_SEQUENCE_TIMEOUT_MS,
+  TASK_PRIORITY_KEY_MAP,
+  TASK_PRIORITY_SEQUENCE,
+  TASK_STATUS_KEY_MAP,
+  isEditableShortcutTarget,
+  readCharacterShortcutsEnabled,
+} from "@/lib/keyboard-shortcuts";
 import { buildTaskDrawerLink } from "@/lib/task-drawer-url";
+import {
+  TASK_QUICK_RESCHEDULE_OPTIONS,
+  isTaskQuickReschedulePreset,
+  type TaskQuickReschedulePreset,
+} from "@/lib/task-quick-reschedule";
 import type { BulkTaskResult } from "@/lib/services/task-bulk-service";
 import type { TaskRecord } from "@/lib/services/task-service";
 import {
@@ -39,6 +63,18 @@ type TaskListBulkActions = {
   }) => Promise<BulkTaskResult>;
 };
 
+export type QuickRescheduleActionResult = {
+  errorMessage: string | null;
+  successMessage: string | null;
+  date: string | null;
+};
+
+type QuickRescheduleAction = (input: {
+  taskId: string;
+  preset: TaskQuickReschedulePreset;
+  returnTo?: string;
+}) => Promise<QuickRescheduleActionResult>;
+
 type TaskListProps = {
   tasks: TaskRecord[];
   returnTo: string;
@@ -47,6 +83,12 @@ type TaskListProps = {
   unarchiveAction?: (formData: FormData) => void | Promise<void>;
   /** One-click ▶ start; the timer action switches any running session. */
   timerAction?: (formData: FormData) => void | Promise<void>;
+  /** Row quick reschedule; the server resolves the owner-local date. */
+  quickRescheduleAction: QuickRescheduleAction;
+  /** Owner-scoped comment counts for the loaded rows. */
+  commentCounts?: Record<string, number>;
+  /** Owner for the character-shortcut preference. */
+  ownerId?: string | null;
   taskUpdateTaskId?: string | null;
   taskUpdateError?: string | null;
 };
@@ -61,6 +103,20 @@ function summarize(result: BulkTaskResult) {
     result.applied === 1 ? "1 task updated." : `${result.applied} tasks updated.`;
   return failed > 0 ? `${base} ${failed} could not be updated.` : base;
 }
+
+/** The drawer's explicit status map supplies the row menu's shortcut hints. */
+const STATUS_MENU_ITEMS: MenuListItem[] = Object.entries(TASK_STATUS_KEY_MAP).map(
+  ([key, status]) => ({
+    id: status,
+    label: taskStatusLabel(status),
+    description: key,
+    icon: <StatusIcon status={status} decorative />,
+  }),
+);
+
+const RESCHEDULE_MENU_ITEMS: MenuListItem[] = TASK_QUICK_RESCHEDULE_OPTIONS.map(
+  (option) => ({ id: option.id, label: option.label }),
+);
 
 /**
  * Lean, semantic task list.
@@ -78,6 +134,9 @@ export function TaskList({
   bulkActions,
   unarchiveAction,
   timerAction,
+  quickRescheduleAction,
+  commentCounts = {},
+  ownerId = null,
   taskUpdateTaskId = null,
   taskUpdateError = null,
 }: TaskListProps) {
@@ -85,8 +144,15 @@ export function TaskList({
   const accountTimeZone = useDisplayTimezone();
   const { showUndo } = useUndoToast();
   const listRef = useRef<HTMLUListElement | null>(null);
+  const prioritySequenceRef = useRef<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  // Owner-scoped preference for character shortcuts that mutate data (WCAG 2.2).
+  const [shortcutsEnabled] = useState(() =>
+    typeof window === "undefined"
+      ? true
+      : readCharacterShortcutsEnabled(window.localStorage, ownerId),
+  );
   // Tasks completed from this list leave it immediately. Hiding is keyed by the
   // list URL so a completed task only disappears from the query it was
   // completed in; the Undo toast owns the inverse.
@@ -240,10 +306,142 @@ export function TaskList({
     );
   }, [bulkActions, returnTo, runBulk, selectedVisibleIds, view]);
 
+  /**
+   * One authorized field write for a single row, shared by the status menu and
+   * the list keyboard shortcuts so both report the server's real outcome.
+   */
+  const setTaskField = useCallback(
+    (task: TaskRecord, field: "status" | "priority", value: string) => {
+      runBulk(
+        () =>
+          bulkActions.bulkFieldAction({
+            taskIds: [task.id],
+            field,
+            value,
+            returnTo,
+          }),
+        false,
+      );
+    },
+    [bulkActions, returnTo, runBulk],
+  );
+
+  const setTaskStatus = useCallback(
+    (task: TaskRecord, status: string) => {
+      if (status === task.status) return;
+      if (status === "blocked" && !task.blocked_reason) {
+        setMessage("Add a blocked reason in the task drawer before marking it blocked.");
+        return;
+      }
+      setTaskField(task, "status", status);
+    },
+    [setTaskField],
+  );
+
+  const setTaskPriority = useCallback(
+    (task: TaskRecord, priority: TaskPriority) => {
+      if (priority === task.priority) return;
+      setTaskField(task, "priority", priority);
+    },
+    [setTaskField],
+  );
+
+  const rescheduleRow = useCallback(
+    (task: TaskRecord, preset: TaskQuickReschedulePreset) => {
+      setMessage(null);
+      startTransition(async () => {
+        const result = await quickRescheduleAction({
+          taskId: task.id,
+          preset,
+          returnTo,
+        });
+        setMessage(
+          result.errorMessage ??
+            result.successMessage ??
+            `Task rescheduled: ${task.title}`,
+        );
+        if (!result.errorMessage) router.refresh();
+      });
+    },
+    [quickRescheduleAction, returnTo, router],
+  );
+
+  const archiveRow = useCallback(
+    (task: TaskRecord) => {
+      setMessage(null);
+      startTransition(async () => {
+        const result = await bulkActions.bulkArchiveAction({
+          taskIds: [task.id],
+          archived: true,
+          returnTo,
+        });
+        if (result.applied === 0) {
+          setMessage(result.errorMessage ?? summarize(result));
+          return;
+        }
+        setMessage(`Task archived: ${task.title}`);
+        router.refresh();
+      });
+    },
+    [bulkActions, returnTo, router],
+  );
+
+  useEffect(
+    () => () => {
+      if (prioritySequenceRef.current !== null) {
+        window.clearTimeout(prioritySequenceRef.current);
+        prioritySequenceRef.current = null;
+      }
+    },
+    [],
+  );
+
   const focusRow = (index: number) => {
+    // Moving rows cancels a pending `p` sequence so the next digit cannot set
+    // the priority of a different task.
+    if (prioritySequenceRef.current !== null) {
+      window.clearTimeout(prioritySequenceRef.current);
+      prioritySequenceRef.current = null;
+    }
     const rows = listRef.current?.querySelectorAll<HTMLElement>("[data-task-row]");
-    rows?.[index]?.focus();
+    const row = rows?.[index];
+    if (!row) return;
+    // Programmatic focus after j/k must not leave the row off screen.
+    row.focus();
+    row.scrollIntoView?.({ block: "nearest" });
   };
+
+  // j/k start list navigation from the page, not only from an already focused
+  // row. Editable controls and modal/menu scopes keep their own keyboard.
+  useEffect(() => {
+    const handleWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+      if (event.key !== "j" && event.key !== "k") return;
+      if (isEditableShortcutTarget(event.target)) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body) return;
+      if (
+        typeof document !== "undefined" &&
+        document.querySelector("[role='dialog'], [role='menu'], [role='listbox']")
+      ) {
+        return;
+      }
+
+      const rows = Array.from(
+        listRef.current?.querySelectorAll<HTMLElement>("[data-task-row]") ?? [],
+      );
+      if (rows.length === 0) return;
+
+      event.preventDefault();
+      const row = event.key === "j" ? rows[0] : rows[rows.length - 1];
+      row.focus();
+      row.scrollIntoView?.({ block: "nearest" });
+    };
+
+    window.addEventListener("keydown", handleWindowKeyDown);
+    return () => window.removeEventListener("keydown", handleWindowKeyDown);
+  }, []);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
     const target = event.target as HTMLElement;
@@ -258,12 +456,14 @@ export function TaskList({
     const index = rows.indexOf(target);
     if (index === -1) return;
 
-    if (event.key === "ArrowDown") {
+    const task = visibleTasks[index];
+
+    if (event.key === "ArrowDown" || event.key === "j") {
       event.preventDefault();
       focusRow(Math.min(index + 1, rows.length - 1));
       return;
     }
-    if (event.key === "ArrowUp") {
+    if (event.key === "ArrowUp" || event.key === "k") {
       event.preventDefault();
       focusRow(Math.max(index - 1, 0));
       return;
@@ -280,16 +480,56 @@ export function TaskList({
     }
     if (event.key === " ") {
       event.preventDefault();
-      const task = visibleTasks[index];
       if (task) toggle(task.id);
       return;
     }
     if (event.key === "Enter") {
-      const task = visibleTasks[index];
       if (task) {
         event.preventDefault();
         router.push(buildTaskDrawerLink(returnTo, task.id), { scroll: false });
       }
+      return;
+    }
+    if (!task) return;
+
+    // Character triage mirrors the drawer: digits set status, `p` opens the
+    // one-shot priority sequence. Modifiers and IME are ignored.
+    if (
+      !shortcutsEnabled ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.nativeEvent.isComposing ||
+      event.key.length !== 1
+    ) {
+      return;
+    }
+
+    if (prioritySequenceRef.current !== null) {
+      const priority =
+        TASK_PRIORITY_KEY_MAP[event.key as keyof typeof TASK_PRIORITY_KEY_MAP];
+      window.clearTimeout(prioritySequenceRef.current);
+      prioritySequenceRef.current = null;
+      if (priority) {
+        event.preventDefault();
+        setTaskPriority(task, priority);
+      }
+      return;
+    }
+
+    if (event.key.toLowerCase() === TASK_PRIORITY_SEQUENCE) {
+      event.preventDefault();
+      prioritySequenceRef.current = window.setTimeout(() => {
+        prioritySequenceRef.current = null;
+      }, SHORTCUT_SEQUENCE_TIMEOUT_MS);
+      setMessage("Priority: press 1 low, 2 medium, 3 high or 4 urgent.");
+      return;
+    }
+
+    const status = TASK_STATUS_KEY_MAP[event.key as keyof typeof TASK_STATUS_KEY_MAP];
+    if (status) {
+      event.preventDefault();
+      setTaskStatus(task, status);
     }
   };
 
@@ -383,6 +623,8 @@ export function TaskList({
           const selected = selectedIds.includes(task.id);
           const drawerHref = buildTaskDrawerLink(returnTo, task.id);
           const priority = isPriority(task.priority) ? task.priority : "medium";
+          const statusValue = isTaskStatus(task.status) ? task.status : "todo";
+          const commentCount = commentCounts[task.id] ?? 0;
           const rowError =
             taskUpdateTaskId === task.id ? taskUpdateError : null;
           const scheduleSummary = formatTaskScheduleSummary(
@@ -404,7 +646,7 @@ export function TaskList({
               data-row-done={completed || undefined}
               data-selected={selected || undefined}
               tabIndex={0}
-              className="group flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] py-2.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
+              className="group flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] py-2.5 focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
               onClick={(event) => {
                 if (event.defaultPrevented || event.button !== 0) return;
                 const target = event.target as HTMLElement;
@@ -456,21 +698,6 @@ export function TaskList({
                       {task.title}
                     </OverflowTitle>
                   </Link>
-                  {timerAction && view === "active" && !completed ? (
-                    <form action={timerAction} className="shrink-0">
-                      <input type="hidden" name="taskId" value={task.id} />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <button
-                        type="submit"
-                        aria-label={`Start timer for ${task.title}`}
-                        title={`Start timer for ${task.title}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]"
-                        data-testid={`task-start-timer-${task.id}`}
-                      >
-                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </form>
-                  ) : null}
                   <Badge tone="muted">
                     {task.projects?.name ?? "No project"}
                   </Badge>
@@ -511,10 +738,7 @@ export function TaskList({
               ) : null}
 
               <span className="flex items-center gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                <StatusIcon
-                  status={isTaskStatus(task.status) ? task.status : "todo"}
-                  decorative
-                />
+                <StatusIcon status={statusValue} decorative />
                 {task.due_date ? (
                   <TaskDueDateLabel dueDate={task.due_date} status={task.status} />
                 ) : !scheduleSummary ? (
@@ -524,12 +748,93 @@ export function TaskList({
                 ) : null}
               </span>
 
+              {commentCount > 0 ? (
+                <Badge
+                  tone="muted"
+                  className="shrink-0 gap-1 tabular-nums"
+                  title={`${commentCount} comment${commentCount === 1 ? "" : "s"}`}
+                  data-testid={`task-comments-${task.id}`}
+                >
+                  <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                  <span>{commentCount}</span>
+                  <span className="sr-only">
+                    {commentCount === 1 ? " comment" : " comments"}
+                  </span>
+                </Badge>
+              ) : null}
+
               <span
                 className="flex w-20 shrink-0 items-center justify-end gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]"
                 title={`${formatTaskToken(priority)} priority`}
               >
                 <PriorityIcon priority={priority} decorative />
                 {formatTaskToken(priority)}
+              </span>
+
+              <span
+                role="group"
+                aria-label={`Quick actions for ${task.title}`}
+                data-testid={`task-quick-actions-${task.id}`}
+                className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[var(--duration-fast)] motion-reduce:transition-none group-hover:opacity-100 group-focus-within:opacity-100 max-[761px]:opacity-100"
+              >
+                {timerAction && view === "active" && !completed ? (
+                  <form action={timerAction} className="shrink-0">
+                    <input type="hidden" name="taskId" value={task.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <button
+                      type="submit"
+                      aria-label={`Start timer for ${task.title}`}
+                      title={`Start timer for ${task.title}`}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]"
+                      data-testid={`task-start-timer-${task.id}`}
+                    >
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </form>
+                ) : null}
+
+                <PropertyPill
+                  label={`Reschedule ${task.title}`}
+                  value={null}
+                  items={RESCHEDULE_MENU_ITEMS}
+                  onSelect={(item) => {
+                    if (isTaskQuickReschedulePreset(item.id)) {
+                      rescheduleRow(task, item.id);
+                    }
+                  }}
+                  displayValue={
+                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                  }
+                  triggerLabel={`Reschedule ${task.title}`}
+                  disabled={isPending}
+                  className="h-6 px-1"
+                  contentClassName="min-w-[9rem]"
+                />
+
+                <PropertyPill
+                  label={`Status for ${task.title}`}
+                  value={statusValue}
+                  items={STATUS_MENU_ITEMS}
+                  onSelect={(item) => setTaskStatus(task, item.id)}
+                  displayValue={<StatusIcon status={statusValue} decorative />}
+                  triggerLabel={`Change status for ${task.title} (${taskStatusLabel(statusValue)})`}
+                  disabled={isPending}
+                  className="h-6 px-1"
+                />
+
+                {view === "active" ? (
+                  <button
+                    type="button"
+                    onClick={() => archiveRow(task)}
+                    disabled={isPending}
+                    aria-label={`Archive ${task.title}`}
+                    title={`Archive ${task.title}`}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)] disabled:cursor-not-allowed disabled:opacity-50"
+                    data-testid={`task-archive-${task.id}`}
+                  >
+                    <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
               </span>
 
               {view === "archived" && unarchiveAction ? (

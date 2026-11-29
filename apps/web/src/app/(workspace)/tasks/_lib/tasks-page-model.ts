@@ -41,7 +41,7 @@ import {
 import { getSubtaskCountsForTasks, listTaskSubtasks } from "@/lib/services/subtask-service";
 import { listTaskAttachments } from "@/lib/services/attachment-service";
 import { getTaskActivity } from "@/lib/services/task-activity-service";
-import { getTaskCommentThread } from "@/lib/services/task-comment-service";
+import { getTaskCommentThread, getTaskCommentCountsForTasks } from "@/lib/services/task-comment-service";
 import { isFavorite } from "@/lib/services/favorite-service";
 import { getTasksWorkspaceData } from "@/lib/services/task-service";
 import { getTaskTimelineData } from "@/lib/services/task-timeline-service";
@@ -456,7 +456,11 @@ export async function getTasksPageModel(
     selectedTaskIsFavourite = isFavouriteResult;
   }
 
-  const subtaskCounts = await getSubtaskCountsForTasks(tasks.map((task) => task.id));
+  const loadedTaskIds = tasks.map((task) => task.id);
+  const [subtaskCounts, commentCounts] = await Promise.all([
+    getSubtaskCountsForTasks(loadedTaskIds),
+    getTaskCommentCountsForTasks(loadedTaskIds),
+  ]);
 
   return {
     selectedTaskId,
@@ -466,6 +470,7 @@ export async function getTasksPageModel(
     selectedTaskSubtasks,
     selectedTaskAttachments,
     subtaskCounts,
+    commentCounts,
     selectedTaskActivity,
     selectedTaskActivityHasMore,
     selectedTaskComments,
