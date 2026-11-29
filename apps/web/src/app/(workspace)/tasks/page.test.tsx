@@ -35,11 +35,9 @@ test("tasks page drops the filler subtitle and duplicate Projects button", () =>
 });
 
 test("tasks page keeps the primary New task action", () => {
-  const page = source();
+  const header = source().match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1] ?? "";
+  const action = header.match(/<TasksNewTaskButton\b[^>]*\/>/)?.[0] ?? "";
 
-  assert.match(
-    page,
-    /<TasksNewTaskButton testId="tasks-new-task" \/>/,
-    "New task remains the header action",
-  );
+  assert.match(action, /\btestId="tasks-new-task"/, "New task remains the header action");
+  assert.match(action, /\bshortcutOwnerId=\{user\?\.id\}/, "N uses the signed-in user's preference");
 });
