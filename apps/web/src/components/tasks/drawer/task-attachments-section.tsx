@@ -94,6 +94,9 @@ export function TaskAttachmentsSection({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [previewTarget, setPreviewTarget] = useState<TaskAttachmentDto | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  // An empty section is one quiet line; a populated or errored one opens itself.
+  const [expandedByUser, setExpandedByUser] = useState(false);
+  const expanded = expandedByUser || attachments.length > 0 || Boolean(loadError);
 
   useEffect(() => {
     const handles = handlesRef.current;
@@ -276,6 +279,21 @@ export function TaskAttachmentsSection({
   const filesReady = attachments.filter((attachment) => attachment.status === "finalized");
   const filesUnfinished = attachments.length - filesReady.length;
   const uploadsActive = entries.some((entry) => entry.phase !== "error");
+
+  if (!expanded) {
+    return (
+      <section className="mt-4 border-t border-[var(--ega-divider)] pt-3">
+        <button
+          type="button"
+          onClick={() => setExpandedByUser(true)}
+          className="inline-flex items-center gap-1.5 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)]"
+          data-testid="drawer-add-attachment"
+        >
+          <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />+ Attach file
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section className="mt-4 border-t border-[var(--ega-divider)] pt-3" aria-labelledby={`${inputId}-heading`}>

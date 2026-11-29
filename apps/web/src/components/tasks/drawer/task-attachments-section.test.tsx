@@ -74,8 +74,20 @@ function render(attachments: TaskAttachmentDto[] = [], loadError: string | null 
 }
 
 describe("TaskAttachmentsSection", () => {
-  it("shows the upload limits, empty state and a keyboard-reachable picker", () => {
+  it("collapses an empty section to a one-line attach trigger", async () => {
     render();
+    expect(document.body.textContent).not.toContain("Drop files here");
+    expect(document.body.textContent).not.toContain("No files attached");
+
+    const trigger = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="drawer-add-attachment"]',
+    );
+    expect(trigger?.textContent).toContain("+ Attach file");
+
+    await act(async () => {
+      trigger!.click();
+    });
+
     expect(document.body.textContent).toContain("No files attached");
     expect(document.body.textContent).toContain("Up to 10 MB each");
     expect(document.body.textContent).toContain("PNG, JPG, GIF, WebP, PDF, TXT, MD, CSV");
@@ -87,6 +99,14 @@ describe("TaskAttachmentsSection", () => {
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     expect(input?.accept).toContain(".png");
     expect(input?.multiple).toBe(true);
+  });
+
+  it("renders a populated section expanded without a click", () => {
+    render([ATTACHMENT]);
+    expect(document.body.textContent).toContain("plan.png");
+    expect(
+      document.body.querySelector('[data-testid="drawer-add-attachment"]'),
+    ).toBeNull();
   });
 
   it("renders finalized, pending and failed files honestly", () => {
@@ -161,6 +181,12 @@ describe("TaskAttachmentsSection", () => {
 
   it("rejects an unsupported file before any upload request", async () => {
     render();
+    const trigger = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="drawer-add-attachment"]',
+    );
+    await act(async () => {
+      trigger!.click();
+    });
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     expect(input).not.toBeNull();
     const file = new File(["<svg/>"], "payload.svg", { type: "image/svg+xml" });

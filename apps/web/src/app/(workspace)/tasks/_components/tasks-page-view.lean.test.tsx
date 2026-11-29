@@ -34,7 +34,6 @@ vi.mock("@/app/(workspace)/tasks/actions", () => ({
   removeTaskDependencyAction: vi.fn(),
   unarchiveTaskAction: vi.fn(),
   updateTaskInlineAction: vi.fn(),
-  updateTaskFieldAction: vi.fn(),
   updateTaskFieldDraftAction: vi.fn(),
   bulkTaskFieldAction: vi.fn(),
   bulkTaskArchiveAction: vi.fn(),
