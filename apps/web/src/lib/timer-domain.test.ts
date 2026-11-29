@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   ACTIVE_TIMER_LONG_RUNNING_THRESHOLD_SECONDS,
+  classifyTimerResumeGap,
   formatDurationClock,
   formatDurationHourMinute,
   isActiveTimerLongRunning,
@@ -28,6 +29,71 @@ test("flags an active session only after the three-hour threshold", () => {
   assert.equal(isActiveTimerLongRunning(0), false);
   assert.equal(isActiveTimerLongRunning(ACTIVE_TIMER_LONG_RUNNING_THRESHOLD_SECONDS), false);
   assert.equal(isActiveTimerLongRunning(ACTIVE_TIMER_LONG_RUNNING_THRESHOLD_SECONDS + 1), true);
+});
+
+test("classifies a same-day pause under an hour as a resume", () => {
+  assert.equal(
+    classifyTimerResumeGap({
+      nowIso: "2026-04-21T10:00:00.000Z",
+      previousEndedAtIso: "2026-04-21T09:30:00.000Z",
+      timezone: "UTC",
+    }),
+    "resume_same_day",
+  );
+});
+
+test("classifies exactly 60 minutes as a fresh start after a gap", () => {
+  assert.equal(
+    classifyTimerResumeGap({
+      nowIso: "2026-04-21T10:00:00.000Z",
+      previousEndedAtIso: "2026-04-21T09:00:00.000Z",
+      timezone: "UTC",
+    }),
+    "restart_after_gap",
+  );
+});
+
+test("classifies any overnight gap as a fresh start, even when it is short", () => {
+  assert.equal(
+    classifyTimerResumeGap({
+      nowIso: "2026-04-21T00:10:00.000Z",
+      previousEndedAtIso: "2026-04-20T23:50:00.000Z",
+      timezone: "UTC",
+    }),
+    "restart_after_gap",
+  );
+});
+
+test("uses the owner-local calendar day for the overnight boundary", () => {
+  // Both instants are on Apr 21 UTC, but they straddle local midnight in
+  // Los Angeles (16:50 local Apr 20 → 00:10 local Apr 21).
+  assert.equal(
+    classifyTimerResumeGap({
+      nowIso: "2026-04-21T07:10:00.000Z",
+      previousEndedAtIso: "2026-04-20T23:50:00.000Z",
+      timezone: "America/Los_Angeles",
+    }),
+    "restart_after_gap",
+  );
+});
+
+test("has no previous session or an invalid one as a plain start", () => {
+  assert.equal(
+    classifyTimerResumeGap({
+      nowIso: "2026-04-21T10:00:00.000Z",
+      previousEndedAtIso: null,
+      timezone: "UTC",
+    }),
+    "start",
+  );
+  assert.equal(
+    classifyTimerResumeGap({
+      nowIso: "2026-04-21T10:00:00.000Z",
+      previousEndedAtIso: "not-a-date",
+      timezone: "UTC",
+    }),
+    "start",
+  );
 });
 
 test("parses the shorthand durations used by manual session logging", () => {

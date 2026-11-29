@@ -157,6 +157,7 @@ export default async function TodayPage({
     actionError?: string;
     actionSuccess?: string;
     stoppedTaskId?: string;
+    stoppedSessionId?: string;
     operatorProposalId?: string;
     plan?: string;
     finishDay?: string;
@@ -173,6 +174,7 @@ export default async function TodayPage({
   const actionError = resolvedSearchParams.actionError?.slice(0, 180) ?? null;
   const actionSuccess = resolvedSearchParams.actionSuccess?.slice(0, 180) ?? null;
   const stoppedTaskId = resolvedSearchParams.stoppedTaskId?.slice(0, 80) ?? null;
+  const stoppedSessionId = resolvedSearchParams.stoppedSessionId?.slice(0, 200) ?? null;
   const operatorProposalId = resolvedSearchParams.operatorProposalId?.slice(0, 80) ?? null;
   const planRequested = resolvedSearchParams.plan === "1";
   const finishDayRequested = resolvedSearchParams.finishDay === "1";
@@ -433,6 +435,7 @@ export default async function TodayPage({
           <TimerStopOutcomePrompt
             taskId={stoppedTaskId ?? ""}
             taskTitle={stoppedTaskTitle}
+            sessionId={stoppedSessionId}
             returnTo={returnTo}
           />
         ) : null}

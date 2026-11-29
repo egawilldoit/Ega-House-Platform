@@ -67,6 +67,7 @@ function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
     actionError: null,
     actionSuccess: null,
     stoppedTaskId: null,
+    stoppedSessionId: null,
     ownerUserId: "user-1",
     tasks: [
       {
@@ -93,6 +94,8 @@ function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
     sessionProjectOptions: ["LIFE"],
     taskTotalDurations: { "task-1": weekTotalSeconds },
     activeSession: null,
+    activeHandoffNote: null,
+    continueCandidate: null,
     ...overrides,
   } as unknown as TimerPageModel;
 }
@@ -335,6 +338,79 @@ test("TimerPageView keeps the idle start-session region as the hero", () => {
   );
   assert.match(source, /action=\{startTimerAction\}/);
   assert.match(source, /action=\{updateSessionTimingAction\}/);
+});
+
+test("TimerPageView surfaces one-click Continue with today and lifetime totals while idle", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        continueCandidate: {
+          taskId: "task-1",
+          taskTitle: "Ship the workspace refinement",
+          projectName: "LIFE",
+          todaySeconds: 1800,
+          totalSeconds: 95 * 60,
+        },
+      })}
+    />,
+  );
+
+  assert.match(markup, /Continue where you left off/);
+  assert.match(markup, /aria-label="Continue Ship the workspace refinement"/);
+  assert.match(markup, /name="taskId" value="task-1"/);
+  assert.match(markup, /Today 30m · Total 1h 35m/);
+  // The idle combobox keeps the conservative start path.
+  assert.match(markup, /Start session/);
+});
+
+test("TimerPageView hides Continue once a session is active", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        openSessions: [activeSession],
+        activeSession,
+        continueCandidate: {
+          taskId: "task-1",
+          taskTitle: "Ship the workspace refinement",
+          projectName: "LIFE",
+          todaySeconds: 1830,
+          totalSeconds: 5730,
+        },
+      })}
+    />,
+  );
+
+  assert.doesNotMatch(markup, /Continue where you left off/);
+  assert.doesNotMatch(markup, /aria-label="Continue Ship the workspace refinement"/);
+});
+
+test("TimerPageView pins the task's latest handoff note inside the active card", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        openSessions: [activeSession],
+        activeSession,
+        activeHandoffNote: "Resume at the session-boundary test.",
+      })}
+    />,
+  );
+
+  assert.match(markup, /Where you left off/);
+  assert.match(markup, /Resume at the session-boundary test\./);
+});
+
+test("TimerPageView passes the stopped session id to the outcome prompt", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        stoppedTaskId: "task-1",
+        stoppedSessionId: "session-stopped",
+      })}
+    />,
+  );
+
+  assert.match(markup, /name="sessionId" value="session-stopped"/);
+  assert.match(markup, /name="handoffNote"/);
 });
 
 test("TimerPageView replaces the native task select with a labelled combobox island", () => {

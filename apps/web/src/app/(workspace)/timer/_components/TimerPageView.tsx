@@ -55,6 +55,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
   const groupTimezone = model.timezone ?? "UTC";
   const {
     stoppedTaskId,
+    stoppedSessionId,
     ownerUserId,
     tasks,
     openSessions,
@@ -67,6 +68,8 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
     sessionFilters,
     sessionProjectOptions,
     activeSession,
+    activeHandoffNote,
+    continueCandidate,
     taskTotalDurations,
   } = model;
 
@@ -131,6 +134,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
         <TimerStopOutcomePrompt
           taskId={stoppedTaskId ?? ""}
           taskTitle={stoppedTaskTitle}
+          sessionId={stoppedSessionId}
           returnTo="/timer"
         />
       ) : null}
@@ -148,6 +152,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
               taskContextHref={activeTaskContextHref}
               hasSessionConflict={hasSessionConflict}
               taskTrackedTotalSeconds={taskTrackedTotalSeconds}
+              handoffNote={activeHandoffNote}
             />
           </CardContent>
         </Card>
@@ -174,6 +179,39 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                     Select a task, then start the timer.
                   </p>
                 </div>
+
+                {continueCandidate ? (
+                  <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="glass-label">Continue where you left off</p>
+                      <p className="mt-1 truncate text-[length:var(--text-body-lg)] font-medium text-[color:var(--ega-text)]">
+                        {continueCandidate.taskTitle}
+                      </p>
+                      <p className="mt-0.5 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                        {`Today ${formatDisplayDuration(
+                          continueCandidate.todaySeconds,
+                        )} · Total ${formatDisplayDuration(
+                          continueCandidate.totalSeconds,
+                        )}`}
+                      </p>
+                    </div>
+                    <form action={startTimerAction} className="shrink-0">
+                      <input type="hidden" name="taskId" value={continueCandidate.taskId} />
+                      <input type="hidden" name="returnTo" value="/timer" />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={hasSessionConflict}
+                        aria-label={`Continue ${continueCandidate.taskTitle}`}
+                        title={`Continue ${continueCandidate.taskTitle}`}
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        Continue
+                      </Button>
+                    </form>
+                  </div>
+                ) : null}
+
                 <form action={startTimerAction} className="flex flex-col gap-3">
                   <input type="hidden" name="returnTo" value="/timer" />
                   <TaskCombobox

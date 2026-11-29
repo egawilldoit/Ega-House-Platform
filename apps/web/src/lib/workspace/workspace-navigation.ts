@@ -16,6 +16,7 @@ type WorkspaceFeedback = {
   clearStoppedTaskId?: boolean;
   errorMessage?: string;
   stoppedTaskId?: string;
+  stoppedSessionId?: string;
   successMessage?: string;
   taskErrorMessage?: string;
   taskId?: string;
@@ -106,8 +107,12 @@ export function redirectWithWorkspaceFeedback(
   if (feedback.stoppedTaskId) {
     target.searchParams.set("stoppedTaskId", feedback.stoppedTaskId);
   }
+  if (feedback.stoppedSessionId) {
+    target.searchParams.set("stoppedSessionId", feedback.stoppedSessionId);
+  }
   if (feedback.clearStoppedTaskId && !feedback.stoppedTaskId) {
     target.searchParams.delete("stoppedTaskId");
+    target.searchParams.delete("stoppedSessionId");
   }
   if (feedback.taskSuccessMessage) {
     target.searchParams.set("taskUpdateSuccess", feedback.taskSuccessMessage);

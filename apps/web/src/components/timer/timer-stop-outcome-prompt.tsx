@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { useFormStatus } from "react-dom";
 
 import { submitStoppedTimerOutcomeAction } from "@/app/(workspace)/timer/actions";
@@ -9,8 +9,14 @@ import { Button } from "@/components/ui/button";
 type TimerStopOutcomePromptProps = {
   taskId: string;
   taskTitle: string;
+  /** Exact stopped row; when absent the note field is not offered. */
+  sessionId?: string | null;
   returnTo: string;
 };
+
+// Mirrors TIMER_HANDOFF_NOTE_MAX_LENGTH in the server timer service. The
+// service cannot be imported here because it owns the server Supabase client.
+const HANDOFF_NOTE_MAX_LENGTH = 500;
 
 const OUTCOME_OPTIONS = [
   {
@@ -48,11 +54,37 @@ function SubmitOutcomeButton() {
 export function TimerStopOutcomePrompt({
   taskId,
   taskTitle,
+  sessionId,
   returnTo,
 }: TimerStopOutcomePromptProps) {
   const [selectedOutcome, setSelectedOutcome] =
     useState<(typeof OUTCOME_OPTIONS)[number]["value"]>("done");
+  const [handoffNote, setHandoffNote] = useState("");
+  const [noteDismissed, setNoteDismissed] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const noteInputRef = useRef<HTMLInputElement>(null);
   const blockedReasonId = `timer-blocked-reason-${taskId}`;
+  const handoffNoteId = `timer-handoff-note-${taskId}`;
+  const showHandoffNote = Boolean(sessionId) && !noteDismissed;
+
+  function handleHandoffNoteKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      formRef.current?.requestSubmit();
+      return;
+    }
+
+    if (event.key === "Escape") {
+      // Skip the optional note and continue with the selected outcome. Clear
+      // the DOM value first so a pending React state update cannot submit it.
+      event.preventDefault();
+      event.stopPropagation();
+      if (noteInputRef.current) noteInputRef.current.value = "";
+      setHandoffNote("");
+      setNoteDismissed(true);
+      formRef.current?.requestSubmit();
+    }
+  }
 
   return (
     <section className="rounded-[1rem] border border-[var(--border)] bg-[color:var(--instrument)] p-4">
@@ -61,9 +93,38 @@ export function TimerStopOutcomePrompt({
         What happened with <span className="font-medium">{taskTitle}</span>?
       </p>
 
-      <form action={submitStoppedTimerOutcomeAction} className="mt-4 space-y-4">
+      <form
+        ref={formRef}
+        action={submitStoppedTimerOutcomeAction}
+        className="mt-4 space-y-4"
+      >
         <input type="hidden" name="taskId" value={taskId} />
+        {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
         <input type="hidden" name="returnTo" value={returnTo} />
+
+        {showHandoffNote ? (
+          <div className="space-y-2">
+            <label htmlFor={handoffNoteId} className="form-label">
+              Next step <span className="font-normal">(optional)</span>
+            </label>
+            <input
+              ref={noteInputRef}
+              id={handoffNoteId}
+              name="handoffNote"
+              type="text"
+              maxLength={HANDOFF_NOTE_MAX_LENGTH}
+              value={handoffNote}
+              onChange={(event) => setHandoffNote(event.target.value)}
+              onKeyDown={handleHandoffNoteKeyDown}
+              className="input-instrument w-full px-3 py-2 text-sm normal-case tracking-normal"
+              placeholder="Where I left off…"
+              autoComplete="off"
+            />
+            <p className="text-xs text-[color:var(--muted-foreground)]">
+              Enter saves and continues. Esc skips the note.
+            </p>
+          </div>
+        ) : null}
 
         <fieldset className="grid gap-2">
           <legend className="sr-only">Timer outcome</legend>

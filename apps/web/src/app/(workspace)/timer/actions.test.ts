@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   completeStoppedTaskById,
   handleStoppedTimerOutcomeByTaskId,
+  submitStoppedTimerOutcomeWithDependencies,
 } from "./actions";
 
 test("completeStoppedTaskById marks a stopped task done via shared task update service", async () => {
@@ -78,6 +79,104 @@ test("handleStoppedTimerOutcomeByTaskId requires blocked reason", async () => {
   });
 
   assert.equal(result.errorMessage, "Blocked reason is required when status is Blocked.");
+  assert.equal(updateCalled, false);
+});
+
+function createOutcomeDependencies() {
+  const calls = {
+    notes: [] as Array<{ sessionId: string; taskId: string; note: string }>,
+    updates: [] as string[],
+  };
+  const dependencies = {
+    saveTimerSessionHandoffNote: async (input: {
+      sessionId: string;
+      taskId: string;
+      note: string;
+    }) => {
+      calls.notes.push(input);
+      return { errorMessage: null };
+    },
+    markTaskDone: async (taskId: string) => {
+      calls.updates.push(`done:${taskId}`);
+      return { errorMessage: null };
+    },
+    resumeTask: async (taskId: string) => {
+      calls.updates.push(`in_progress:${taskId}`);
+      return { errorMessage: null };
+    },
+    blockTask: async (taskId: string, reason: string) => {
+      calls.updates.push(`blocked:${taskId}:${reason}`);
+      return { errorMessage: null };
+    },
+  };
+  return { calls, dependencies };
+}
+
+test("submitStoppedTimerOutcomeWithDependencies saves the note on the stopped session before the outcome", async () => {
+  const { calls, dependencies } = createOutcomeDependencies();
+
+  const result = await submitStoppedTimerOutcomeWithDependencies(
+    {
+      taskId: "task-1",
+      outcome: "in_progress",
+      sessionId: "session-stopped",
+      handoffNote: "  Next: finish the resume card  ",
+    },
+    dependencies,
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(calls.notes, [
+    {
+      sessionId: "session-stopped",
+      taskId: "task-1",
+      note: "  Next: finish the resume card  ",
+    },
+  ]);
+  assert.deepEqual(calls.updates, ["in_progress:task-1"]);
+});
+
+test("submitStoppedTimerOutcomeWithDependencies skips the note write when the note is blank", async () => {
+  const { calls, dependencies } = createOutcomeDependencies();
+
+  const result = await submitStoppedTimerOutcomeWithDependencies(
+    {
+      taskId: "task-1",
+      outcome: "done",
+      sessionId: "session-stopped",
+      handoffNote: "   ",
+    },
+    dependencies,
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(calls.notes, []);
+  assert.deepEqual(calls.updates, ["done:task-1"]);
+});
+
+test("submitStoppedTimerOutcomeWithDependencies reports a note failure before changing task status", async () => {
+  let updateCalled = false;
+  const result = await submitStoppedTimerOutcomeWithDependencies(
+    {
+      taskId: "task-1",
+      outcome: "done",
+      sessionId: "session-stopped",
+      handoffNote: "note",
+    },
+    {
+      saveTimerSessionHandoffNote: async () => ({
+        errorMessage: "Unable to save the handoff note right now.",
+      }),
+      markTaskDone: async () => {
+        updateCalled = true;
+        return { errorMessage: null };
+      },
+      resumeTask: async () => ({ errorMessage: null }),
+      blockTask: async () => ({ errorMessage: null }),
+    },
+  );
+
+  assert.equal(result.errorMessage, "Unable to save the handoff note right now.");
   assert.equal(updateCalled, false);
 });
 
