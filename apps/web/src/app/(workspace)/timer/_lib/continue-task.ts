@@ -1,4 +1,4 @@
-import { isTaskCanceledStatus, isTaskCompletedStatus } from "@/lib/task-domain";
+import { getTimerStartTaskOptions } from "../task-selection";
 
 type ContinueHistoryRow = {
   taskId: string;
@@ -27,21 +27,6 @@ export type TimerContinueCandidate = {
 };
 
 /**
- * The task can be started from the Timer without an intermediate status move.
- *
- * Mirrors the start guards in `startTimerForTask`: archived tasks are already
- * absent from the Timer workspace list, completed/canceled tasks are excluded,
- * and `review` must return to in progress before a session can start.
- */
-function isTimerStartEligible(task: ContinueTaskRow) {
-  return (
-    !isTaskCompletedStatus(task.status) &&
-    !isTaskCanceledStatus(task.status) &&
-    task.status !== "review"
-  );
-}
-
-/**
  * Pick the most recently tracked task that can still be continued.
  *
  * `sessionHistory` is newest-first, so the first entry whose task is still
@@ -59,7 +44,7 @@ export function getTimerContinueCandidate(input: {
   taskTotalDurations: Readonly<Record<string, number | null | undefined>>;
 }): TimerContinueCandidate | null {
   const eligibleById = new Map(
-    input.tasks.filter(isTimerStartEligible).map((task) => [task.id, task] as const),
+    getTimerStartTaskOptions(input.tasks).map((task) => [task.id, task] as const),
   );
   const todaySecondsByTask = new Map(
     input.todayTaskBreakdown.map((row) => [row.taskId, row.durationSeconds] as const),

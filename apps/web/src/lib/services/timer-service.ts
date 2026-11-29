@@ -1,5 +1,9 @@
 import { createAuthenticatedActor, resolveTimerWorkBlock } from "@ega/application";
-import { SupabaseTodayReadPort } from "@ega/data-access";
+import {
+  excludeArchivedAncestry,
+  loadArchivedAncestorScope,
+  SupabaseTodayReadPort,
+} from "@ega/data-access";
 import { createClient } from "@/lib/supabase/server";
 import {
   formatDurationLabel,
@@ -1582,12 +1586,22 @@ export async function getTimerWorkspaceData(options?: {
     todaySessionsResult,
     weeklySessionsResult,
   ] = await Promise.all([
-      supabase
-        .from("tasks")
-        .select("id, title, status, projects(name, slug)")
-        .is("archived_at", null)
-        .order("updated_at", { ascending: false })
-        .limit(100),
+      (async () => {
+        const ancestry = await loadArchivedAncestorScope(supabase);
+        if (!ancestry.ok) throw new Error("Failed to load archived task ancestry.");
+
+        return excludeArchivedAncestry(
+          supabase
+            .from("tasks")
+            .select("id, title, status, projects(name, slug)")
+            .is("archived_at", null)
+            .not("status", "in", "(done,complete,completed,canceled,cancelled,review)"),
+          ancestry.value,
+        )
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(100);
+      })(),
       supabase
         .from("task_sessions")
         .select(
@@ -1715,7 +1729,7 @@ export async function getTimerWorkspaceData(options?: {
     );
 
   return {
-    tasks: tasksResult.data.filter((task) => !isTaskCompletedStatus(task.status)),
+    tasks: tasksResult.data,
     openSessions: openSessionsResult.data,
     todayWindow,
     todayTaskBreakdown,

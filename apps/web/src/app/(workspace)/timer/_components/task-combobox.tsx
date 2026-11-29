@@ -9,44 +9,16 @@ import { isEditableShortcutTarget } from "@/lib/keyboard-shortcuts";
 import { formatDisplayDuration } from "@/lib/presentation-format";
 import { cn } from "@/lib/utils";
 
-import {
-  TIMER_TASK_GROUP_LABELS,
-  filterTimerTaskOptions,
-  type TimerTaskGroup,
-  type TimerTaskSelectionOption,
-} from "../task-selection";
+import { filterTimerTaskOptions, type TimerTaskSelectionOption } from "../task-selection";
 
 type TaskComboboxProps = {
-  /** Options in default order: recently tracked → in progress → all open. */
+  /** Eligible tasks in newest-first order. */
   options: readonly TimerTaskSelectionOption[];
   /** Copy shown when there is no eligible task. */
   emptyStateCopy: string;
   /** Extra open sessions block starting a new timer. */
   hasSessionConflict: boolean;
 };
-
-type OptionGroup = {
-  key: TimerTaskGroup | "results";
-  label: string | null;
-  options: TimerTaskSelectionOption[];
-};
-
-function groupDefaultOptions(options: readonly TimerTaskSelectionOption[]): OptionGroup[] {
-  const groups: OptionGroup[] = [];
-  for (const option of options) {
-    const current = groups.at(-1);
-    if (current && current.key === option.group) {
-      current.options.push(option);
-      continue;
-    }
-    groups.push({
-      key: option.group,
-      label: TIMER_TASK_GROUP_LABELS[option.group],
-      options: [option],
-    });
-  }
-  return groups;
-}
 
 /**
  * Is this key event outside every place that owns single-key input? The shared
@@ -92,11 +64,6 @@ export function TaskCombobox({ options, emptyStateCopy, hasSessionConflict }: Ta
     filteredOptions.find((option) => option.id === activeId) ?? filteredOptions[0] ?? null;
   const activeOptionId = activeOption?.id ?? null;
   const startDisabled = noTasks || hasSessionConflict || !activeOption;
-  const groups: OptionGroup[] =
-    query.trim().length > 0
-      ? [{ key: "results", label: null, options: filteredOptions }]
-      : groupDefaultOptions(filteredOptions);
-
   // Keep the submitted value equal to the highlighted option. The effect path
   // covers pointer selection and typing; `startTask` also writes the id before
   // submitting so a click never races React's state update.
@@ -304,25 +271,7 @@ export function TaskCombobox({ options, emptyStateCopy, hasSessionConflict }: Ta
               {query.trim() ? `No tasks match “${query.trim()}”.` : emptyStateCopy}
             </p>
           ) : (
-            groups.map((group) =>
-              group.label ? (
-                <div
-                  key={group.key}
-                  role="group"
-                  aria-labelledby={`${listId}-group-${group.key}`}
-                >
-                  <p
-                    id={`${listId}-group-${group.key}`}
-                    className="glass-label px-2 pb-1 pt-2"
-                  >
-                    {group.label}
-                  </p>
-                  {group.options.map(renderOption)}
-                </div>
-              ) : (
-                group.options.map(renderOption)
-              ),
-            )
+            filteredOptions.map(renderOption)
           )}
         </div>
       </div>

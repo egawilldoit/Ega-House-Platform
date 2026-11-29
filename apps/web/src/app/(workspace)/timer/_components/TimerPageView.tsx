@@ -39,7 +39,7 @@ import {
 import {
   getTimerStartEmptyStateCopy,
   getTimerStartTaskOptions,
-  rankTimerTaskOptions,
+  buildTimerTaskOptions,
 } from "../task-selection";
 import { getTaskContextHref } from "@/lib/task-navigation";
 import type { TimerPageModel } from "../_lib/timer-page-model";
@@ -113,10 +113,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
   }));
   const sessionControlTaskOptions = getTimerStartTaskOptions(tasks).slice(0, 100);
   const startableTaskIds = new Set(sessionControlTaskOptions.map((task) => task.id));
-  const taskComboboxOptions = rankTimerTaskOptions(tasks, {
-    recentTaskIds: sessionHistory.map((session) => session.taskId),
-    trackedSecondsById: taskTotalDurations,
-  });
+  const taskComboboxOptions = buildTimerTaskOptions(tasks, taskTotalDurations);
   const sessionControlEmptyStateCopy = getTimerStartEmptyStateCopy(tasks.length);
   const stoppedTaskTitle = tasks.find((task) => task.id === stoppedTaskId)?.title ?? "this task";
   const showStoppedTaskPrompt = Boolean(!activeSession && stoppedTaskId);
