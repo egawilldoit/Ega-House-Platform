@@ -342,101 +342,107 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
                   />
                 </CardContent>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="data-table table-fixed max-[761px]:block min-[761px]:min-w-[50rem]">
-                    <thead className="max-[761px]:hidden">
-                      <tr>
-                        <th scope="col" className="w-[35%]">
-                          Task
-                        </th>
-                        <th scope="col" className="w-[21%]">
-                          Project
-                        </th>
-                        <th scope="col" className="w-[23%]">
-                          Date / Time
-                        </th>
-                        <th scope="col" className="w-[13%] text-right">
-                          Duration
-                        </th>
-                        <th scope="col" className="w-[8%] text-right">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="max-[761px]:block">
-                      {sessionDayGroups.map((group) => (
-                        <Fragment key={group.date}>
-                          <tr
-                            data-session-day-divider={group.date}
-                            className="max-[761px]:flex max-[761px]:w-full"
-                          >
-                            <td
-                              colSpan={5}
-                              className="border-b border-[var(--ega-divider)] px-[18px] py-2.5 max-[761px]:block max-[761px]:w-full"
-                            >
-                              <p className="glass-label">
-                                {formatDisplayDate(group.date, "compact", timezone)} ·{" "}
-                                {formatDisplayDuration(group.totalSeconds)}
-                              </p>
-                            </td>
-                          </tr>
-                          {group.rows.map((entry) => (
+                // `.data-table thead th` is `position: sticky` against its nearest
+                // scrollport. Overflow on this wrapper would make the wrapper the
+                // scrollport and trap the header, so overflow is container-gated:
+                // only scroll when the table cannot fit its 50rem minimum width.
+                <div className="@container">
+                  <div className="@max-[800px]:overflow-x-auto">
+                    <table className="data-table table-fixed max-[761px]:block min-[761px]:min-w-[50rem]">
+                      <thead className="max-[761px]:hidden">
+                        <tr>
+                          <th scope="col" className="w-[35%]">
+                            Task
+                          </th>
+                          <th scope="col" className="w-[21%]">
+                            Project
+                          </th>
+                          <th scope="col" className="w-[23%]">
+                            Date / Time
+                          </th>
+                          <th scope="col" className="w-[13%] text-right">
+                            Duration
+                          </th>
+                          <th scope="col" className="w-[8%] text-right">
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="max-[761px]:block">
+                        {sessionDayGroups.map((group) => (
+                          <Fragment key={group.date}>
                             <tr
-                              key={entry.id}
-                              id={`session-${entry.id}`}
-                              className="scroll-mt-24 max-[761px]:flex max-[761px]:flex-col max-[761px]:gap-2 max-[761px]:border-b max-[761px]:border-[var(--ega-divider)] max-[761px]:px-3.5 max-[761px]:py-3 max-[761px]:last:border-b-0"
+                              data-session-day-divider={group.date}
+                              className="max-[761px]:flex max-[761px]:w-full"
                             >
-                              <td className="max-[761px]:contents">
-                                <div className="row-main">
-                                  <OverflowTitle
-                                    title={entry.taskTitle}
-                                    className="row-title min-w-0"
-                                  />
-                                  <span className="min-[761px]:hidden text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                                    {entry.projectName} ·{" "}
-                                    {formatDisplayDate(entry.startedAt, "compact", timezone)} ·{" "}
-                                    {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="max-[761px]:hidden">
-                                <OverflowTitle
-                                  title={entry.projectName}
-                                  className="block truncate text-[length:var(--text-meta-lg)] text-[color:var(--ega-text-secondary)]"
-                                />
-                              </td>
-                              <td className="max-[761px]:hidden whitespace-nowrap">
-                                <span className="tabular-nums text-[length:var(--text-meta-lg)] text-[color:var(--ega-text)]">
-                                  {formatDisplayDate(entry.startedAt, "compact", timezone)}
-                                </span>
-                                <span className="ml-2 tabular-nums text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                                  {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
-                                </span>
-                              </td>
-                              <td className="numeric max-[761px]:hidden whitespace-nowrap text-right tabular-nums text-[length:var(--text-body)] font-semibold">
-                                {formatDisplayDuration(entry.durationSeconds, "second")}
-                              </td>
-                              <td className="max-[761px]:contents">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {entry.endedAt ? (
-                                    <SessionTimingEditor
-                                      sessionId={entry.id}
-                                      taskTitle={entry.taskTitle}
-                                      projectName={entry.projectName}
-                                      startedAt={entry.startedAt}
-                                      endedAt={entry.endedAt}
-                                      returnTo="/timer"
-                                      action={updateSessionTimingAction}
-                                    />
-                                  ) : null}
-                                </div>
+                              <td
+                                colSpan={5}
+                                className="border-b border-[var(--ega-divider)] px-[18px] py-2.5 max-[761px]:block max-[761px]:w-full"
+                              >
+                                <p className="glass-label">
+                                  {formatDisplayDate(group.date, "compact", timezone)} ·{" "}
+                                  {formatDisplayDuration(group.totalSeconds)}
+                                </p>
                               </td>
                             </tr>
-                          ))}
-                        </Fragment>
-                      ))}
-                    </tbody>
-                  </table>
+                            {group.rows.map((entry) => (
+                              <tr
+                                key={entry.id}
+                                id={`session-${entry.id}`}
+                                className="scroll-mt-24 max-[761px]:flex max-[761px]:flex-col max-[761px]:gap-2 max-[761px]:border-b max-[761px]:border-[var(--ega-divider)] max-[761px]:px-3.5 max-[761px]:py-3 max-[761px]:last:border-b-0"
+                              >
+                                <td className="max-[761px]:contents">
+                                  <div className="row-main">
+                                    <OverflowTitle
+                                      title={entry.taskTitle}
+                                      className="row-title min-w-0"
+                                    />
+                                    <span className="min-[761px]:hidden text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                                      {entry.projectName} ·{" "}
+                                      {formatDisplayDate(entry.startedAt, "compact", timezone)} ·{" "}
+                                      {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="max-[761px]:hidden">
+                                  <OverflowTitle
+                                    title={entry.projectName}
+                                    className="block truncate text-[length:var(--text-meta-lg)] text-[color:var(--ega-text-secondary)]"
+                                  />
+                                </td>
+                                <td className="max-[761px]:hidden whitespace-nowrap">
+                                  <span className="tabular-nums text-[length:var(--text-meta-lg)] text-[color:var(--ega-text)]">
+                                    {formatDisplayDate(entry.startedAt, "compact", timezone)}
+                                  </span>
+                                  <span className="ml-2 tabular-nums text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+                                    {formatDisplayTimeRange(entry.startedAt, entry.endedAt, { timezone })}
+                                  </span>
+                                </td>
+                                <td className="numeric max-[761px]:hidden whitespace-nowrap text-right tabular-nums text-[length:var(--text-body)] font-semibold">
+                                  {formatDisplayDuration(entry.durationSeconds, "second")}
+                                </td>
+                                <td className="max-[761px]:contents">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {entry.endedAt ? (
+                                      <SessionTimingEditor
+                                        sessionId={entry.id}
+                                        taskTitle={entry.taskTitle}
+                                        projectName={entry.projectName}
+                                        startedAt={entry.startedAt}
+                                        endedAt={entry.endedAt}
+                                        returnTo="/timer"
+                                        action={updateSessionTimingAction}
+                                      />
+                                    ) : null}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </>

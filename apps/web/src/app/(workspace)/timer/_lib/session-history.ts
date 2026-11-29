@@ -69,10 +69,10 @@ export function filterTimerSessionHistory<T extends FilterableSession>(
 
   return rows.filter((row) => {
     if (filter.project && row.projectName !== filter.project) return false;
-    if (!rangeStart) return true;
 
     const localDate = getSessionLocalDate(row.startedAt, filter.timezone);
     if (!localDate) return false;
+    if (!rangeStart) return true;
     return filter.range === "today" ? localDate === rangeStart : localDate >= rangeStart;
   });
 }
@@ -95,8 +95,10 @@ export function groupTimerSessionsByLocalDay<
   const groupsByDate = new Map<string, TimerSessionDayGroup<T>>();
 
   for (const row of rows) {
-    const date =
-      getSessionLocalDate(row.startedAt, timezone) ?? row.startedAt.slice(0, 10);
+    // Invalid instants are dropped by `filterTimerSessionHistory` too; regrouping
+    // them under a guessed date would surface rows the filter removed.
+    const date = getSessionLocalDate(row.startedAt, timezone);
+    if (!date) continue;
     let group = groupsByDate.get(date);
     if (!group) {
       group = { date, rows: [], totalSeconds: 0 };

@@ -120,3 +120,33 @@ test("groupTimerSessionsByLocalDay preserves order and sums daily durations", ()
   );
   assert.equal(groups[1].totalSeconds, 3600);
 });
+
+test("history helpers both drop sessions with an unparseable start instant", () => {
+  const invalid = {
+    id: "not-a-date",
+    projectName: "LIFE",
+    startedAt: "not-a-date",
+    durationSeconds: 60,
+  };
+  const filter = {
+    project: null,
+    range: "all" as const,
+    timezone: "UTC",
+    today: "2026-11-27",
+  };
+
+  assert.deepEqual(
+    filterTimerSessionHistory([invalid, ...rows], filter).map((row) => row.id),
+    rows.map((row) => row.id),
+  );
+
+  const groups = groupTimerSessionsByLocalDay([invalid, ...rows], "UTC");
+  assert.deepEqual(
+    groups.map((group) => group.date),
+    ["2026-11-28", "2026-11-27", "2026-11-20"],
+  );
+  assert.deepEqual(
+    groups.flatMap((group) => group.rows.map((row) => row.id)),
+    rows.map((row) => row.id),
+  );
+});

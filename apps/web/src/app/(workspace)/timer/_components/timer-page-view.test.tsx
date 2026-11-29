@@ -139,6 +139,22 @@ test("TimerPageView renders the dense recent-session evidence table", () => {
   assert.match(markup, /Review recent sessions or correct their timing\./);
 });
 
+test("TimerPageView keeps the desktop table outside a scroll container so its header sticks to the page", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  // `.data-table thead th` is `position: sticky; top: 0`, and sticky binds to the
+  // nearest scrollport. An unconditional `overflow-x-auto` wrapper would become
+  // that scrollport and trap the header, so the wrapper is container-gated: it
+  // only scrolls below the table's 50rem minimum width.
+  assert.match(markup, /class="@container"><div class="@max-\[800px\]:overflow-x-auto">/);
+  assert.ok(
+    !markup.includes('class="overflow-x-auto"'),
+    "an unconditional overflow wrapper would capture the sticky header",
+  );
+  // jsdom performs no layout, so this asserts the structural precondition only.
+  // The pinning itself was reproduced in Chromium during review.
+});
+
 test("TimerPageView renders one sticky header with calendar-day subtotal dividers", () => {
   const olderSession = {
     ...completedSession,
