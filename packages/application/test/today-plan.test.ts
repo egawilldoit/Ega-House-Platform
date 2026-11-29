@@ -192,3 +192,30 @@ test("buildTodayPlan excludes selected and completed tasks from suggestions and 
     "filler-1",
   ]);
 });
+
+test("automatic suggestions only include actionable tasks or the running timer task", () => {
+  const candidates = ["todo", "in_progress", "blocked", "review", "done", "canceled"]
+    .map((status) => task({ id: status, status }));
+  const base = {
+    today: TODAY,
+    selectedRows: [],
+    pinnedRows: candidates,
+    inProgressRows: candidates,
+    trackedTodaySeconds: 0,
+  };
+  const idle = buildTodayPlan({ ...base, activeTimer: null, timerStatus: "unavailable" });
+  assert.equal(idle.timerStatus, "unavailable");
+  for (const suggestions of Object.values(idle.suggestions)) {
+    assert.deepEqual(new Set(suggestions.map((entry) => entry.id)), new Set(["todo", "in_progress"]));
+  }
+  const activeTimer = {
+    taskId: "blocked",
+    sessionId: "timer",
+    startedAt: "2026-08-10T08:00:00.000Z",
+  };
+  const running = buildTodayPlan({ ...base, activeTimer, timerStatus: "ok" });
+  assert.deepEqual(running.activeTimer, activeTimer);
+  for (const suggestions of Object.values(running.suggestions)) {
+    assert.ok(suggestions.some((entry) => entry.id === "blocked" && entry.hasActiveTimer));
+  }
+});

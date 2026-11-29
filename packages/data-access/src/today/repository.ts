@@ -162,7 +162,7 @@ export class SupabaseTodayReadPort implements TodayReadPort {
       ancestorScope.value,
     )
       .not("focus_rank", "is", null)
-      .neq("status", "done")
+      .in("status", ["todo", "in_progress"])
       .order("focus_rank", { ascending: true })
       .order("updated_at", { ascending: false })
       .limit(input.limit);
@@ -219,7 +219,11 @@ export class SupabaseTodayReadPort implements TodayReadPort {
 
     const openSession = asRows(openResult.data)[0];
     const activeTimer: TodayActiveTimer | null = openSession
-      ? { sessionId: String(openSession.id), taskId: String(openSession.task_id) }
+      ? {
+          sessionId: String(openSession.id),
+          taskId: String(openSession.task_id),
+          startedAt: String(openSession.started_at),
+        }
       : null;
 
     // Canonical: use caller-provided windowStartIso (derived from ResolvedTimeContext.dayWindow or @ega/domain).

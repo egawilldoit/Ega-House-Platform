@@ -23,6 +23,7 @@ export type TodaySourceTask = Readonly<{
 
 export type TodayActiveTimer = Readonly<{
   sessionId: string;
+  startedAt?: string;
   taskId: string;
 }>;
 
