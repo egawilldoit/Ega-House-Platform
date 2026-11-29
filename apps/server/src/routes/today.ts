@@ -98,6 +98,7 @@ export function createTodayRoutes(
 
   async function resolveScheduleContext(c: Context<{ Variables: ServerVariables }>) {
     const result = await resolveTimeContext(c.var.actor, new SupabaseTimeContextRepository(c.var.client), {
+      requestedTimezone: c.req.query("timezone") ?? c.req.query("tz"),
       now: dependencies.now?.(),
     });
     return result.ok

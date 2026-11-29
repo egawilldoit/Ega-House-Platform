@@ -10,11 +10,11 @@ import type { ApiResult } from "./errors";
 import type { HttpClient } from "./http";
 
 export type TodayApi = {
-  assignBlockTask(blockId: string, input: AssignTaskToBlockInput): Promise<ApiResult<{ ok: true }>>;
-  unassignBlockTask(blockId: string, taskId: string): Promise<ApiResult<{ ok: true }>>;
-  updateBlockStatus(blockId: string, input: UpdateWorkBlockStatusInput): Promise<ApiResult<{ ok: true }>>;
-  createMeeting(input: CreateTodayMeetingInput): Promise<ApiResult<{ ok: true; block: DailyWorkBlockDto }>>;
-  get(date?: string): Promise<ApiResult<MobileTodayResponse>>;
+  assignBlockTask(blockId: string, input: AssignTaskToBlockInput, timezone?: string): Promise<ApiResult<{ ok: true }>>;
+  unassignBlockTask(blockId: string, taskId: string, timezone?: string): Promise<ApiResult<{ ok: true }>>;
+  updateBlockStatus(blockId: string, input: UpdateWorkBlockStatusInput, timezone?: string): Promise<ApiResult<{ ok: true }>>;
+  createMeeting(input: CreateTodayMeetingInput, timezone?: string): Promise<ApiResult<{ ok: true; block: DailyWorkBlockDto }>>;
+  get(date?: string, timezone?: string): Promise<ApiResult<MobileTodayResponse>>;
   plan(
     taskId: string,
     date?: string,
@@ -34,22 +34,22 @@ function encodedId(taskId: string) {
 
 export function createTodayApi(http: HttpClient): TodayApi {
   return {
-    assignBlockTask(blockId, input) {
-      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/tasks`, method: "POST", body: input });
+    assignBlockTask(blockId, input, timezone) {
+      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/tasks`, method: "POST", body: input, query: timezone ? { timezone } : undefined });
     },
-    unassignBlockTask(blockId, taskId) {
-      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/tasks/${encodedId(taskId)}`, method: "DELETE" });
+    unassignBlockTask(blockId, taskId, timezone) {
+      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/tasks/${encodedId(taskId)}`, method: "DELETE", query: timezone ? { timezone } : undefined });
     },
-    updateBlockStatus(blockId, input) {
-      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/status`, method: "POST", body: input });
+    updateBlockStatus(blockId, input, timezone) {
+      return http.request({ path: `/api/v1/today/blocks/${encodedId(blockId)}/status`, method: "POST", body: input, query: timezone ? { timezone } : undefined });
     },
-    createMeeting(input) {
-      return http.request({ path: "/api/v1/today/meetings", method: "POST", body: input });
+    createMeeting(input, timezone) {
+      return http.request({ path: "/api/v1/today/meetings", method: "POST", body: input, query: timezone ? { timezone } : undefined });
     },
-    get(date) {
+    get(date, timezone) {
       return http.request<MobileTodayResponse>({
         path: "/api/today",
-        query: date ? { date } : undefined,
+        query: date || timezone ? { date, timezone } : undefined,
       });
     },
     plan(taskId, date) {

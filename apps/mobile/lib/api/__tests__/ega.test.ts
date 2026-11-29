@@ -53,6 +53,7 @@ function makeFakeClient(): EgaApiClient {
       logout: jest.fn(),
     },
     timer: {
+      switch: jest.fn(),
       workspace: jest.fn(),
       start: jest.fn(),
       stop: jest.fn(),
@@ -133,6 +134,10 @@ function makeFakeClient(): EgaApiClient {
       convert: jest.fn(),
     },
     today: {
+      assignBlockTask: jest.fn(),
+      unassignBlockTask: jest.fn(),
+      updateBlockStatus: jest.fn(),
+      createMeeting: jest.fn(),
       get: jest.fn(async (): Promise<ApiResult<OperatorSnapshotDto>> => ({ ok: true as const, data: EMPTY_TODAY_RESPONSE })),
       plan: jest.fn(),
       remove: jest.fn(),
