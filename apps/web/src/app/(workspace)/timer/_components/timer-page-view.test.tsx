@@ -446,7 +446,7 @@ test("TimerPageView replaces the native task select with a labelled combobox isl
   assert.match(markup, new RegExp(`<label[^>]*for="${inputId}"`));
 });
 
-test("TimerPageView renders the combobox default groups with project badges and tracked time", () => {
+test("TimerPageView renders the combobox in task creation order with project badges and tracked time", () => {
   const markup = renderToStaticMarkup(
     <TimerPageView
       model={buildModel({
@@ -484,12 +484,12 @@ test("TimerPageView renders the combobox default groups with project badges and 
   );
 
   assert.equal((markup.match(/role="option"/g) ?? []).length, 3);
-  const recentIndex = markup.indexOf("Recently tracked");
-  const inProgressIndex = markup.indexOf("In progress");
-  const openIndex = markup.indexOf("All open tasks");
-  assert.ok(recentIndex > -1, "Recently tracked group missing");
-  assert.ok(recentIndex < inProgressIndex, "recent tasks must come before in-progress");
-  assert.ok(inProgressIndex < openIndex, "in-progress tasks must come before all open tasks");
+  const firstIndex = markup.indexOf("Ship the workspace refinement");
+  const secondIndex = markup.indexOf("Review the timer copy");
+  const thirdIndex = markup.indexOf("Draft release notes");
+  assert.ok(firstIndex > -1);
+  assert.ok(firstIndex < secondIndex);
+  assert.ok(secondIndex < thirdIndex);
 
   assert.match(markup, /status-badge-muted[^>]*>GRID</);
   assert.match(markup, /status-badge-muted[^>]*>LIFE</);

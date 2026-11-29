@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import { ManualSessionDialog } from "@/components/timer/manual-session-dialog";
 import { TimerActionFeedback } from "@/components/timer/timer-action-feedback";
 import { ExportCsvButton } from "@/components/ui/export-csv-button";
-import { isTaskCanceledStatus } from "@/lib/task-domain";
 import { createManualSessionAction } from "./actions";
-import { getTimerStartTaskOptions } from "./task-selection";
 import { getTimerPageModel } from "./_lib/timer-page-model";
 import { TimerPageView } from "./_components/TimerPageView";
 
@@ -28,13 +26,11 @@ export default async function TimerPage({
 }) {
   const resolvedSearchParams = await searchParams;
   const model = await getTimerPageModel(resolvedSearchParams);
-  const manualSessionTasks = getTimerStartTaskOptions(model.tasks)
-    .filter((task) => !isTaskCanceledStatus(task.status))
-    .map((task) => ({
-      id: task.id,
-      title: task.title,
-      projectName: task.projects?.name ?? null,
-    }));
+  const manualSessionTasks = model.tasks.map((task) => ({
+    id: task.id,
+    title: task.title,
+    projectName: task.projects?.name ?? null,
+  }));
   return (
     <>
       <header className="app-page-header items-center">

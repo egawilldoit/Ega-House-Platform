@@ -48,8 +48,13 @@ export function UnifiedCreateSheet({
   const resolvedProjects = projects.length > 0 ? projects : (loadedOptions?.projects ?? []);
   const resolvedGoals = goals.length > 0 ? goals : (loadedOptions?.goals ?? []);
   const resolvedCalendarDefaults = loadedOptions?.calendarDefaults;
-  const effectiveTaskProjectId = taskProjectId || resolvedProjects[0]?.id || "";
-  const effectiveBacklogProjectId = backlogProjectId || resolvedProjects[0]?.id || "";
+  const defaultProjectId = resolvedProjects[0]?.id ?? "";
+  const effectiveTaskProjectId = resolvedProjects.some((project) => project.id === taskProjectId)
+    ? taskProjectId
+    : defaultProjectId;
+  const effectiveBacklogProjectId = resolvedProjects.some((project) => project.id === backlogProjectId)
+    ? backlogProjectId
+    : defaultProjectId;
 
   // The shell passes no eager options; fetch them the first time a create
   // surface is requested so task creation works without charging every route.

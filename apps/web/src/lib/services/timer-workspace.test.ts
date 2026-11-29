@@ -28,23 +28,52 @@ function createWorkspaceSupabase(
   taskEstimates: Record<string, number | null> = {},
 ) {
   const counters = { todayPages: 0, windowPages: 0 };
+  const taskQuery: unknown[][] = [];
+  const projectId = "00000000-0000-0000-0000-000000000001";
+  const goalId = "00000000-0000-0000-0000-000000000002";
 
   return {
     counters,
+    taskQuery,
     supabase: {
       from(table: string) {
+        if (table === "projects" || table === "goals") {
+          return {
+            select() {
+              return this;
+            },
+            not(column: string, operator: string, value: null) {
+              assert.deepEqual([column, operator, value], ["archived_at", "is", null]);
+              return Promise.resolve({
+                data: [{ id: table === "projects" ? projectId : goalId }],
+                error: null,
+              });
+            },
+          };
+        }
         if (table === "tasks") {
           return {
             select() {
               return this;
             },
-            is() {
+            is(column: string, value: null) {
+              taskQuery.push(["is", column, value]);
               return this;
             },
-            order() {
+            not(column: string, operator: string, value: string) {
+              taskQuery.push(["not", column, operator, value]);
               return this;
             },
-            limit() {
+            or(expression: string) {
+              taskQuery.push(["or", expression]);
+              return this;
+            },
+            order(column: string, options: { ascending: boolean }) {
+              taskQuery.push(["order", column, options.ascending]);
+              return this;
+            },
+            limit(count: number) {
+              taskQuery.push(["limit", count]);
               return Promise.resolve({ data: [], error: null });
             },
             in(_column: string, values: string[]) {
@@ -344,4 +373,20 @@ test("Timer workspace exposes active/focus day counts and estimates", async () =
   assert.equal(result.todayTaskBreakdown[0]?.durationSeconds, 3600);
   assert.deepEqual(result.taskActiveDayCounts, { "task-1": 2 });
   assert.deepEqual(result.taskEstimates, { "task-1": 90 });
+});
+
+
+test("Timer filters archived tasks and ancestry before taking the newest eligible rows", async () => {
+  const { supabase, taskQuery } = createWorkspaceSupabase([]);
+  await getTimerWorkspaceData({ supabase, now: new Date("2026-11-29T12:00:00Z") });
+
+  assert.deepEqual(taskQuery, [
+    ["is", "archived_at", null],
+    ["not", "status", "in", "(done,complete,completed,canceled,cancelled,review)"],
+    ["not", "project_id", "in", "(00000000-0000-0000-0000-000000000001)"],
+    ["or", "goal_id.is.null,goal_id.not.in.(00000000-0000-0000-0000-000000000002)"],
+    ["order", "created_at", false],
+    ["order", "id", false],
+    ["limit", 100],
+  ]);
 });

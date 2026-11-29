@@ -12,21 +12,18 @@ const OPTIONS: TimerTaskSelectionOption[] = [
     title: "Ship the timer combobox",
     projectName: "LIFE",
     trackedSeconds: 5400,
-    group: "recent",
   },
   {
     id: "task-2",
     title: "Review session filters",
     projectName: "GRID",
     trackedSeconds: 600,
-    group: "in-progress",
   },
   {
     id: "task-3",
     title: "Draft release notes",
     projectName: null,
     trackedSeconds: 0,
-    group: "open",
   },
 ];
 
@@ -91,7 +88,7 @@ function focus(input: HTMLInputElement) {
 }
 
 describe("TaskCombobox", () => {
-  it("renders combobox semantics, a labelled input and the grouped default options", () => {
+  it("renders combobox semantics, a labelled input and newest-first options", () => {
     const { input, listbox, hiddenTask } = renderCombobox();
 
     expect(input.getAttribute("role")).toBe("combobox");
@@ -108,12 +105,9 @@ describe("TaskCombobox", () => {
     expect(listbox.hasAttribute("hidden")).toBe(true);
     expect(hiddenTask.value).toBe("task-1");
 
-    const groupNames = Array.from(listbox.querySelectorAll('[role="group"]')).map((group) =>
-      group.textContent?.replace(/\s+/g, " ").trim(),
-    );
-    expect(groupNames?.[0]).toContain("Recently tracked");
-    expect(groupNames?.[1]).toContain("In progress");
-    expect(groupNames?.[2]).toContain("All open tasks");
+    expect(
+      Array.from(listbox.querySelectorAll('[role="option"]'), (option) => option.id),
+    ).toEqual(OPTIONS.map((option) => `${listbox.id}-option-${option.id}`));
   });
 
   it("shows the project badge and cumulative tracked time on each option", () => {

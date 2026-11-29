@@ -38,7 +38,9 @@ export async function getCreateOptions(options?: {
     supabase
       .from("projects")
       .select("id, name")
-      .order("name", { ascending: true })
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(24),
     supabase
       .from("goals")
