@@ -41,10 +41,13 @@ function hoursBeforeNow(hours: number, minutes = 0) {
   ).toISOString();
 }
 
-async function renderDisplay(session: ReturnType<typeof buildSession>) {
+async function renderDisplay(
+  session: ReturnType<typeof buildSession>,
+  props: { handoffNote?: string | null } = {},
+) {
   await act(async () => {
     root.render(
-      <ActiveTimerDisplay session={session} />,
+      <ActiveTimerDisplay session={session} {...props} />,
     );
   });
   // The banner measures its clock in a zero-delay post-mount callback.
@@ -70,6 +73,24 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.useRealTimers();
+});
+
+describe("ActiveTimerDisplay handoff note", () => {
+  it("pins the latest note for the task inside the active card", async () => {
+    await renderDisplay(buildSession(hoursBeforeNow(1)), {
+      handoffNote: "Resume at the session-boundary test.",
+    });
+
+    const card = container.querySelector('[data-testid="active-timer-display"]');
+    expect(card?.textContent).toContain("Where you left off");
+    expect(card?.textContent).toContain("Resume at the session-boundary test.");
+  });
+
+  it("omits the note block when the task has no saved note", async () => {
+    await renderDisplay(buildSession(hoursBeforeNow(1)), { handoffNote: null });
+
+    expect(container.textContent).not.toContain("Where you left off");
+  });
 });
 
 describe("ActiveTimerDisplay forgotten-stop banner", () => {

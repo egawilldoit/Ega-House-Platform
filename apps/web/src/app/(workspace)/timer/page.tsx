@@ -20,6 +20,7 @@ export default async function TimerPage({
     actionError?: string;
     actionSuccess?: string;
     stoppedTaskId?: string;
+    stoppedSessionId?: string;
     project?: string;
     range?: string;
   }>;

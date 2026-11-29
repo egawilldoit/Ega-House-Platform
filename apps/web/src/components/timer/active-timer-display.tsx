@@ -26,6 +26,8 @@ type ActiveTimerDisplayProps = {
   taskContextHref?: string | null;
   hasSessionConflict?: boolean;
   taskTrackedTotalSeconds?: number;
+  /** Latest note saved for this task, even when it came from an older session. */
+  handoffNote?: string | null;
   timezone?: string;
 };
 
@@ -40,6 +42,7 @@ function ActiveTimerDisplayComponent({
   taskContextHref,
   hasSessionConflict = false,
   taskTrackedTotalSeconds,
+  handoffNote,
   timezone,
 }: ActiveTimerDisplayProps) {
   return (
@@ -80,6 +83,15 @@ function ActiveTimerDisplayComponent({
             <p className="max-w-[70ch] text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[color:var(--ega-text-secondary)]">
               {session.tasks.description}
             </p>
+          ) : null}
+
+          {handoffNote ? (
+            <div className="max-w-[70ch] rounded-[var(--radius-md)] border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] px-3 py-2">
+              <p className="glass-label">Where you left off</p>
+              <p className="mt-1 text-[length:var(--text-body)] leading-[var(--leading-relaxed)] text-[color:var(--ega-text)]">
+                {handoffNote}
+              </p>
+            </div>
           ) : null}
 
           <dl className="flex flex-wrap gap-x-6 gap-y-2">

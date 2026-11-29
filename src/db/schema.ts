@@ -583,6 +583,8 @@ export const taskSessions = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     durationSeconds: integer("duration_seconds"),
+    /** Optional "where I left off" note saved when this session stopped. */
+    handoffNote: text("handoff_note"),
     actorKind: varchar("actor_kind", { length: 16 }).notNull().default("unknown"),
     actorUserId: uuid("actor_user_id"),
     actorAgentId: text("actor_agent_id"),

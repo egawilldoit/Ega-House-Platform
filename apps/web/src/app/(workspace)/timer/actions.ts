@@ -10,6 +10,7 @@ import {
   createManualSession,
   deleteTimerSession,
   resolveOpenTimerSessionConflict,
+  saveTimerSessionHandoffNote,
   startTimerForTask,
   stopTimerSession,
   updateTimerSessionTimestamps,
@@ -27,6 +28,7 @@ function redirectToTimer(
     successMessage?: string;
     anchor?: string;
     stoppedTaskId?: string;
+    stoppedSessionId?: string;
     taskId?: string;
     taskErrorMessage?: string;
     taskSuccessMessage?: string;
@@ -37,6 +39,7 @@ function redirectToTimer(
     clearStoppedTaskId: true,
     errorMessage: options?.errorMessage,
     stoppedTaskId: options?.stoppedTaskId,
+    stoppedSessionId: options?.stoppedSessionId,
     successMessage: options?.successMessage,
     taskId: options?.taskId,
     taskErrorMessage: options?.taskErrorMessage,
@@ -47,7 +50,14 @@ function redirectToTimer(
 export async function startTimerAction(formData: FormData) {
   const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
   const taskId = String(formData.get("taskId") ?? "").trim();
-  const result = await startTimerForTask(taskId);
+  // The owner timezone makes the same-local-day resume decision match the
+  // calendar the owner actually sees. A missing context falls back to UTC
+  // inside the classifier and never blocks the start.
+  const timeContext = await getWebTimeContext().catch(() => null);
+  const result = await startTimerForTask(
+    taskId,
+    timeContext ? { timezone: timeContext.timezone } : undefined,
+  );
   if (result.errorMessage) {
     // Revalidate even on failure so a losing concurrent start immediately shows
     // the server's authoritative active session instead of a stale idle page.
@@ -56,7 +66,11 @@ export async function startTimerAction(formData: FormData) {
   }
 
   revalidateWorkspaceFor("timer", { returnTo: returnPath });
-  redirectToTimer(returnPath);
+  const resumed =
+    "resumeKind" in result && result.resumeKind === "resume_same_day";
+  redirectToTimer(returnPath, {
+    successMessage: resumed ? "Timer resumed." : "Timer started.",
+  });
 }
 
 /**
@@ -115,6 +129,7 @@ export async function stopTimerAction(formData: FormData) {
       ? "Timer stopped. Choose the task outcome."
       : "Timer stopped.",
     stoppedTaskId: result.stoppedTaskId ?? undefined,
+    stoppedSessionId: result.stoppedSessionId ?? undefined,
   });
 }
 
@@ -204,28 +219,78 @@ export async function completeStoppedTaskById(
   );
 }
 
+type StoppedTimerSubmitDependencies = HandleStoppedTimerOutcomeDependencies & {
+  saveTimerSessionHandoffNote: typeof saveTimerSessionHandoffNote;
+};
+
+const DEFAULT_STOPPED_TIMER_SUBMIT_DEPENDENCIES: StoppedTimerSubmitDependencies = {
+  ...DEFAULT_STOPPED_TIMER_DEPENDENCIES,
+  saveTimerSessionHandoffNote,
+};
+
+/**
+ * Persist the optional handoff note on the exact stopped session, then apply
+ * the chosen task outcome. The note is written first so a note failure is
+ * reported before any task status changes; the prompt is re-rendered with the
+ * same session id so the note can be retried.
+ */
+export async function submitStoppedTimerOutcomeWithDependencies(
+  input: {
+    taskId: string;
+    outcome: StoppedTimerOutcome;
+    blockedReason?: unknown;
+    sessionId?: string;
+    handoffNote?: unknown;
+  },
+  dependencies: StoppedTimerSubmitDependencies = DEFAULT_STOPPED_TIMER_SUBMIT_DEPENDENCIES,
+) {
+  const note = String(input.handoffNote ?? "");
+  if (note.trim()) {
+    const noteResult = await dependencies.saveTimerSessionHandoffNote({
+      sessionId: String(input.sessionId ?? ""),
+      taskId: input.taskId,
+      note,
+    });
+    if (noteResult.errorMessage) {
+      return { errorMessage: noteResult.errorMessage };
+    }
+  }
+
+  return handleStoppedTimerOutcomeByTaskId(
+    input.taskId,
+    input.outcome,
+    input.blockedReason,
+    dependencies,
+  );
+}
+
 export async function submitStoppedTimerOutcomeAction(formData: FormData) {
   const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
   const taskId = String(formData.get("taskId") ?? "").trim();
+  const sessionId = String(formData.get("sessionId") ?? "").trim();
   const outcome = parseStoppedTimerOutcome(formData.get("outcome"));
 
   if (!outcome) {
     redirectToTimer(returnPath, {
       errorMessage: "Choose a task outcome.",
       stoppedTaskId: taskId || undefined,
+      stoppedSessionId: sessionId || undefined,
     });
   }
 
-  const result = await handleStoppedTimerOutcomeByTaskId(
+  const result = await submitStoppedTimerOutcomeWithDependencies({
     taskId,
     outcome,
-    formData.get("blockedReason"),
-  );
+    blockedReason: formData.get("blockedReason"),
+    sessionId,
+    handoffNote: formData.get("handoffNote"),
+  });
 
   if (result.errorMessage) {
     redirectToTimer(returnPath, {
       errorMessage: result.errorMessage,
       stoppedTaskId: taskId || undefined,
+      stoppedSessionId: sessionId || undefined,
     });
   }
 

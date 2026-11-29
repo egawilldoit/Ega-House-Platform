@@ -6,9 +6,12 @@ import {
   calculateTimerAggregates,
   deleteTimerSession,
   getActiveTimerSession,
+  getLatestTaskHandoffNote,
   MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS,
+  saveTimerSessionHandoffNote,
   startTimerForTask,
   stopTimerSession,
+  TIMER_HANDOFF_NOTE_MAX_LENGTH,
   validateManualTimerSessionInput,
   validateTimerSessionTimestampUpdateInput,
 } from "./timer-service";
@@ -889,9 +892,290 @@ test("later stop-style requests cannot extend an already stopped session", async
   assert.equal(mock.sessions[0]?.duration_seconds, 1800);
 });
 
+type MockHandoffSession = {
+  id: string;
+  task_id: string;
+  owner_user_id: string;
+  ended_at: string | null;
+  handoff_note: string | null;
+};
+
+function createHandoffNoteSupabaseMock(
+  rows: MockHandoffSession[],
+  options: { authUser?: { id: string } | null; updateError?: boolean } = {},
+) {
+  const authUser = options.authUser === undefined ? { id: "owner-a" } : options.authUser;
+  const updates: Array<{ id: string; payload: Record<string, unknown> }> = [];
+
+  return {
+    supabase: {
+      auth: {
+        getUser: async () => ({ data: { user: authUser }, error: null }),
+      },
+      from(table: string) {
+        assert.equal(table, "task_sessions");
+        return {
+          update(payload: Record<string, unknown>) {
+            const state = {
+              id: "",
+              taskId: "",
+              ownerUserId: "",
+              requireEnded: false,
+            };
+            return {
+              eq(column: string, value: string) {
+                if (column === "id") state.id = value;
+                else if (column === "task_id") state.taskId = value;
+                else {
+                  assert.equal(column, "owner_user_id");
+                  state.ownerUserId = value;
+                }
+                return this;
+              },
+              not(column: string, operator: string, value: null) {
+                assert.equal(column, "ended_at");
+                assert.equal(operator, "is");
+                assert.equal(value, null);
+                state.requireEnded = true;
+                return this;
+              },
+              select(columns: string) {
+                assert.equal(columns, "id");
+                return {
+                  maybeSingle: async () => {
+                    if (options.updateError) {
+                      return { data: null, error: { message: "write failed" } };
+                    }
+                    const row = rows.find(
+                      (item) =>
+                        item.id === state.id &&
+                        item.task_id === state.taskId &&
+                        item.owner_user_id === state.ownerUserId &&
+                        (!state.requireEnded || item.ended_at !== null),
+                    );
+                    if (!row) return { data: null, error: null };
+                    row.handoff_note = String(payload.handoff_note ?? "");
+                    updates.push({ id: row.id, payload });
+                    return { data: { id: row.id }, error: null };
+                  },
+                };
+              },
+            };
+          },
+          select(columns: string) {
+            assert.equal(columns, "handoff_note");
+            const state = { taskId: "", requireNote: false };
+            return {
+              eq(column: string, value: string) {
+                assert.equal(column, "task_id");
+                state.taskId = value;
+                return this;
+              },
+              not(column: string, operator: string, value: null) {
+                assert.equal(column, "handoff_note");
+                assert.equal(operator, "is");
+                assert.equal(value, null);
+                state.requireNote = true;
+                return this;
+              },
+              order(column: string) {
+                assert.equal(column, "ended_at");
+                return this;
+              },
+              limit() {
+                return this;
+              },
+              async maybeSingle() {
+                const matches = rows
+                  .filter(
+                    (row) =>
+                      row.task_id === state.taskId &&
+                      (!state.requireNote || row.handoff_note !== null),
+                  )
+                  .sort(
+                    (left, right) =>
+                      new Date(right.ended_at ?? 0).getTime() -
+                      new Date(left.ended_at ?? 0).getTime(),
+                  );
+                return {
+                  data: matches[0] ? { handoff_note: matches[0].handoff_note } : null,
+                  error: null,
+                };
+              },
+            };
+          },
+        };
+      },
+    } as never,
+    rows,
+    updates,
+  };
+}
+
+test("saveTimerSessionHandoffNote writes the trimmed note to the exact stopped owner session", async () => {
+  const mock = createHandoffNoteSupabaseMock([
+    {
+      id: "session-stopped",
+      task_id: "task-1",
+      owner_user_id: "owner-a",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      handoff_note: null,
+    },
+  ]);
+
+  const result = await saveTimerSessionHandoffNote(
+    {
+      sessionId: "session-stopped",
+      taskId: "task-1",
+      note: "  Next: wire the\n resume path  ",
+    },
+    { supabase: mock.supabase, nowIso: "2026-04-21T10:01:00.000Z" },
+  );
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(mock.rows[0]?.handoff_note, "Next: wire the resume path");
+  assert.deepEqual(mock.updates, [
+    {
+      id: "session-stopped",
+      payload: {
+        handoff_note: "Next: wire the resume path",
+        updated_at: "2026-04-21T10:01:00.000Z",
+      },
+    },
+  ]);
+});
+
+test("saveTimerSessionHandoffNote refuses a session that is not the task's stopped owner row", async () => {
+  const mock = createHandoffNoteSupabaseMock([
+    {
+      id: "session-other-owner",
+      task_id: "task-1",
+      owner_user_id: "owner-b",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      handoff_note: null,
+    },
+    {
+      id: "session-still-open",
+      task_id: "task-1",
+      owner_user_id: "owner-a",
+      ended_at: null,
+      handoff_note: null,
+    },
+  ]);
+
+  const foreign = await saveTimerSessionHandoffNote(
+    { sessionId: "session-other-owner", taskId: "task-1", note: "leak attempt" },
+    { supabase: mock.supabase },
+  );
+  const open = await saveTimerSessionHandoffNote(
+    { sessionId: "session-still-open", taskId: "task-1", note: "open attempt" },
+    { supabase: mock.supabase },
+  );
+
+  assert.equal(foreign.errorMessage, "That stopped session no longer matches this task.");
+  assert.equal(open.errorMessage, "That stopped session no longer matches this task.");
+  assert.deepEqual(mock.updates, []);
+  assert.equal(mock.rows[0]?.handoff_note, null);
+});
+
+test("saveTimerSessionHandoffNote trims and rejects overlong notes without writing", async () => {
+  const mock = createHandoffNoteSupabaseMock([
+    {
+      id: "session-stopped",
+      task_id: "task-1",
+      owner_user_id: "owner-a",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      handoff_note: null,
+    },
+  ]);
+
+  const blank = await saveTimerSessionHandoffNote(
+    { sessionId: "session-stopped", taskId: "task-1", note: "   " },
+    { supabase: mock.supabase },
+  );
+  const overlong = await saveTimerSessionHandoffNote(
+    {
+      sessionId: "session-stopped",
+      taskId: "task-1",
+      note: "x".repeat(TIMER_HANDOFF_NOTE_MAX_LENGTH + 1),
+    },
+    { supabase: mock.supabase },
+  );
+
+  assert.equal(blank.errorMessage, null);
+  assert.equal(
+    overlong.errorMessage,
+    `Handoff note must be ${TIMER_HANDOFF_NOTE_MAX_LENGTH} characters or fewer.`,
+  );
+  assert.deepEqual(mock.updates, []);
+});
+
+test("saveTimerSessionHandoffNote fails closed without a verified identity", async () => {
+  const mock = createHandoffNoteSupabaseMock(
+    [
+      {
+        id: "session-stopped",
+        task_id: "task-1",
+        owner_user_id: "owner-a",
+        ended_at: "2026-04-21T10:00:00.000Z",
+        handoff_note: null,
+      },
+    ],
+    { authUser: null },
+  );
+
+  const result = await saveTimerSessionHandoffNote(
+    { sessionId: "session-stopped", taskId: "task-1", note: "hello" },
+    { supabase: mock.supabase },
+  );
+
+  assert.equal(result.errorMessage, "Your session expired. Sign in again to save the note.");
+  assert.deepEqual(mock.updates, []);
+});
+
+test("getLatestTaskHandoffNote returns the latest non-empty note for the task", async () => {
+  const mock = createHandoffNoteSupabaseMock([
+    {
+      id: "session-old-note",
+      task_id: "task-1",
+      owner_user_id: "owner-a",
+      ended_at: "2026-04-19T10:00:00.000Z",
+      handoff_note: "Older note",
+    },
+    {
+      id: "session-no-note",
+      task_id: "task-1",
+      owner_user_id: "owner-a",
+      ended_at: "2026-04-21T10:00:00.000Z",
+      handoff_note: null,
+    },
+    {
+      id: "session-latest-note",
+      task_id: "task-1",
+      owner_user_id: "owner-a",
+      ended_at: "2026-04-20T10:00:00.000Z",
+      handoff_note: "Latest note",
+    },
+    {
+      id: "session-other-task",
+      task_id: "task-2",
+      owner_user_id: "owner-a",
+      ended_at: "2026-04-22T10:00:00.000Z",
+      handoff_note: "Wrong task",
+    },
+  ]);
+
+  const result = await getLatestTaskHandoffNote("task-1", { supabase: mock.supabase });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(result.data, "Latest note");
+});
+
 function createTimerStartSupabaseMock(options: {
   task?: { id: string; status: string; archived_at: string | null } | null;
   openSessions?: MockTimerSession[];
+  /** Already-stopped sessions used to classify the resume gap. */
+  previousSessions?: MockTimerSession[];
   insertError?: { code: string; message: string } | null;
   updateError?: { code: string; message: string } | null;
 }) {
@@ -902,6 +1186,44 @@ function createTimerStartSupabaseMock(options: {
     durationSeconds: number;
   }> = [];
   const sessions = (options.openSessions ?? []).map((session) => ({ ...session }));
+  const previousSessions = (options.previousSessions ?? []).map((session) => ({
+    ...session,
+  }));
+
+  function createLatestEndedQuery() {
+    const state = { taskId: "" };
+    return {
+      eq(column: string, value: string) {
+        assert.equal(column, "task_id");
+        state.taskId = value;
+        return this;
+      },
+      not(column: string) {
+        assert.equal(column, "ended_at");
+        return this;
+      },
+      order(column: string) {
+        assert.equal(column, "ended_at");
+        return this;
+      },
+      limit() {
+        return this;
+      },
+      async maybeSingle() {
+        const rows = previousSessions
+          .filter(
+            (session) =>
+              session.task_id === state.taskId && session.ended_at !== null,
+          )
+          .sort(
+            (left, right) =>
+              new Date(right.ended_at ?? 0).getTime() -
+              new Date(left.ended_at ?? 0).getTime(),
+          );
+        return { data: rows[0] ? { ended_at: rows[0].ended_at } : null, error: null };
+      },
+    };
+  }
 
   return {
     supabase: {
@@ -909,6 +1231,9 @@ function createTimerStartSupabaseMock(options: {
         if (table === "task_sessions") {
           return {
             select(columns: string) {
+              if (columns === "ended_at") {
+                return createLatestEndedQuery();
+              }
               assert.equal(columns, "id, task_id, started_at");
               return {
                 is(column: string, value: null) {
@@ -1014,6 +1339,7 @@ function createTimerStartSupabaseMock(options: {
     insertedSessions,
     finalizedSessions,
     sessions,
+    previousSessions,
   };
 }
 
@@ -1093,6 +1419,176 @@ test("startTimerForTask still starts for todo and in-progress tasks", async () =
       },
     ]);
   }
+});
+
+test("startTimerForTask resumes a same-day pause under an hour without backdating the start", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "in_progress", archived_at: null },
+    previousSessions: [
+      {
+        id: "session-paused",
+        task_id: "task-1",
+        started_at: "2026-04-21T09:00:00.000Z",
+        ended_at: "2026-04-21T09:30:00.000Z",
+        duration_seconds: 1800,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal("resumeKind" in result ? result.resumeKind : null, "resume_same_day");
+  // The pause already ended at 09:30. The resumed block begins at now, so the
+  // 30-minute gap is never filled with tracked time.
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-1", started_at: "2026-04-21T10:00:00.000Z" },
+  ]);
+  assert.deepEqual(mock.finalizedSessions, []);
+});
+
+test("startTimerForTask starts fresh after a same-day gap of 60 minutes or more", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "in_progress", archived_at: null },
+    previousSessions: [
+      {
+        id: "session-paused",
+        task_id: "task-1",
+        started_at: "2026-04-21T08:00:00.000Z",
+        ended_at: "2026-04-21T09:00:00.000Z",
+        duration_seconds: 3600,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal("resumeKind" in result ? result.resumeKind : null, "restart_after_gap");
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-1", started_at: "2026-04-21T10:00:00.000Z" },
+  ]);
+  // The prior session stays finalized at its pause timestamp.
+  assert.equal(mock.previousSessions?.[0]?.ended_at, "2026-04-21T09:00:00.000Z");
+  assert.deepEqual(mock.finalizedSessions, []);
+});
+
+test("startTimerForTask starts fresh across local midnight even for a short gap", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "in_progress", archived_at: null },
+    previousSessions: [
+      {
+        id: "session-paused",
+        task_id: "task-1",
+        started_at: "2026-04-20T23:20:00.000Z",
+        ended_at: "2026-04-20T23:50:00.000Z",
+        duration_seconds: 1800,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T00:10:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal("resumeKind" in result ? result.resumeKind : null, "restart_after_gap");
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-1", started_at: "2026-04-21T00:10:00.000Z" },
+  ]);
+  assert.deepEqual(mock.finalizedSessions, []);
+});
+
+test("startTimerForTask resume boundaries never overlap the stopped session", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "in_progress", archived_at: null },
+    previousSessions: [
+      {
+        id: "session-paused",
+        task_id: "task-1",
+        started_at: "2026-04-21T09:00:00.000Z",
+        ended_at: "2026-04-21T09:45:00.000Z",
+        duration_seconds: 2700,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    timezone: "UTC",
+  });
+
+  assert.equal(result.errorMessage, null);
+  const insertedStart = Date.parse(
+    String(mock.insertedSessions[0]?.started_at ?? ""),
+  );
+  const previousEnd = Date.parse(
+    String(mock.previousSessions?.[0]?.ended_at ?? ""),
+  );
+  assert.ok(insertedStart > previousEnd, "resume must start after the pause");
+  assert.equal(insertedStart, Date.parse("2026-04-21T10:00:00.000Z"));
+});
+
+test("a same-day resume never counts the paused gap as tracked time", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "in_progress", archived_at: null },
+    previousSessions: [
+      {
+        id: "session-paused",
+        task_id: "task-1",
+        started_at: "2026-04-21T09:00:00.000Z",
+        ended_at: "2026-04-21T09:30:00.000Z",
+        duration_seconds: 1800,
+      },
+    ],
+  });
+
+  await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    timezone: "UTC",
+  });
+
+  // 09:00–09:30 recorded, 10:00–10:15 running: the 30-minute pause (09:30–10:00)
+  // contributes nothing. Filling it would report 4,500 seconds instead of 2,700.
+  const aggregates = calculateTimerAggregates(
+    [
+      {
+        task_id: "task-1",
+        started_at: "2026-04-21T09:00:00.000Z",
+        ended_at: "2026-04-21T09:30:00.000Z",
+        duration_seconds: 1800,
+        tasks: { title: "Focus" },
+      },
+      {
+        task_id: "task-1",
+        started_at: String(mock.insertedSessions[0]?.started_at),
+        ended_at: null,
+        duration_seconds: null,
+        tasks: { title: "Focus" },
+      },
+    ],
+    {
+      nowIso: "2026-04-21T10:15:00.000Z",
+      todayWindow: {
+        startIso: "2026-04-21T00:00:00.000Z",
+        endIso: "2026-04-21T10:15:00.000Z",
+      },
+    },
+  );
+
+  assert.equal(aggregates.todayTotalDurationSeconds, 2700);
 });
 
 test("startTimerForTask translates a 23505 insert conflict into the already-running message", async () => {

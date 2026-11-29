@@ -16,7 +16,11 @@ import {
   zonedWallTimeToUtcIso,
 } from "@ega/domain/time-context";
 import { isTaskCanceledStatus, isTaskCompletedStatus } from "@/lib/task-domain";
-import { parseDurationMinutes } from "@/lib/timer-domain";
+import {
+  classifyTimerResumeGap,
+  parseDurationMinutes,
+  type TimerResumeKind,
+} from "@/lib/timer-domain";
 import {
   calculateExecutionEvidenceForWindow,
   calculateTotalTrackedSeconds,
@@ -722,6 +726,13 @@ export type StartTimerOutcome = "started" | "switched" | "already_active";
  * the current owner session is finalized (guarded by `ended_at IS NULL`) and
  * the new session is inserted afterwards. The default path is unchanged so
  * every other caller keeps the explicit "stop it first" contract.
+ *
+ * Pause/resume is the existing stop → start flow. The stop flow already
+ * finalizes the previous interval at its pause timestamp, so the only rule
+ * this function must uphold is that the next interval begins at `now`:
+ * it never backdates `started_at` to the previous pause. `classifyTimerResumeGap`
+ * distinguishes a clean same-day pause (<60 min) from a fresh start after a
+ * longer or overnight gap; both write the same non-overlapping boundary.
  */
 export async function startTimerForTask(
   taskId: string,
@@ -729,6 +740,8 @@ export async function startTimerForTask(
     supabase?: SupabaseServerClient;
     nowIso?: string;
     switchFromActive?: boolean;
+    /** Owner timezone for the same-local-day resume decision. */
+    timezone?: string;
   },
 ) {
   const normalizedTaskId = taskId.trim();
@@ -799,6 +812,23 @@ export async function startTimerForTask(
 
   const startedAtIso = options?.nowIso ?? new Date().toISOString();
 
+  // Read the task's last finalized interval only to classify the gap for the
+  // resume message and to make the no-backdating rule explicit. A missing or
+  // unreadable row cannot block a start: the insert below still uses `now`.
+  const { data: previousSession } = await supabase
+    .from("task_sessions")
+    .select("ended_at")
+    .eq("task_id", normalizedTaskId)
+    .not("ended_at", "is", null)
+    .order("ended_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const resumeKind: TimerResumeKind = classifyTimerResumeGap({
+    nowIso: startedAtIso,
+    previousEndedAtIso: previousSession?.ended_at,
+    timezone: options?.timezone,
+  });
+
   if (activeSession) {
     // Finalize before inserting: the partial unique index allows one open
     // session per owner, so the insert can only succeed once the old interval
@@ -834,6 +864,7 @@ export async function startTimerForTask(
   return {
     errorMessage: null,
     outcome: activeSession ? ("switched" as const) : ("started" as const),
+    resumeKind,
   };
 }
 
@@ -842,6 +873,11 @@ export type TimerStopOutcome = "stopped" | "already_stopped";
 export type StopTimerSessionResult = {
   errorMessage: string | null;
   stoppedTaskId: string | null;
+  /**
+   * Exact row that was finalized (or already ended). The stop outcome prompt
+   * uses it to attach an optional handoff note to that session only.
+   */
+  stoppedSessionId: string | null;
   outcome: TimerStopOutcome | null;
 };
 
@@ -866,6 +902,7 @@ export async function stopTimerSession(
     return {
       errorMessage: "A timer session id is required to stop the timer.",
       stoppedTaskId: null,
+      stoppedSessionId: null,
       outcome: null,
     };
   }
@@ -880,6 +917,7 @@ export async function stopTimerSession(
     return {
       errorMessage: "Your session expired. Sign in again to stop the timer.",
       stoppedTaskId: null,
+      stoppedSessionId: null,
       outcome: null,
     };
   }
@@ -894,6 +932,7 @@ export async function stopTimerSession(
     return {
       errorMessage: "Unable to load the timer session.",
       stoppedTaskId: null,
+      stoppedSessionId: null,
       outcome: null,
     };
   }
@@ -902,6 +941,7 @@ export async function stopTimerSession(
     return {
       errorMessage: "No running timer session matches this request.",
       stoppedTaskId: null,
+      stoppedSessionId: null,
       outcome: null,
     };
   }
@@ -912,6 +952,7 @@ export async function stopTimerSession(
     return {
       errorMessage: null,
       stoppedTaskId: session.task_id,
+      stoppedSessionId: session.id,
       outcome: "already_stopped",
     };
   }
@@ -929,6 +970,7 @@ export async function stopTimerSession(
     return {
       errorMessage: finalizeResult.errorMessage,
       stoppedTaskId: null,
+      stoppedSessionId: null,
       outcome: null,
     };
   }
@@ -943,6 +985,7 @@ export async function stopTimerSession(
       return {
         errorMessage: "Unable to load the timer session.",
         stoppedTaskId: null,
+        stoppedSessionId: null,
         outcome: null,
       };
     }
@@ -950,12 +993,14 @@ export async function stopTimerSession(
       return {
         errorMessage: null,
         stoppedTaskId: reread.task_id,
+        stoppedSessionId: reread.id,
         outcome: "already_stopped",
       };
     }
     return {
       errorMessage: "That timer session is no longer running.",
       stoppedTaskId: null,
+      stoppedSessionId: null,
       outcome: null,
     };
   }
@@ -963,6 +1008,7 @@ export async function stopTimerSession(
   return {
     errorMessage: null,
     stoppedTaskId: session.task_id,
+    stoppedSessionId: session.id,
     outcome: "stopped",
   };
 }
@@ -1077,6 +1123,96 @@ export async function deleteTimerSession(options?: {
   }
 
   return { errorMessage: null };
+}
+
+export const TIMER_HANDOFF_NOTE_MAX_LENGTH = 500;
+
+/**
+ * Save the optional "where I left off" note on the exact session that just
+ * stopped. The session id comes from the stop redirect, but it is still
+ * untrusted input: the update is scoped to the verified owner and to the task
+ * the outcome prompt names, and it refuses an open or foreign row.
+ */
+export async function saveTimerSessionHandoffNote(
+  input: { sessionId: string; taskId: string; note: string },
+  options?: { supabase?: SupabaseServerClient; nowIso?: string },
+) {
+  const sessionId = input.sessionId.trim();
+  const taskId = input.taskId.trim();
+  if (!sessionId || !taskId) {
+    return { errorMessage: "The stopped session could not be identified." };
+  }
+
+  // The input is single-line by design; collapse any transport-introduced
+  // whitespace so the stored note stays one readable line.
+  const note = input.note.replace(/\s+/g, " ").trim();
+  if (!note) {
+    return { errorMessage: null };
+  }
+  if (note.length > TIMER_HANDOFF_NOTE_MAX_LENGTH) {
+    return {
+      errorMessage: `Handoff note must be ${TIMER_HANDOFF_NOTE_MAX_LENGTH} characters or fewer.`,
+    };
+  }
+
+  const supabase = await resolveSupabaseClient(options?.supabase);
+
+  // Fail closed: an unverified identity must not attach owner data.
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const ownerUserId = authData?.user?.id;
+  if (authError || !ownerUserId) {
+    return { errorMessage: "Your session expired. Sign in again to save the note." };
+  }
+
+  const updatedAtIso = options?.nowIso ?? new Date().toISOString();
+  const { data, error } = await supabase
+    .from("task_sessions")
+    .update({ handoff_note: note, updated_at: updatedAtIso })
+    .eq("id", sessionId)
+    .eq("task_id", taskId)
+    .eq("owner_user_id", ownerUserId)
+    .not("ended_at", "is", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    return { errorMessage: "Unable to save the handoff note right now." };
+  }
+  if (!data) {
+    return { errorMessage: "That stopped session no longer matches this task." };
+  }
+
+  return { errorMessage: null };
+}
+
+/**
+ * Latest non-empty handoff note for a task, regardless of age. RLS keeps the
+ * read owner-scoped; the Timer active card is the only consumer.
+ */
+export async function getLatestTaskHandoffNote(
+  taskId: string,
+  options?: { supabase?: SupabaseServerClient },
+) {
+  const normalizedTaskId = taskId.trim();
+  if (!normalizedTaskId) {
+    return { data: null, errorMessage: null };
+  }
+
+  const supabase = await resolveSupabaseClient(options?.supabase);
+  const { data, error } = await supabase
+    .from("task_sessions")
+    .select("handoff_note")
+    .eq("task_id", normalizedTaskId)
+    .not("handoff_note", "is", null)
+    .order("ended_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    return { data: null, errorMessage: "Unable to load the last handoff note." };
+  }
+
+  return { data: data?.handoff_note ?? null, errorMessage: null };
 }
 
 export async function updateTimerSessionTimestamps(

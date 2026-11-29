@@ -129,10 +129,11 @@ test("timer stopped-task redirect preserves timer feedback URL format", async ()
   assert.throws(
     () =>
       redirectWithWorkspaceFeedback(
-        "/timer?stoppedTaskId=old",
+        "/timer?stoppedTaskId=old&stoppedSessionId=old-session",
         {
           successMessage: "Timer stopped. Choose the task outcome.",
           stoppedTaskId: "task-1",
+          stoppedSessionId: "session-1",
         },
         redirectRecorder.dependency,
       ),
@@ -140,7 +141,7 @@ test("timer stopped-task redirect preserves timer feedback URL format", async ()
   );
 
   assert.deepEqual(redirectRecorder.calls, [
-    "/timer?stoppedTaskId=task-1&actionSuccess=Timer+stopped.+Choose+the+task+outcome.",
+    "/timer?stoppedTaskId=task-1&stoppedSessionId=session-1&actionSuccess=Timer+stopped.+Choose+the+task+outcome.",
   ]);
 });
 
@@ -151,7 +152,7 @@ test("timer redirect clears stale stopped task feedback when no stopped task is 
   assert.throws(
     () =>
       redirectWithWorkspaceFeedback(
-        "/timer?stoppedTaskId=old&view=sessions",
+        "/timer?stoppedTaskId=old&stoppedSessionId=old-session&view=sessions",
         { clearStoppedTaskId: true },
         redirectRecorder.dependency,
       ),
