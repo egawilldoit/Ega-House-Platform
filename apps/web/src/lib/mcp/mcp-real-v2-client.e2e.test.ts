@@ -236,12 +236,32 @@ describe("MCP v2 real client E2E over the production route", () => {
       const project = (created.structuredContent as { project: { id: string; slug: string } }).project;
       expect(project.slug).toBe("e2e-project");
 
-      const task = await client.callTool({
-        name: "ega_create_task",
-        arguments: { title: "Write E2E", projectId: project.id, operationId: randomUUID() },
-      });
+      const createTaskArgs = {
+        title: "Write E2E",
+        projectId: project.id,
+        operationId: randomUUID(),
+        schedule: {
+          start: "2026-08-28T10:00",
+          end: "2026-08-28T10:30",
+          timezone: "UTC",
+          calendarReminderMinutes: 15,
+        },
+      };
+      const task = await client.callTool({ name: "ega_create_task", arguments: createTaskArgs });
       expect(task.structuredContent).toMatchObject({ ok: true });
       const taskId = (task.structuredContent as { task: { id: string } }).task.id;
+      expect(seededTasks()).toHaveLength(1);
+      expect(seededTasks()[0]).toMatchObject({
+        scheduled_start_at: "2026-08-28T10:00:00.000Z",
+        scheduled_end_at: "2026-08-28T10:30:00.000Z",
+        calendar_sync_enabled: true,
+        calendar_reminder_minutes: 15,
+      });
+      const changeOnRetry = await client.callTool({
+        name: "ega_create_task",
+        arguments: { ...createTaskArgs, schedule: { ...createTaskArgs.schedule, end: "2026-08-28T11:00" } },
+      });
+      expect(changeOnRetry.structuredContent).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
       expect(seededTasks()).toHaveLength(1);
 
       const planned = await client.callTool({

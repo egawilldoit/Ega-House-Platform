@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readPrincipalFromAuthInfo } from "@/lib/mcp/auth-info";
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
-import { createMcpMoneyHandlers } from "@/lib/mcp/money/handlers";
+import { createMcpMoneyHandlers, type McpMoneyMovementListInput, type McpMoneyStateInput } from "@/lib/mcp/money/handlers";
 import {
   listMcpGoals,
   listMcpProjects,
@@ -467,7 +467,7 @@ export function createMcpReadToolHandlers(
     // the web surface, fenced by the explicit personal_ops.read grant.
     async moneyState(
       authInfo: AuthInfo | undefined,
-      input: { periodId?: string; date?: string; mode?: "today" | "active_day" },
+      input: McpMoneyStateInput,
     ): Promise<CallToolResult> {
       return moneyHandlers.moneyState(authInfo, input);
     },
@@ -495,14 +495,7 @@ export function createMcpReadToolHandlers(
     // other's kind filter.
     async moneyMovementList(
       authInfo: AuthInfo | undefined,
-      input: {
-        from?: string;
-        to?: string;
-        cutoff?: string;
-        timezone?: string;
-        kind?: string;
-        limit?: number;
-      },
+      input: McpMoneyMovementListInput,
     ): Promise<CallToolResult> {
       return moneyHandlers.moneyMovementList(authInfo, input ?? {});
     },

@@ -7,6 +7,7 @@ import { createMcpMoneyPeriodHandlers } from "./period-handlers";
 
 const mocks = vi.hoisted(() => ({
   getMoneyState: vi.fn(),
+  getMoneyWorkbook: vi.fn(),
   getCurrentMoneyReserves: vi.fn(),
   createMoneyPeriod: vi.fn(),
   updateMoneySettings: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@ega/application", async (importOriginal) => {
   return {
     ...actual,
     getMoneyState: mocks.getMoneyState,
+    getMoneyWorkbook: mocks.getMoneyWorkbook,
     getCurrentMoneyReserves: mocks.getCurrentMoneyReserves,
     createMoneyPeriod: mocks.createMoneyPeriod,
     updateMoneySettings: mocks.updateMoneySettings,
@@ -258,6 +260,24 @@ describe("Money MCP tools", () => {
         localToday: "2026-11-13",
       }),
     );
+  });
+
+  it("returns the shared workbook projection only when a finance reader requests it", async () => {
+    mocks.timezoneGet.mockResolvedValue({ ok: true, value: "Africa/Casablanca" });
+    mocks.getMoneyState.mockResolvedValue({ ok: true, data: STATE });
+    mocks.getCurrentMoneyReserves.mockResolvedValue({ ok: false });
+    const workbook = { cutoff: STATE.dateResolution.projectionCutoffDate };
+    mocks.getMoneyWorkbook.mockResolvedValue(workbook);
+    const h = handlers();
+
+    const denied = await h.moneyState(authInfo(WORKSPACE_PRINCIPAL), { includeWorkbook: true });
+    expect(structured(denied).error?.code).toBe("PERMISSION_DENIED");
+    const ordinary = await h.moneyState(authInfo(READER_PRINCIPAL), {});
+    expect(structured(ordinary)).not.toHaveProperty("workbook");
+    expect(mocks.getMoneyWorkbook).not.toHaveBeenCalled();
+    const projected = await h.moneyState(authInfo(READER_PRINCIPAL), { includeWorkbook: true });
+    expect(structured(projected)).toMatchObject({ ok: true, workbook });
+    expect(mocks.getMoneyWorkbook).toHaveBeenCalledWith(expect.anything(), expect.anything(), STATE, null);
   });
 
   it("labels ended-period analytics as historical without a spending allowance", async () => {

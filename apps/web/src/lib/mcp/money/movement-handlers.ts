@@ -12,7 +12,8 @@ import {
   SupabaseMoneyPeriodRepository,
   SupabaseMoneyRepository,
 } from "@ega/data-access";
-import type { MoneyKind } from "@ega/domain/money";
+import { isMoneyKind, type MoneyKind } from "@ega/domain/money";
+import { isIsoDate } from "@ega/domain/time-context";
 
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 import {
@@ -38,6 +39,7 @@ export type McpMoneyMovementListInput = Readonly<{
   timezone?: string;
   kind?: string;
   limit?: number;
+  snapshot?: boolean;
 }>;
 
 export type McpMoneyMovementGetInput = Readonly<{
@@ -143,9 +145,43 @@ export function createMcpMoneyMovementHandlers(dependencies: {
     async moneyMovementList(authInfo, input) {
       try {
         const { principal, client } = clientOf(authInfo, "personal_ops.read");
+        const actor = createAuthenticatedActor(principal.ownerUserId);
+        const repository = new SupabaseMoneyRepository(client as never);
+        if (input.snapshot) {
+          const { from, to, cutoff, timezone, kind } = input;
+          const limit = Math.min(Math.max(input.limit ?? 100, 1), 100);
+          if (!from || !to || !isIsoDate(from) || !isIsoDate(to) || from > to) {
+            return invalidArgument("A snapshot requires ordered from and to booking dates.");
+          }
+          if (cutoff !== undefined || timezone !== undefined) {
+            return invalidArgument("Snapshot mode uses booking dates. Omit cutoff and timezone.");
+          }
+          if (kind !== undefined && !isMoneyKind(kind)) {
+            return invalidArgument("Choose a supported movement kind.");
+          }
+          const snapshot = await repository.readLedgerSnapshot(actor, { from, to, kind: kind ?? null }, limit);
+          if (!snapshot.ok) {
+            return errorResult({
+              code: "DEPENDENCY_UNAVAILABLE",
+              message: "EGA House movements are temporarily unavailable.",
+            });
+          }
+          const { count, rows } = snapshot.value;
+          if (count > limit || count !== rows.length) {
+            return errorResult({
+              code: "EXPORT_TOO_LARGE",
+              message: "The complete snapshot exceeds the row limit. Narrow the booking dates or filter by movement kind.",
+            });
+          }
+          return resultFromPayload({
+            ok: true,
+            movements: rows,
+            snapshot: { from, to, count, complete: true },
+          });
+        }
         const result = await listMovements(
-          createAuthenticatedActor(principal.ownerUserId),
-          new SupabaseMoneyRepository(client as never),
+          actor,
+          repository,
           {
             from: input?.from,
             to: input?.to,

@@ -1,3 +1,4 @@
+import type { McpCreateTaskInput } from "./server";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -459,13 +460,26 @@ export function createMcpWriteToolHandlers(
 
     async createTask(
       authInfo: AuthInfo | undefined,
-      input: { title: string; projectId: string; goalId?: string | null; description?: string | null; blockedReason?: string | null; status?: string; priority?: string; dueDate?: string | null; estimateMinutes?: number | null; operationId: string },
+      input: McpCreateTaskInput,
     ): Promise<CallToolResult> {
       try {
         assertWritesEnabled(writesEnabled);
         requireMcpPermission(authInfo, "tasks.create");
         const client = dependencies.createUserClient(authInfo!.token);
-        const semantic = { title: input.title, projectId: input.projectId, goalId: input.goalId ?? null, description: input.description ?? null, blockedReason: input.blockedReason ?? null, status: input.status ?? null, priority: input.priority ?? null, dueDate: input.dueDate ?? null, estimateMinutes: input.estimateMinutes ?? null };
+        const semantic = {
+          title: input.title,
+          projectId: input.projectId,
+          goalId: input.goalId ?? null,
+          description: input.description ?? null,
+          blockedReason: input.blockedReason ?? null,
+          status: input.status ?? null,
+          priority: input.priority ?? null,
+          dueDate: input.dueDate ?? null,
+          estimateMinutes: input.estimateMinutes ?? null,
+          ...(input.schedule
+            ? { schedule: { ...input.schedule, calendarSyncEnabled: input.schedule.calendarSyncEnabled ?? true } }
+            : {}),
+        };
         return await withExclusiveMutation(client, "ega_create_task", input.operationId, semantic, () =>
           taskHandlers.createTask(authInfo, {
             title: input.title,
@@ -477,6 +491,7 @@ export function createMcpWriteToolHandlers(
             priority: input.priority,
             dueDate: input.dueDate ?? null,
             estimateMinutes: input.estimateMinutes ?? null,
+            schedule: semantic.schedule,
             operationId: input.operationId,
           }),
         );
