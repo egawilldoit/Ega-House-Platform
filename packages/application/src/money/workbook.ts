@@ -40,6 +40,8 @@ export async function getMoneyWorkbook(
     closes: state.recentCloses,
     currentReference: reference?.available && reference.allowanceAvailable &&
       (reference.date === state.localToday || reference.basis === "day_start_baseline") ? reference : null,
+    safeFlexibleMinor: reserve?.available && reserve.cutoffDate === cutoff
+      ? reserve.reserves.safeFlexibleMinor : undefined,
     savings: reserve?.available ? {
       fundedMinor: reserve.reserves.fundedSavingsMinor,
       targetMinor: reserve.reserves.savingsTargetMinor,

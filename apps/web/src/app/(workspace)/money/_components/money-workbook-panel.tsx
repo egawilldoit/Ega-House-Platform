@@ -8,9 +8,9 @@ const amount = (minor: number | null | undefined) =>
 export function MoneyWorkbookPanel({ workbook }: { workbook: MoneyWorkbook | null }) {
   const forecastLabel = workbook?.forecast?.early ? " (early estimate)" : "";
   const savings = workbook?.savings;
+  const liveDaily = workbook?.liveDaily;
   const maxDailyMinor = Math.max(1, ...(workbook?.dailySeries.flatMap((day) => [day.spendMinor ?? 0, day.limitMinor ?? 0]) ?? []));
   const metrics = [
-    ["Daily status", unavailable],
     ["Average flexible spend per day", amount(workbook?.sevenDay?.flexibleMinor)],
     ["Flexible spend benchmark", unavailable],
     ["Average coffee spend per day", amount(workbook?.sevenDay?.coffeeMinor)],
@@ -34,6 +34,28 @@ export function MoneyWorkbookPanel({ workbook }: { workbook: MoneyWorkbook | nul
           Through {workbook.cutoff}{workbook.partialDay ? " (partial day)" : ""}
           {workbook.sevenDay ? `. Averages cover ${workbook.sevenDay.days} calendar days.` : "."}
         </p>
+      ) : null}
+      {liveDaily ? (
+        <dl className="mt-3 grid gap-3 sm:grid-cols-3" aria-label="Daily spending after posted movements">
+          <div>
+            <dt>Recalculated daily target</dt>
+            <dd data-testid="money-live-daily-target" data-minor={liveDaily.targetMinor}>
+              {amount(liveDaily.targetMinor)}
+            </dd>
+          </div>
+          <div>
+            <dt>Daily spending</dt>
+            <dd data-testid="money-live-daily-spent" data-minor={liveDaily.spentMinor}>
+              {amount(liveDaily.spentMinor)}
+            </dd>
+          </div>
+          <div>
+            <dt>{liveDaily.remainingMinor < 0 ? "Over recalculated target" : "Left at recalculated target"}</dt>
+            <dd data-testid="money-live-daily-remaining" data-minor={liveDaily.remainingMinor}>
+              {amount(Math.abs(liveDaily.remainingMinor))}
+            </dd>
+          </div>
+        </dl>
       ) : null}
       {workbook?.flexible?.wantsWarning ? (
         <p className="mt-2 font-medium">Wants exceed 30% of flexible spend.</p>

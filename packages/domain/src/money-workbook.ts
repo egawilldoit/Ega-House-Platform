@@ -10,6 +10,7 @@ export function projectMoneyWorkbook(input: {
   closes: readonly MoneyDayClose[];
   currentReference: { date: string; referenceMinor: number } | null;
   savings: { fundedMinor: number; targetMinor: number } | null;
+  safeFlexibleMinor?: number;
 }) {
   const days: Array<{
     date: string;
@@ -54,7 +55,23 @@ export function projectMoneyWorkbook(input: {
   const current = input.currentReference;
   if (current && !limits.has(current.date)) limits.set(current.date, current.referenceMinor);
 
+  const cutoffSpend = byDate.get(input.cutoff)?.dailySpendMinor;
+  const daysRemaining = Math.round(
+    (Date.parse(input.endDate) - Date.parse(input.cutoff)) / 86_400_000,
+  ) + 1;
+  // Add back only the spending measured against this target. Bills and
+  // adjustments have already changed safe cash and stay in the calculation.
+  const liveDailyTarget = hasSpend && cutoffSpend !== undefined &&
+    input.safeFlexibleMinor !== undefined && daysRemaining > 0
+    ? Math.floor(Math.max(0, input.safeFlexibleMinor + cutoffSpend) / daysRemaining)
+    : null;
+
   return {
+    liveDaily: liveDailyTarget !== null && cutoffSpend !== undefined ? {
+      targetMinor: liveDailyTarget,
+      spentMinor: cutoffSpend,
+      remainingMinor: liveDailyTarget - cutoffSpend,
+    } : null,
     cutoff: input.cutoff,
     partialDay: input.cutoff === input.localToday && days.length > 0,
     sevenDay: hasSpend ? {

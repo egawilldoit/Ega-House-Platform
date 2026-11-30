@@ -808,6 +808,31 @@ test("today's expense appears in the current projection without moving the activ
     String(expectedReferenceMinor - 5_000),
   );
 
+  const target = page.getByTestId("money-live-daily-target");
+  await expect(target).toHaveAttribute("data-minor", String(expectedReferenceMinor));
+  await page.locator("#quick-kind").selectOption("reconciliation_adjustment");
+  await page.locator("#quick-direction").selectOption("out");
+  await page.locator("#quick-amount").fill("20.00");
+  await page.getByRole("button", { name: "Record movement", exact: true }).click();
+  await expect(page.getByText("Movement recorded.", { exact: false })).toBeVisible();
+
+  const adjustedTarget = Math.floor((expectedSafeMinor - 2_000 + 5_000) / daysRemaining);
+  await expect(target).toHaveAttribute("data-minor", String(adjustedTarget));
+  await expect(page.getByTestId("money-live-daily-spent"))
+    .toHaveAttribute("data-minor", "5000");
+  await expect(page.getByTestId("money-live-daily-remaining"))
+    .toHaveAttribute("data-minor", String(adjustedTarget - 5_000));
+  await expect(page.getByTestId("money-daily-reference"))
+    .toHaveAttribute("data-minor", String(expectedReferenceMinor));
+
+  const adjustment = await owner.from("personal_expenses")
+    .select("direction,amount_minor,counts_in_daily")
+    .eq("period_id", periodId)
+    .eq("kind", "reconciliation_adjustment")
+    .single();
+  expect(adjustment.error).toBeNull();
+  expect(adjustment.data).toEqual({ direction: "out", amount_minor: 2_000, counts_in_daily: false });
+
   const legacy = await owner.from("personal_expenses").insert({
     owner_user_id: owners.ownerA.id,
     kind: "expense",

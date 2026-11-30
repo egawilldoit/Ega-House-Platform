@@ -89,3 +89,27 @@ test("August uses the configured period length and keeps incomplete inputs unava
   assert.equal(incomplete.dailySeries[0]?.spendMinor, null);
   assert.deepEqual(incomplete.savings, { fundedMinor: 0, targetMinor: 100 });
 });
+
+test("November 21 daily target reflects posted bills and corrections without counting them as daily spend", () => {
+  const input = {
+    startDate: "2026-11-09",
+    endDate: "2026-11-30",
+    cutoff: "2026-11-21",
+    localToday: "2026-11-21",
+    closes: [],
+    currentReference: { date: "2026-11-21", referenceMinor: 4_985 },
+    savings: null,
+    safeFlexibleMinor: 27_600,
+    movements: [
+      expense("2026-11-21", { category: "groceries", amountMinor: 4_100 }),
+      expense("2026-11-21", { amountMinor: 18_700, countsInDaily: false }),
+      expense("2026-11-21", { kind: "reconciliation_adjustment", amountMinor: 12_250 }),
+      expense("2026-11-21", { kind: "reconciliation_adjustment", direction: "in", amountMinor: 100 }),
+    ],
+  };
+  const result = projectMoneyWorkbook(input);
+  assert.deepEqual(result.liveDaily, { targetMinor: 3_170, spentMinor: 4_100, remainingMinor: -930 });
+  assert.equal(result.dailySeries.at(-1)?.limitMinor, 4_985);
+  assert.equal(projectMoneyWorkbook({ ...input, movements: null }).liveDaily, null);
+  assert.equal(projectMoneyWorkbook({ ...input, safeFlexibleMinor: undefined }).liveDaily, null);
+});
