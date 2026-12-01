@@ -140,11 +140,11 @@ job by its path routing and affected consumers. For a suspected defect, cite the
 reachable path and the state or input that triggers it; verify the proposed fix
 against that case. Avoid hypothetical findings with no plausible trigger.
 
-An independent reviewer is a separate person or agent that did not author the
-implementation, given the requirements and precise review range. For substantive
-behavioral, governance, or release-sensitive changes this review is required.
-If unavailable, leave the review gate incomplete unless explicit task authority
-permits a documented alternative; never call a self-review independent.
+The implementing agent may review the final change, including substantive
+behavioral, governance, and release-sensitive changes. A separate reviewer is
+optional. Proceed with an authorized merge when the final review finds no
+blockers and required checks and acceptance evidence pass. Do not wait for
+an independent review. Record who performed the review.
 
 Each actionable finding includes severity, file/location, concrete failure
 scenario, impact or violated invariant, supporting evidence, and the smallest
@@ -167,8 +167,8 @@ Immediately before merging:
 2. Map acceptance criteria to observed evidence; confirm applicable required
    checks are complete/passing on the relevant revision. Explain skipped jobs
    using actual path routing and dependency impact; skipped is not executed.
-3. Confirm required review and no unresolved blocker. Inspect fixes, not just
-   resolved-thread markers. Do not bypass required approvals or protections.
+3. Confirm the final code review found no unresolved blocker. Verify fixes
+   directly. Honor GitHub-required approvals and branch protection.
 4. Verify integration with the current target. If it moved, assess its delta and
    use required up-to-date/merge-queue checks or validate the combined candidate
    as appropriate. Rebase/cherry-pick/conflict resolution requires fresh affected

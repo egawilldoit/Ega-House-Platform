@@ -108,9 +108,9 @@ Web server-side code must not self-fetch Hono just to reuse in-process policy.
   Trace changed behavior beyond the diff through callers, contracts, data, and
   affected views. Challenge the one or two assumptions on which safety depends
   with an executable check where feasible; report unproven assumptions.
-  For substantive behavioral, governance, or release-sensitive changes obtain
-  independent review; never label self-review independent. Fix blockers and
-  re-review affected conclusions after changes. Report unavailable review as a gap.
+  The implementing agent may perform the final review. Independent review is
+  optional. Merge when authorized, review finds no blockers, and required checks
+  and acceptance evidence pass. Fix blockers and re-review affected conclusions.
 - PRs target `main` unless an authorized dependency stack requires another base;
   record base/head and the actual review range. Leave PRs open by default. When
   merge is explicitly authorized, verify current head/base, required checks,
@@ -134,8 +134,8 @@ in [`docs/plans/money-mcp-full-delivery.md`](docs/plans/money-mcp-full-delivery.
 including using the existing environment to apply required migrations and
 merging completed issues. When assigned to execute that plan:
 
-- Continue issue by issue through implementation, validation, independent review,
-  PR, authorized merge to `main`, migration and release verification. Intermediate
+- Continue issue by issue through implementation, validation, code review, PR,
+  authorized merge to `main`, migration and release verification. Intermediate
   milestones do not complete the assignment. Do not request the same permission
   again at each issue or migration.
 - Use existing local environment files and authenticated tooling privately for

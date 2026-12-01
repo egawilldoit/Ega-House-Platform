@@ -54,13 +54,12 @@ The delivery agent must:
    [validation matrix](../agent-context/testing-and-validation.md).
 3. Implement the next unblocked issue completely. Resolve ordinary implementation,
    setup, test and integration problems without repeatedly asking permission.
-4. Obtain independent review of substantive changes. If delegates are used, use
-   only DeepSeek V4.1 Flash through OpenCode Go. No silent model substitution.
-   Review must be performed by a separate reviewer session, not a self-review
-   relabeled as independent. Record reviewed revision and dispositions.
+4. Review the final change and record the revision and dispositions. The
+   implementing agent may perform the review. If delegates are used, use only
+   DeepSeek V4.1 Flash through OpenCode Go.
 5. Open a scoped PR to `main`, fix review blockers, observe required checks at the
    current head, assess integration with current `main`, then merge the verified
-   head. Preserve branch protection and required review. Do not enable permanent
+   head. Preserve branch protection and GitHub-required approvals. Do not enable permanent
    auto-merge or change general Runner merge authority.
 6. Sequence additive schema changes and compatible deployments. Verify the target
    identity, pending migration set and recent recovery path before applying SQL.

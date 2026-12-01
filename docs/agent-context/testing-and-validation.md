@@ -16,7 +16,7 @@ Use commands from current manifests and executable scripts, not remembered test/
 
 Evidence labels describe coverage, not a universal confidence ranking. Structural/static checks and isolated tests do not establish deployment, device, database, cross-user, agent semantic-routing, or external-system state. A test proves only the boundary and scenarios actually exercised. Historical labels remain historical.
 
-Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigation, failure cases, independent review, and merge/release decisions. Required acceptance evidence must pass before the corresponding completion claim; optional unavailable checks need an impact statement.
+Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigation, failure cases, code review, and merge/release decisions. Required acceptance evidence must pass before the corresponding completion claim; optional unavailable checks need an impact statement.
 
 ## Validation matrix
 
