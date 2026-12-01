@@ -8,7 +8,7 @@ The first-wave migration that introduced this topology has landed. This document
 
 ```text
        apps/web                    apps/server
-        Next.js                       Hono
+        Vite+ / Vinext                Hono
            │                            │
            └──────────────┬─────────────┘
                           ▼
@@ -27,7 +27,7 @@ Root `src/db` + `drizzle/` remain the single schema/migration authority. `script
 
 ### `apps/web`
 
-Owns Next.js web transport/rendering, Server Components/Actions, presentation, and retained compatibility routes such as Agent/MCP/OAuth/integrations/cron. Server-side web code may compose application/data-access directly; it must not self-fetch the repository's Hono server merely to reuse the same application logic.
+Owns Vite+ / Vinext web transport and rendering, Server Components/Actions, presentation, and retained compatibility routes such as Agent/MCP/OAuth/integrations/cron. Server-side web code may compose application/data-access directly; it must not self-fetch the repository's Hono server merely to reuse the same application logic.
 
 ### `apps/server`
 

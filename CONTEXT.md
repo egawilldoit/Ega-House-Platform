@@ -56,7 +56,7 @@ The architectural bias is **deep modules, thin transports**: workflow policy bel
 
 ### Web
 
-`apps/web` is the Next.js product surface. Server Components/Actions may compose application and data-access directly. They should not self-fetch the standalone Hono API merely to reach logic already available in-process.
+`apps/web` is the Vite+ web product surface, with Vinext providing App Router compatibility. Server Components/Actions may compose application and data-access directly. They should not self-fetch the standalone Hono API merely to reach logic already available in-process.
 
 
 

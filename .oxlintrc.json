@@ -7,6 +7,9 @@
   ],
   "ignorePatterns": [
     "**/.next/**",
+    "**/.vinext/**",
+    "**/.output/**",
+    "**/.vercel/**",
     "**/dist/**",
     "**/build/**",
     "**/coverage/**",

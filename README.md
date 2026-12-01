@@ -1,6 +1,6 @@
 ## EGA House Platform
 
-EGA House is a productivity platform organized as an npm-workspace monorepo: a Next.js web application, a standalone Hono API, shared domain/application/data packages, agent-facing integrations, and an autonomous-delivery Runner under active development.
+EGA House is a productivity platform organized as an npm-workspace monorepo: a Vite+ web application with Vinext, a standalone Hono API, shared domain/application/data packages, agent-facing integrations, and an autonomous-delivery Runner under active development.
 
 ## Product surfaces
 

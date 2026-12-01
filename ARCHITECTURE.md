@@ -13,7 +13,7 @@ EGA House is an npm-workspace monorepo with two product applications, five share
                                    │
              ┌─────────────────────┴─────────────────────┐
         apps/web                                     apps/server
-        Next.js                                          Hono
+        Vite+ / Vinext                                   Hono
              └─────────────────────┬─────────────────────┘
                                    ▼
                               @ega/contracts
@@ -38,7 +38,7 @@ Autonomous delivery: scripts/ega-runner + automation.* + PGMQ + Hermes/GitHub
 
 | Surface | State | Current evidence / role |
 |---|---|---|
-| Web product | CURRENT | `apps/web`: Next.js routes, Server Components/Actions, UI, integrations, and compatibility APIs |
+| Web product | CURRENT | `apps/web`: Vinext App Router routes, Server Components/Actions, UI, integrations, and compatibility APIs |
 | Standalone API | CURRENT | `apps/server`: Hono routes for auth, timer, projects, goals, tasks, today, and **notifications** (history, read/unread, devices, preferences); separate Vercel deployment |
 | Domain package | CURRENT | `packages/domain`: platform-neutral task/project/goal rules/constants |
 | Contracts package | CURRENT | `packages/contracts`: transport-neutral mobile/agent/common contracts (now includes `notifications`) |
@@ -60,7 +60,7 @@ The first-wave monorepo migration is no longer merely a target architecture: the
 
 ```text
 Browser
-  → apps/web (Next.js route / Server Component / Server Action)
+  → apps/web (App Router route / Server Component / Server Action)
   → @ega/application
   → @ega/data-access
   → request-scoped Supabase / RLS

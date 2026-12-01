@@ -15,8 +15,11 @@ scripts/ega-runner/node_modules/
 /coverage
 /apps/web/coverage
 
-# next.js (web workspace)
+# Web build artifacts
 /apps/web/.next/
+/apps/web/.vinext/
+/apps/web/.output/
+/apps/web/dist/
 /apps/web/out/
 
 # production

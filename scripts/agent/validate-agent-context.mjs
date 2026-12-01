@@ -62,7 +62,7 @@ export function extractDocumentedNpmCommands(text) {
   return commands;
 }
 
-const ignored = new Set([".git", ".next", ".expo", "node_modules", "coverage", "dist", "build"]);
+const ignored = new Set([".git", ".next", ".vinext", ".output", ".vercel", "node_modules", "coverage", "dist", "build"]);
 const required = [
   "AGENTS.md",
   "apps/web/AGENTS.md",

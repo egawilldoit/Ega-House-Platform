@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
@@ -51,14 +52,16 @@ async function createOwner(label) {
   };
 }
 
-function request(path, headers = {}) {
-  return fetch(origin + path, { headers, redirect: "manual", signal: AbortSignal.timeout(15000) });
+function request(path, headers = {}, method = "GET") {
+  return fetch(origin + path, { method, headers, redirect: "manual", signal: AbortSignal.timeout(15000) });
 }
 const existing = await request("/").then(() => true, () => false);
 assert.ok(!existing, "Disposable web origin already has a listener");
-const server = spawn(process.execPath, [
-  "node_modules/next/dist/bin/next", "start", "apps/web", "--hostname", "127.0.0.1", "--port", "3000",
-], { stdio: "inherit", env: { ...process.env, ...env } });
+const server = spawn(process.execPath, [".output/server/index.mjs"], {
+  cwd: fileURLToPath(new URL("../../apps/web/", import.meta.url)),
+  stdio: "inherit",
+  env: { ...process.env, ...env, HOST: "127.0.0.1", PORT: new URL(origin).port, CRON_SECRET: randomBytes(24).toString("base64url") },
+});
 
 try {
   let ready = false;
@@ -76,7 +79,15 @@ try {
   ]) {
     const response = await request(path);
     assert.equal(response.status, 200, path);
-    assert.ok((await response.text()).includes(copy), `${path} is missing its expected content`);
+    const html = await response.text();
+    assert.ok(html.includes(copy), `${path} is missing its expected content`);
+    if (path === "/") {
+      const stylesheet = html.match(/href="([^"]+\.css)"/)?.[1];
+      assert.ok(stylesheet?.startsWith("/"), "Homepage is missing its bundled stylesheet");
+      const css = await request(stylesheet);
+      assert.equal(css.status, 200);
+      assert.match(css.headers.get("content-type"), /text\/css/);
+    }
   }
 
   for (const path of ["/goals", "/tasks", "/timer", "/review"]) {
@@ -86,6 +97,13 @@ try {
     assert.equal(location.origin + location.pathname, "https://www.egawilldoit.online/login");
     assert.equal(location.searchParams.get("next"), "https://www.egawilldoit.online" + path);
   }
+
+  const preflight = await request("/.well-known/oauth-protected-resource", {}, "OPTIONS");
+  assert.equal(preflight.status, 204, "MCP discovery preflight");
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+
+  const cron = await request("/api/cron/calendar-sync", {}, "POST");
+  assert.equal(cron.status, 401, "Cron rejects requests without the secret");
 
   const exported = await request("/timer/export");
   assert.equal(exported.status, 401);

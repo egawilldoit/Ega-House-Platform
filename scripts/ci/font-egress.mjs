@@ -134,7 +134,7 @@ function walk(target, out = [], seen = new Set()) {
   for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
     const full = path.join(target, entry.name);
     if (entry.isDirectory() || entry.isSymbolicLink()) {
-      if (entry.name === 'node_modules' || entry.name === '.next') continue;
+      if (['node_modules', '.next', '.output', '.vinext', 'dist'].includes(entry.name)) continue;
       walk(full, out, seen);
     } else {
       out.push(full);
