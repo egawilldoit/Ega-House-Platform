@@ -4,6 +4,7 @@ import type { AuthInfo } from "@modelcontextprotocol/server";
 
 
 type RequestHandler = (request: Request) => Response | Promise<Response>;
+type AuthenticatedRequest = Request & { auth?: AuthInfo };
 
 type TransportOptions = {
   basePath: string;
@@ -89,7 +90,20 @@ async function limitRequestBody(request: Request): Promise<Request | Response> {
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new Request(request, { body });
+  const limitedRequest = new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body,
+    signal: request.signal,
+  });
+  const authInfo = (request as AuthenticatedRequest).auth;
+  if (authInfo) {
+    Object.defineProperty(limitedRequest, "auth", {
+      value: authInfo,
+      enumerable: false,
+    });
+  }
+  return limitedRequest;
 }
 
 function validateProtocolVersion(request: Request): Response | null {

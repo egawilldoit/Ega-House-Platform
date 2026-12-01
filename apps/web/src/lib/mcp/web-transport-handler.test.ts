@@ -1,5 +1,5 @@
 import type { AuthInfo } from "@modelcontextprotocol/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createWebMcpHandler } from "@/lib/mcp/web-transport-handler";
 
@@ -94,6 +94,30 @@ describe("createWebMcpHandler", () => {
     }, new Headers({ ...MCP_HEADERS, "mcp-method": "ping" })));
 
     expect(response.status).not.toBe(400);
+  });
+
+  it("passes a bounded body to the MCP SDK without constructor failure", async () => {
+    const originalRequest = globalThis.Request;
+    const request = createRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const constructorInputs: unknown[] = [];
+    vi.stubGlobal("Request", class extends originalRequest {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        constructorInputs.push(input);
+        if (input === request) {
+          throw new TypeError("Cannot read private member #state from an object whose class did not declare it");
+        }
+        super(input, init);
+      }
+    });
+
+    try {
+      const response = await createHandler()(request);
+
+      expect(response.status).not.toBe(500);
+      expect(constructorInputs).toContain("https://ega.example.com/api/mcp");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("rejects an unsupported subscription request without holding the function open", async () => {
