@@ -145,7 +145,7 @@ function walk(target, out = [], seen = new Set()) {
 
 function isTestFile(file) {
   const rel = path.relative(repoRoot, file).replaceAll(path.sep, '/');
-  // Only genuine test locations: the Playwright suite, private __tests__
+  // Only genuine test locations: private __tests__
   // folders, and *.test.*/*.spec.* files. `src/app/tests/**` is a real route
   // segment and must stay scanned.
   if (rel.startsWith('apps/web/tests/')) return true;
