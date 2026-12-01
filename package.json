@@ -25,7 +25,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "dev": "npm run dev --workspace @ega/web",
+    "dev": "npm run dev --workspace @ega/web --",
     "domain:test": "npm run test --workspace @ega/domain",
     "domain:typecheck": "npm run typecheck --workspace @ega/domain",
     "lint": "vp lint -c .oxlintrc.json --deny-warnings",
@@ -91,7 +91,9 @@
     "shell-quote": "1.11.0",
     "source-map-js": "1.2.2",
     "undici@^6": "6.29.1",
-    "cross-spawn": "7.1.0"
+    "cross-spawn": "7.1.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vitest": "5.1.1"
   },
   "optionalDependencies": {
     "@next/swc-linux-x64-gnu": "16.4.6",

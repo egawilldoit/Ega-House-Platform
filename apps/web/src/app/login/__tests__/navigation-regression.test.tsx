@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
  * Navigation/Refresh Regression Coverage (Phase 6)
  *
  * Uses jsdom to create window/document environments and exercise the key logic from
- * login-form.tsx and middleware.ts deterministically.
+ * login-form.tsx and proxy.ts deterministically.
  *
  * Coverage targets:
  *  1. Shell navigation from workspace subdomain does not produce

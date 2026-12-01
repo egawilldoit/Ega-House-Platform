@@ -24,7 +24,7 @@ Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigat
 |---|---|---|
 | Agent context/docs/skills | `npm run validate:agent-context` | Inspect final diff; Codex/OpenCode/Hermes discovery under the real profile when available |
 | Platform architecture/boundaries | `npm run check:architecture`, `npm run test:architecture` | `npm run ci:purity`, `npm run ci:security`, `npm run ci:workspace` |
-| Web (`apps/web`) | `npm run web:typecheck`, targeted `npm run web:test` | `npm run lint`, full `npm run web:test`, `npm run web:build` |
+| Web (`apps/web`) | `npm run web:typecheck`, targeted `npm run web:test` | `npm run lint`, full `npm run web:test`, `npm run web:build`, [HTTP smoke](../quality/web-smoke.md) |
 | Hono server (`apps/server`) | `npm run server:typecheck`, `npm run server:test` | Deployment-bundle/health/readiness proof per `docs/architecture/hono-deployment.md` |
 | Domain/contracts | matching `domain:*` / `contracts:*` typecheck + test | Architecture/purity checks when dependencies change |
 | Application/data access | matching `application:*` / `data-access:*` typecheck + test | Server/web integration tests; RLS proof for authorization-sensitive changes |
