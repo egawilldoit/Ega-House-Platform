@@ -6,6 +6,7 @@
     "jsx-a11y"
   ],
   "ignorePatterns": [
+    "**/node_modules/**",
     "**/.next/**",
     "**/.vinext/**",
     "**/.output/**",
