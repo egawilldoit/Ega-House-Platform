@@ -1,5 +1,7 @@
 # Mobile Delivery — Build Once, Launch Smoke
 
+> Historical reference. The Expo workspace and native delivery workflows have been retired. See the [current validation workflow](../../.github/workflows/unified-platform-validation.yml).
+
 Lean sideload delivery: **build once → test exact APK → app launches and does not crash**.
 
 ## Architecture

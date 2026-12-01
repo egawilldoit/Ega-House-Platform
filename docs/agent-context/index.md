@@ -8,7 +8,6 @@ Use this directory for current repository-local agent guidance. `AGENTS.md` is t
 2. Read the nearest scoped `AGENTS.md` for the path you will touch:
    - [`../../apps/web/AGENTS.md`](../../apps/web/AGENTS.md)
    - [`../../apps/server/AGENTS.md`](../../apps/server/AGENTS.md)
-   - [`../../apps/mobile/AGENTS.md`](../../apps/mobile/AGENTS.md)
    - [`../../packages/AGENTS.md`](../../packages/AGENTS.md)
    - [`../../scripts/ega-runner/AGENTS.md`](../../scripts/ega-runner/AGENTS.md)
 3. [`../../CONTEXT.md`](../../CONTEXT.md) — product loop, vocabulary, and cross-surface mental model.

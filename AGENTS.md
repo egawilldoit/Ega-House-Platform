@@ -17,7 +17,7 @@ rules without weakening repository safety. Last instruction review: 2026-11-11
   [`tooling map`](docs/agent-context/tooling-map.md) for instruction/skill discovery.
 - Read root-to-leaf instructions for every affected path, including affected
   consumers: [`web`](apps/web/AGENTS.md), [`server`](apps/server/AGENTS.md),
-  [`mobile`](apps/mobile/AGENTS.md), [`packages`](packages/AGENTS.md),
+  [`packages`](packages/AGENTS.md),
   [`Runner`](scripts/ega-runner/AGENTS.md). These are scope entry points, not a
   requirement to load unrelated subsystems. Select skills by the actual task.
 - For a proposed diff or PR use the repository
@@ -52,8 +52,7 @@ configuration, data, or execution path; do not silently rewrite requirements.
 ## Architecture and implementation
 
 Web server-side and Hono transport compose application → domain/contracts and
-ports → data-access → request-scoped RLS. Mobile uses api-client/contracts over
-Hono; it must not import application, data-access, DB, web, or server internals.
+ports → data-access → request-scoped RLS.
 Web server-side code must not self-fetch Hono just to reuse in-process policy.
 
 - Durable policy belongs in domain/application; contracts own wire shapes;

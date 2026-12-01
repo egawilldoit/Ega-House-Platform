@@ -1,5 +1,7 @@
 # Mobile E2E Device Flow Protocol
 
+> Historical reference. The Expo workspace and native delivery workflows have been retired. See the [current validation workflow](../.github/workflows/unified-platform-validation.yml).
+
 Reusable manual/automated protocol for proving the EGA House Android app on a
 real target (emulator or physical device). The automated ladder
 (`scripts/ci/mobile-verification-ladder.mjs`) covers steps 1–2; everything else

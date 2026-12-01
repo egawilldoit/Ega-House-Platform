@@ -17,48 +17,12 @@ const SOURCE_EXTENSIONS = new Set([
 
 const PACKAGE = (value) => ({ kind: "package", value });
 const REPO_PATH = (value) => ({ kind: "repo-path", value });
-const SPECIFIER = (value) => ({ kind: "specifier", value });
 
 export const BOUNDARY_RULES = [
-  {
-    id: "mobile-no-application",
-    from: ["apps/mobile/"],
-    forbidden: [PACKAGE("@ega/application")],
-  },
-  {
-    id: "mobile-no-data-access",
-    from: ["apps/mobile/"],
-    forbidden: [PACKAGE("@ega/data-access")],
-  },
-  {
-    id: "mobile-no-server",
-    from: ["apps/mobile/"],
-    forbidden: [REPO_PATH("apps/server/"), SPECIFIER("apps/server")],
-  },
-  {
-    id: "mobile-no-web",
-    from: ["apps/mobile/"],
-    forbidden: [REPO_PATH("apps/web/"), REPO_PATH("src/")],
-  },
-  {
-    id: "mobile-no-db",
-    from: ["apps/mobile/"],
-    forbidden: [REPO_PATH("src/db/"), REPO_PATH("apps/web/src/db/")],
-  },
-  {
-    id: "mobile-no-server-supabase",
-    from: ["apps/mobile/"],
-    forbidden: [
-      SPECIFIER("@/lib/supabase/server"),
-      REPO_PATH("src/lib/supabase/server"),
-      REPO_PATH("apps/web/src/lib/supabase/server"),
-    ],
-  },
   {
     id: "server-platform",
     from: ["apps/server/"],
     forbidden: [
-      REPO_PATH("apps/mobile/"),
       REPO_PATH("apps/web/"),
       REPO_PATH("src/"),
     ],
@@ -120,7 +84,6 @@ function specifierMatches(specifier, expected) {
 }
 
 function workspaceAliasRoot(filePath) {
-  if (filePath.startsWith("apps/mobile/")) return "apps/mobile";
   if (filePath.startsWith("apps/web/")) return "apps/web/src";
   return "src";
 }

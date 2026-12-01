@@ -49,7 +49,7 @@ function extractScopeSection(description: string): string | null {
 function parsePathsFromScope(scopeText: string): string[] {
   const paths: string[] = [];
 
-  const bulletRegex = /^[\-\*\•]\s*(.+)$/gm;
+  const bulletRegex = /^[*•-]\s*(.+)$/gm;
   let match: RegExpExecArray | null;
   while ((match = bulletRegex.exec(scopeText)) !== null) {
     const candidate = match[1].trim();

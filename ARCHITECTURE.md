@@ -6,20 +6,16 @@ This document describes the repository architecture that is currently present. E
 
 ## 1. Platform topology
 
-EGA House is an npm-workspace monorepo with three product applications, five shared packages, root database authority, and a separate autonomous-delivery subsystem.
+EGA House is an npm-workspace monorepo with two product applications, five shared packages, root database authority, and a separate autonomous-delivery subsystem.
 
 ```text
                                EGA HOUSE
                                    │
-             ┌─────────────────────┼─────────────────────┐
-             │                     │                     │
-        apps/web              apps/mobile           apps/server
-        Next.js                  Expo                  Hono
-             │                     │                     │
-             │                @ega/api-client            │
-             │                     │                     │
-             └──────────────┐      │      ┌──────────────┘
-                            ▼      ▼      ▼
+             ┌─────────────────────┴─────────────────────┐
+        apps/web                                     apps/server
+        Next.js                                          Hono
+             └─────────────────────┬─────────────────────┘
+                                   ▼
                               @ega/contracts
                                     │
                  ┌──────────────────┴──────────────────┐
@@ -43,7 +39,6 @@ Autonomous delivery: scripts/ega-runner + automation.* + PGMQ + Hermes/GitHub
 | Surface | State | Current evidence / role |
 |---|---|---|
 | Web product | CURRENT | `apps/web`: Next.js routes, Server Components/Actions, UI, integrations, and compatibility APIs |
-| Mobile product | CURRENT | `apps/mobile`: Expo Router native client, authenticated API consumption, local session/navigation/presentation |
 | Standalone API | CURRENT | `apps/server`: Hono routes for auth, timer, projects, goals, tasks, today, and **notifications** (history, read/unread, devices, preferences); separate Vercel deployment |
 | Domain package | CURRENT | `packages/domain`: platform-neutral task/project/goal rules/constants |
 | Contracts package | CURRENT | `packages/contracts`: transport-neutral mobile/agent/common contracts (now includes `notifications`) |
@@ -53,7 +48,6 @@ Autonomous delivery: scripts/ega-runner + automation.* + PGMQ + Hermes/GitHub
 | Database/schema | CURRENT | root `src/db`, `drizzle/`, `drizzle.config.ts` remain the single schema/migration authority (now includes `notifications`, `notification_devices`, `notification_deliveries`, `notification_preferences`, owner `notification_settings` via `0045_notification_subsystem` + `0079_notification_events_policy`; `task_reminders` evolved with `delivery_mode`/`processed_at`) |
 | Notifications | CURRENT (feature) / EXTERNAL_UNVERIFIED (device push) | Canonical typed event taxonomy + semantic target allowlist, per-owner-event identity distinct from delivery attempts, per-device/per-email deliveries, FCM HTTP v1 (direct, not Expo Push or EAS), per-type preferences, owner quiet hours with terminal `suppressed` results, private-finance copy sanitization, `apps/web` cron `POST /api/cron/task-reminders` thin orchestration via `@ega/application` |
 | Calendar sync | CURRENT (code) / EXTERNAL_UNVERIFIED (Google) | `@ega/application/calendar-sync` owns eligibility, destination binding, run accounting, generation and retry policy; `@ega/data-access/calendar` owns the Supabase queue adapter and direct Google Calendar REST provider; web Tasks is the manual-sync surface and `POST /api/cron/calendar-sync` plus `ega-calendar-sync.yml` are the recovery path |
-| Mobile notifications | CURRENT (code) / EXTERNAL_UNVERIFIED (runtime) | `apps/mobile` `expo-notifications` + `expo-crypto`, persistent `installation_id` in `SecureStore`, `getDevicePushTokenAsync()` (never `getExpoPushTokenAsync`), `NotificationProvider` (permission, channel, registration, rotation, foreground/tap/cold-start, target mapper), bell + notification center + settings + reminder Push/Email/Both selector; minimal `apps/mobile/eas.json` CLI metadata exists, but no EAS Build/Submit/Update workflow is used |
 | Web compatibility APIs | CURRENT | `apps/web/src/app/api/{agent,mcp,oauth,integrations,cron}` (cron `task-reminders` now thin over notification delivery) |
 | Autonomous Runner | CURRENT / PARTIAL | `scripts/ega-runner`: PGMQ claim/lease, Hermes execution, Git/GitHub evidence, PR-monitor/repair work |
 | Reconciliation | ABSENT / GAP | No proven canonical owner repairs every partial external side effect idempotently |
@@ -75,21 +69,9 @@ Browser
 
 The web app does not need to call its own Hono deployment to reuse application logic. Transport and rendering stay web-specific; use-case and persistence authority are shared.
 
-### Mobile path
+### Standalone API
 
-```text
-Expo UI
-  → mobile session/token boundary
-  → typed HTTP client / mobile API adapter
-  → apps/server (Hono)
-  → verified Supabase bearer identity
-  → AuthenticatedActor
-  → @ega/application + @ega/data-access
-  → request-scoped Supabase / RLS
-  → Postgres
-```
-
-Current Hono routes cover the canonical mobile Auth, Timer, Projects, Goals, Tasks, and Today API surface. Deployment/runtime details are in [`docs/architecture/hono-deployment.md`](docs/architecture/hono-deployment.md).
+Hono verifies Supabase bearer identity before invoking application use cases through request-scoped RLS. See [Hono deployment](docs/architecture/hono-deployment.md).
 
 ### Compatibility web APIs
 
@@ -104,7 +86,6 @@ Allowed direction:
 ```text
 apps/web      -> @ega/domain / @ega/contracts / @ega/application / @ega/data-access
 apps/server   -> @ega/domain / @ega/contracts / @ega/application / @ega/data-access
-apps/mobile   -> @ega/domain / @ega/contracts / @ega/api-client
 @ega/api-client  -> @ega/contracts
 @ega/application -> @ega/domain / @ega/contracts + repository ports
 @ega/data-access -> @ega/application ports + request-scoped Supabase
@@ -114,7 +95,6 @@ apps/mobile   -> @ega/domain / @ega/contracts / @ega/api-client
 
 Important executable prohibitions include:
 
-- mobile cannot import `@ega/application`, `@ega/data-access`, web/server internals, or root DB modules;
 - server cannot import web/mobile/root `src` internals;
 - contracts/domain cannot depend on React, React Native, Next, Supabase, or Drizzle;
 - api-client cannot depend on Expo/React/Next/Supabase/application/data-access or app internals.

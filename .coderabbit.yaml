@@ -104,15 +104,6 @@ reviews:
         service-role CRUD shortcuts, duplicated workflow policy/DTOs, swallowed
         authorization failures, and server changes whose consumers are not traced.
 
-    - path: "apps/mobile/**/*.{ts,tsx,js,jsx}"
-      instructions: |
-        Apply apps/mobile AGENTS.md. Focus on api-client/contracts over authenticated
-        Hono, Expo Router/native lifecycle, session and retry behavior, mutation
-        invalidation/failure feedback, user-switch isolation, Android back,
-        safe-area/keyboard behavior, and native-vs-OTA compatibility. Flag imports
-        of application/data-access/DB/web/server internals, duplicated contracts or
-        authorization policy, render-driven network effects, and web-only DOM assumptions.
-
     - path: "packages/contracts/**/*.{ts,tsx}"
       instructions: |
         Focus on platform-neutral wire contracts, validation, serialization, and

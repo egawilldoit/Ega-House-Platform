@@ -1,592 +1,82 @@
 name: Unified Platform Validation
 
-# Force-full mode runs EVERY validation job regardless of changed paths.
-# Two activation paths:
-# 1. Manual: workflow_dispatch with input force_full=true
-#    (`gh workflow run unified-platform-validation.yml --ref <ref> -f force_full=true`).
-# 2. Automatic: any pull_request whose head branch starts with `release/full-matrix/`
-#    behaves as force_full=true, giving an auditable exact-head full matrix through
-#    normal PR flow even when API dispatch permissions are unavailable.
-# Normal PR/push path filtering is unchanged.
 on:
   pull_request:
-    branches: [main, "arch/**", "wave/**"]
+    branches: [main]
   push:
-    branches: [main, "arch/**", "wave/**"]
-  workflow_dispatch:
-    inputs:
-      force_full:
-        description: "Run every validation job regardless of changed paths"
-        type: boolean
-        default: false
-
-# PR runs share one stable group per PR so a newer push to the same PR cancels the
-# superseded run. Non-PR runs (push, workflow_dispatch) and release/full-matrix/ PRs
-# get a unique per-run group instead: a group holds at most one *pending* run, and a
-# newer queued run replaces it, so `cancel-in-progress: false` alone cannot guarantee
-# every main push is validated. The `unified-ci-` namespace isolates other workflows.
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/full-matrix/') && format('unified-ci-pr-{0}', github.ref) || format('unified-ci-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/full-matrix/') }}
+    branches: [main]
 
 permissions:
   contents: read
 
-env:
-  DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/postgres"
-  MCP_ENABLED: "false"
-  MCP_WRITES_ENABLED: "false"
-  NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_ci_placeholder"
-  NEXT_PUBLIC_SITE_URL: "https://example.com"
+concurrency:
+  group: validation-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
+  quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      mobile: ${{ steps.filter.outputs.mobile }}
-      server: ${{ steps.filter.outputs.server }}
-      api-client: ${{ steps.filter.outputs.api-client }}
-      web: ${{ steps.filter.outputs.web }}
-      db: ${{ steps.filter.outputs.db }}
-      packages: ${{ steps.filter.outputs.packages }}
-      code: ${{ steps.filter.outputs.code }}
-      regressions: ${{ steps.filter.outputs.regressions }}
-      force_full: ${{ steps.force_full.outputs.force_full }}
+    timeout-minutes: 15
     steps:
-      - name: Resolve force-full mode
-        id: force_full
-        shell: bash
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.force_full }}" = "true" ]; then
-            echo "force_full=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [[ "${{ github.head_ref }}" == release/full-matrix/* ]]; then
-            echo "force_full=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "force_full=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Checkout exact head
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
-      - name: Detect changed paths
-        id: filter
-        uses: dorny/paths-filter@v3
+      - uses: actions/setup-node@v6
         with:
-          filters: |
-            mobile:
-              - 'apps/mobile/**'
-              - 'packages/contracts/**'
-              - 'packages/domain/**'
-              - 'packages/api-client/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.github/workflows/**'
-            server:
-              - 'apps/server/**'
-              - 'packages/contracts/**'
-              - 'packages/domain/**'
-              - 'packages/application/**'
-              - 'packages/data-access/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.github/workflows/**'
-            api-client:
-              - 'packages/api-client/**'
-              - 'packages/contracts/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.github/workflows/**'
-            web:
-              - 'apps/web/**'
-              - 'src/**'
-              - 'drizzle/**'
-              - 'drizzle.config.ts'
-              - 'packages/**'
-              - 'apps/server/**'
-              - 'scripts/ci/**'
-              - 'scripts/e2e/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.github/workflows/**'
-            db:
-              - 'drizzle/**'
-              - 'src/db/**'
-              - 'scripts/db/**'
-              - '.github/workflows/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-            packages:
-              - 'packages/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-              - '.github/workflows/**'
-            code:
-              - 'apps/**'
-              - 'packages/**'
-              - 'src/**'
-              - 'scripts/**'
-              - 'drizzle/**'
-              - '*.ts'
-              - '*.mjs'
-              - '*.json'
-              - '.github/workflows/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-            regressions:
-              - '**/AGENTS.md'
-              - 'CONTEXT.md'
-              - 'ARCHITECTURE.md'
-              - '.agents/**'
-              - 'docs/agent-context/**'
-              - 'scripts/agent/**'
-              - 'scripts/ega-runner/**'
-              - '.github/workflows/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - '.npmrc'
-
-  # Dependency/security/architecture gate. Always runs: it is the check that
-  # proves the lockfile, published dependency surface, security invariants and
-  # layered architecture still hold, independently of which paths changed.
-  workspace:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-      - name: Diff hygiene pre-install
-        shell: bash
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Repository validation
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          elif [ -n "$GITHUB_EVENT_BEFORE" ] && [ "$GITHUB_EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]; then
-            BASE="$GITHUB_EVENT_BEFORE"
-          else
-            BASE="HEAD~1"
-          fi
-          git diff --check "$BASE"...HEAD
-          test -z "$(git status --porcelain)"
-      - name: Guard against tracked database dumps and backups
-        shell: bash
+          git diff --check HEAD^ HEAD
+          npm exec -- vp run security:check-backups
+          npm exec -- vp run lint
+          npm exec -- vp run ci:workspace
+          npm exec -- vp run ci:purity
+          npm exec -- vp run ci:security
+          npm exec -- vp run check:architecture
+          npm exec -- vp run test:architecture
+          npm exec -- vp run test:ci-workflow
+          npm exec -- vp run validate:agent-context
+          node scripts/ci/verify-platform-optionals.mjs
+          node scripts/ci/audit-production.mjs
+      - name: API, packages and Runner
         run: |
-          if ! test -z "$(git ls-files | grep -iE '(\.dump$|\.bak$|^backups/)')"; then
-            echo "::error::Database dumps and backups must not be tracked; see .gitignore."
-            git ls-files | grep -iE '(\.dump$|\.bak$|^backups/)'
-            exit 1
-          fi
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Install exact workspace dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Verify Linux x64 optional native bindings
-        if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Prove workspace and lockfile integrity
-        run: npm run ci:workspace
-      - name: Audit framework resolution
-        run: npm ls react react-dom react-native expo-router
-      - name: Dependency audit high/critical policy
-        run: node scripts/ci/audit-production.mjs
-      - name: Prove package purity
-        run: npm run ci:purity
-      - name: Prove security invariants
-        run: npm run ci:security
-      - name: Architecture current-tree check
-        run: npm run check:architecture
-      - name: Architecture fixture tests
-        run: npm run test:architecture
-      - name: Workflow guardrail tests
-        run: npm run test:ci-workflow
-      - name: EGA Feature Delivery Map
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-            HEAD="${{ github.event.pull_request.head.sha }}"
-          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            BASE="${{ github.event.before }}"
-            HEAD="${{ github.sha }}"
-          else
-            BASE="HEAD~1"
-            HEAD="HEAD"
-          fi
-          echo "Base: $BASE"
-          echo "Head: $HEAD"
-          node scripts/ci/feature-delivery-map.mjs --base "$BASE" --head "$HEAD" --summary | tee delivery-map.txt
-          cat delivery-map.txt >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Android binary: NOT BUILT (binaries are generated only by Mobile Delivery)" >> "$GITHUB_STEP_SUMMARY"
-
-  contracts:
-    needs: [changes]
-    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - run: npm run contracts:typecheck
-      - run: npm run contracts:test
-
-  domain:
-    needs: [changes]
-    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - run: npm run domain:typecheck
-      - run: npm run domain:test
-
-  application:
-    needs: [changes]
-    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - run: npm run application:typecheck
-      - run: npm run application:test
-
-  data-access:
-    needs: [changes]
-    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - run: npm run data-access:typecheck
-      - run: npm run data-access:test
-
-  regressions:
-    needs: [changes]
-    if: needs.changes.outputs.regressions == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Agent context regression
-        run: npm run validate:agent-context
-      - name: Runner typecheck regression
-        run: npm run typecheck:ega-runner
-      - name: Runner PR-loop regression
-        run: npm run test:ega-runner-pr-loop
-
-  lint-changed:
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Scoped lint regression vs captured baseline
-        shell: bash
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          else
-            BASE="origin/main"
-          fi
-          npm run lint:changed -- --base "$BASE"
-
-  lint-report:
-    needs: [changes]
-    if: needs.changes.outputs.force_full == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    continue-on-error: true
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Full-repo lint informational report
-        run: npm run lint:report
+          for workspace in contracts domain application data-access api-client server; do
+            npm exec -- vp run "$workspace:typecheck"
+            npm exec -- vp run "$workspace:test"
+          done
+          npm exec -- vp run @ega/server#build:vercel
+          npm exec -- vp run typecheck:ega-runner
+          npm exec -- vp run test:ega-runner-pr-loop
 
   web:
-    needs: [changes]
-    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.force_full == 'true'
-    # Keep the browser OS within the installed Playwright support matrix.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Set up disposable Supabase CLI
-        uses: supabase/setup-cli@v1
+      - run: npm exec -- vp run web:typecheck
+      - run: npm exec -- vp run check:font-egress
+      - run: npm exec -- vp run web:test
+      - uses: supabase/setup-cli@v1
         with:
           version: 2.118.0
-      - name: Start disposable authenticated backend
-        run: node scripts/e2e/local-backend.mjs start
-      - name: Web production build
-        run: node scripts/e2e/with-env.mjs npm run build
-      - name: Install Playwright Chromium
-        run: npm exec --workspace @ega/web -- playwright install --with-deps chromium
-      - name: Validate smoke report guard
-        run: node --test scripts/ci/assert-playwright-smoke.test.mjs scripts/e2e/local-env.test.mjs scripts/e2e/assert-disposable-report.test.mjs
-      - name: Public browser smoke
-        run: |
-          rm -f apps/web/test-results/smoke-results.json
-          npm exec --workspace @ega/web -- playwright test --config playwright.smoke.config.ts
-      - name: Verify public smoke report
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/assert-playwright-smoke.mjs apps/web/test-results/smoke-results.json
-      - name: Workspace shell browser contracts
-        run: npm run test:visual --workspace @ega/web -- --grep "workspace shell contract"
-      - name: Authenticated persistence journeys
-        run: |
-          rm -f apps/web/test-results/disposable-results.json
-          npm exec --workspace @ega/web -- playwright test --config playwright.disposable.config.ts
-      - name: Verify authenticated journey report
-        if: ${{ !cancelled() }}
-        run: node scripts/e2e/assert-disposable-report.mjs
-      - name: Remove disposable backend and credentials
-        if: always() && hashFiles('.e2e-local/supabase/config.toml') != ''
+      - run: node scripts/e2e/local-backend.mjs start
+      - run: node scripts/e2e/with-env.mjs npm run web:build
+      - run: npm run smoke:web
+      - if: always() && hashFiles('.e2e-local/supabase/config.toml') != ''
         run: node scripts/e2e/local-backend.mjs stop
 
-  web-typecheck:
-    needs: [changes]
-    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.force_full == 'true'
+  database:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Web typecheck
-        run: npm run typecheck
-      - name: Web font egress guard
-        run: npm run check:font-egress
-
-  web-tests:
-    needs: [changes]
-    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Web tests (shard ${{ matrix.shard }}/2)
-        run: npm run test --workspace @ega/web -- --shard=${{ matrix.shard }}/2
-
-  mobile:
-    needs: [changes]
-    if: needs.changes.outputs.mobile == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Mobile doctor
-        run: npm run mobile:doctor
-      - name: Mobile typecheck
-        run: npm run mobile:typecheck
-      - name: Mobile tests
-        run: npm run mobile:test
-      - name: Mobile Android bundle validation
-        run: npm run mobile:bundle
-
-  server:
-    needs: [changes]
-    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: Server validation
-        if: hashFiles('apps/server/package.json') != ''
-        run: |
-          npm run server:typecheck
-          npm run server:test
-
-  api-client:
-    needs: [changes]
-    if: needs.changes.outputs.api-client == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Set up Node 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - if: runner.os == 'Linux'
-        run: node scripts/ci/verify-platform-optionals.mjs
-      - name: API client validation
-        if: hashFiles('packages/api-client/package.json') != ''
-        run: |
-          npm run api-client:typecheck
-          npm run api-client:test
-
-  db-invariants:
-    needs: [changes]
-    if: needs.changes.outputs.db == 'true' || needs.changes.outputs.force_full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    env:
+      PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
     services:
       postgres:
         image: postgres:16
@@ -601,153 +91,67 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - name: Checkout exact head
+      - name: Checkout
         uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Set up Node 22
         uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund
       - name: Prove task_sessions single-open invariant through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/timer-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MCP receipt and domain-fencing invariants through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/mcp-receipt-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove archived project purge invariants through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/project-purge-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove archive reconciliation, RLS scope and ancestry invariants through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/archive-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove project-template creation is atomic and idempotent through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/project-template-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task_status_events ledger and completed_at invariant through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/task-status-events-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove agent identity and attribution invariants through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/agent-actor-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task comment ownership, idempotency and reaction invariants through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/task-comments-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task activity attribution and producer coverage through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/task-activity-attribution-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task dependency ownership, cycle and date-window invariants through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/task-dependencies-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task attachment metadata and Storage ownership through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/task-attachments-rls-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove Areas owner isolation and cross-owner assignment refusal through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/areas-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove Calendar sync scan-page commit and queue recovery through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node --import tsx scripts/db/calendar-sync-commit-scan-page-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove Calendar sync legacy job provenance across an account switch before 0109
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node --import tsx scripts/db/calendar-sync-legacy-provenance-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MCP upgrade from the current-main 0049 baseline with legacy grants
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/mcp-receipt-invariant-verify.mjs --url "$PROOF_DATABASE_URL" --upgrade-from 0049_operator_proposals
       - name: Prove unknown pre-0050 permission shapes fail closed atomically
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/mcp-receipt-invariant-verify.mjs --url "$PROOF_DATABASE_URL" --upgrade-from 0049_operator_proposals --expect-unknown-shape-failure
       - name: Prove user preference defaults, enum checks and owner RLS through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/user-preferences-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove personal expense ledger checks, RLS and soft delete through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/personal-expenses-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove personal expense Hono CRUD, idempotency and owner isolation against Postgres
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node --import tsx scripts/db/personal-expenses-api-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-01 finance grant profiles and grant-scoped Money RLS through the migration journal
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-01-finance-grants-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-05 budget plans, category taxonomy, counted coffee visits and grant-scoped RLS
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-05-budgets-coffee-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-06 obligation recurrence, lifecycle, full-payment links and RLS
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-06-obligations-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-07 atomic obligation payment, correction, undo and coherence
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-07-payments-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-08 day-start baselines, policy revisions and owner isolation
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-08-day-start-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-09 durable day close, replay, rollback and final-day boundary
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-09-day-close-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-10 close-snapshot reconciliation, atomic rollover and correction bridge
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-10-rollover-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-001-A optional day close and reviewed finalization with unverified days
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-001-a-optional-close-rollover-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-001-A period continuity, supersession and successor adoption
-        env:
-          PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
         run: node scripts/db/money-001-a-period-continuity-verify.mjs --url "$PROOF_DATABASE_URL"
-  hygiene:
-    needs: [changes, workspace, contracts, domain, application, data-access, regressions, lint-changed, lint-report, web, web-typecheck, web-tests, mobile, server, api-client, db-invariants]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout exact head
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-      - name: Enforce expected validation set
-        if: ${{ always() }}
-        env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: node scripts/ci/aggregate-gate.mjs
-      - name: Diff hygiene final check
-        run: |
-          git diff --check
-          test -z "$(git status --porcelain)"
-      - name: Prove generated outputs remain untracked
-        shell: bash
-        run: |
-          test -z "$(git ls-files 'apps/mobile/android/**' 'apps/mobile/ios/**' 'apps/mobile/.expo/**' 'apps/mobile/artifacts/**' '.next/**' 'apps/web/.next/**' 'apps/server/dist/**' 'packages/api-client/dist/**')"
-      - name: Report validation workspace mutations
-        if: ${{ always() }}
-        run: git status --short

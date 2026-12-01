@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { verifySecurityBackports } from './security-backports.mjs';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -10,64 +9,7 @@ import { pathToFileURL } from 'node:url';
  * dependency pending an upstream fix. Bare advisory IDs are strictly prohibited.
  * Every exception must define an explicit expiry date (reviewBy) in YYYY-MM-DD format.
  */
-export const SECURITY_AUDIT_EXCEPTIONS = [
-  {
-    source: 1240104,
-    advisory: 'GHSA-qhr7-859c-m2p7',
-    package: 'brace-expansion',
-    reason: 'Temporary risk acceptance: brace-expansion uncontrolled recursion DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: 'expo > react-native',
-  },
-  {
-    source: 1240105,
-    advisory: 'GHSA-qhr7-859c-m2p7',
-    package: 'brace-expansion',
-    reason: 'Temporary risk acceptance: brace-expansion uncontrolled recursion DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: 'expo > react-native',
-  },
-  {
-    source: 1240107,
-    advisory: 'GHSA-qhr7-859c-m2p7',
-    package: 'brace-expansion',
-    reason: 'Temporary risk acceptance: brace-expansion uncontrolled recursion DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: 'expo > react-native',
-  },
-  {
-    source: 1240108,
-    advisory: 'GHSA-6j4f-fj2g-mc7p',
-    package: 'brace-expansion',
-    reason: 'Temporary risk acceptance: brace-expansion parseCommaParts recursion DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: 'expo > react-native',
-  },
-  {
-    source: 1240109,
-    advisory: 'GHSA-6j4f-fj2g-mc7p',
-    package: 'brace-expansion',
-    reason: 'Temporary risk acceptance: brace-expansion parseCommaParts recursion DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: 'expo > react-native',
-  },
-  {
-    source: 1240111,
-    advisory: 'GHSA-6j4f-fj2g-mc7p',
-    package: 'brace-expansion',
-    reason: 'Temporary risk acceptance: brace-expansion parseCommaParts recursion DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: 'expo > react-native',
-  },
-  {
-    source: 1240042,
-    advisory: 'GHSA-rfgv-xxqx-mfg5',
-    package: 'undici',
-    reason: 'Temporary risk acceptance: undici unrequested WebSocket subprotocol DoS in transitive dependency',
-    reviewBy: '2026-10-15',
-    upstream: '@expo/cli',
-  },
-];
+export const SECURITY_AUDIT_EXCEPTIONS = [];
 
 export const ALLOWED_LEAF_EXCEPTIONS = SECURITY_AUDIT_EXCEPTIONS;
 export const ALLOWED_LEAF_SOURCES = new Map(
@@ -312,21 +254,12 @@ export function main() {
   }
 
   const report = JSON.parse(result.stdout);
-  let verifiedBackports;
-  try {
-    verifiedBackports = verifySecurityBackports();
-  } catch (error) {
-    process.stderr.write(`dependency-audit: security backport proof failed: ${error.message}\n`);
-    process.exitCode = 1;
-    return;
-  }
-  const evaluation = evaluateAuditReport(report, { verifiedBackports });
+  const evaluation = evaluateAuditReport(report);
 
   console.log(
     JSON.stringify(
       {
         counts: report.metadata?.vulnerabilities,
-        verifiedBackports: [...verifiedBackports].map(([source, name]) => ({ source, name })),
         allowedHighCritical: evaluation.allowedHighCritical,
         blockingHighCritical: evaluation.blockingHighCritical,
       },

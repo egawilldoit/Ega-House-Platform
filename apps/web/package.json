@@ -6,18 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "lint": "vp lint --deny-warnings -c ../../.oxlintrc.json src",
+    "test": "vp test run",
+    "test:coverage": "vp test run --coverage",
     "typecheck": "tsc --noEmit",
     "test:session": "tsx --test src/lib/supabase/cookie-options.test.ts",
-    "test:timer-recovery": "tsx --test src/app/timer/session-recovery.test.ts",
-    "test:auth-session:e2e": "playwright test --config playwright.disposable.config.ts tests/auth-session.e2e.spec.ts",
-    "test:e2e:authenticated": "playwright test --config playwright.disposable.config.ts",
-    "test:e2e:smoke": "playwright test --config playwright.smoke.config.ts",
-    "test:visual": "playwright test tests/visual-a11y.spec.ts",
-    "test:pwa:mobile": "playwright test tests/pwa-mobile.e2e.spec.ts",
-    "test:pwa:auth": "playwright test --config playwright.pwa-auth.config.ts"
+    "test:timer-recovery": "tsx --test src/app/timer/session-recovery.test.ts"
   },
   "dependencies": {
     "@ega/application": "0.1.0",
@@ -44,19 +38,16 @@
     "zod-v4": "npm:zod@4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.53.2",
     "@tailwindcss/postcss": "^4",
     "@types/jsdom": "^28.0.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@vitest/coverage-v8": "^4.0.7",
-    "eslint": "^9",
-    "eslint-config-next": "16.4.6",
+    "@vitest/coverage-v8": "5.1.1",
     "jsdom": "^26.1.0",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5",
-    "vitest": "^4.0.7"
+    "vitest": "5.1.1"
   }
 }

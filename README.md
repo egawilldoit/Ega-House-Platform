@@ -1,11 +1,10 @@
 ## EGA House Platform
 
-EGA House is a productivity platform organized as an npm-workspace monorepo: a Next.js web application, an Expo mobile application, a standalone Hono API, shared domain/application/data packages, agent-facing integrations, and an autonomous-delivery Runner under active development.
+EGA House is a productivity platform organized as an npm-workspace monorepo: a Next.js web application, a standalone Hono API, shared domain/application/data packages, agent-facing integrations, and an autonomous-delivery Runner under active development.
 
 ## Product surfaces
 
 - Web workspace: `apps/web` — tasks, goals, timer, review, analytics, integrations, and compatibility Agent/MCP/OAuth/Cron routes.
-- Mobile client: `apps/mobile` — Expo native client using the authenticated standalone API.
 - Standalone API: `apps/server` — Hono Auth/Timer/Projects/Goals/Tasks/Today transport; deployment contract in [`docs/architecture/hono-deployment.md`](docs/architecture/hono-deployment.md).
 - Shared product authority: `packages/domain`, `packages/contracts`, `packages/application`, `packages/data-access`, and `packages/api-client`.
 - Database/migration authority: root `src/db`, `drizzle/`, and `drizzle.config.ts`.
@@ -44,7 +43,7 @@ npm test
 npm run build
 ```
 
-Platform package, server, mobile, and Runner commands are listed in [`docs/agent-context/testing-and-validation.md`](docs/agent-context/testing-and-validation.md). Report exact current command results rather than preserving test/page counts as permanent baselines.
+Platform package, server and Runner commands are listed in [`docs/agent-context/testing-and-validation.md`](docs/agent-context/testing-and-validation.md). Report exact current command results rather than preserving test/page counts as permanent baselines.
 
 ## Agent-assisted development
 

@@ -1,5 +1,7 @@
 # Mobile OTA Updates — EAS Update without EAS Build (Production Only)
 
+> Historical reference. The Expo workspace and native delivery workflows have been retired. See the [current validation workflow](../.github/workflows/unified-platform-validation.yml).
+
 This document is the authoritative guide for OTA updates for `apps/mobile` via **EAS Update** while APKs remain built by the existing Blacksmith Gradle workflow. Complements `docs/ci/mobile-delivery.md`.
 
 > **Invariants**

@@ -1,5 +1,7 @@
 # CI/CD Optimization Plan — EGA House
 
+> Historical reference. The Expo workspace and native delivery workflows have been retired. See the [current validation workflow](../../.github/workflows/unified-platform-validation.yml).
+
 **Status:** Implemented in PR #341 (batches 0A–2, commits `f2a39eb7`, `ee802276`,
 `c095a5ca`, `f28f0516`, `540586cb`). Not merged. §11 records the measured result, the
 Batch 2 decisions and the release-evidence rehearsal.

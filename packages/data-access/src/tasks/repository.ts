@@ -96,7 +96,7 @@ function mapReminder(row: Row): TaskReminderRecord {
     taskId: String(row.task_id),
     remindAt: String(row.remind_at),
     channel: "email",
-    deliveryMode: (String(row.delivery_mode ?? "email") as TaskReminderRecord["deliveryMode"]) ?? "email",
+    deliveryMode: String(row.delivery_mode ?? "email") as TaskReminderRecord["deliveryMode"],
     status: String(row.status) as TaskReminderRecord["status"],
     sentAt: asNullableString(row.sent_at),
     failureReason: asNullableString(row.failure_reason),

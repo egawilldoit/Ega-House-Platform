@@ -46,8 +46,7 @@ For changed mutations, verify persisted outcome, failure feedback, and invalidat
 of affected projections. Check user-switch cache isolation and shared task/timer/
 Today semantics when touched; select date/timezone and duplicate-submit cases by
 risk. Rendered tests do not establish an authenticated end-to-end flow.
-`tests/visual-a11y.spec.ts` accepts a login redirect for protected routes, so a
-green run does not prove those screens rendered. For a changed protected screen,
+For a changed protected screen,
 drive it with an authenticated browser at relevant viewport sizes and inspect the
 action, resulting UI, and persisted state when applicable; report unavailable
 credentials as a coverage gap.
