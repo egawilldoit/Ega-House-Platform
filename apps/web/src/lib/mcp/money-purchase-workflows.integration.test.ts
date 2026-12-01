@@ -225,6 +225,25 @@ describe.skipIf(!enabled)("Money MCP purchases against the disposable backend", 
         operations: [], batchCanRetryWithSameArguments: true,
       });
       expect(await success(call("ega_money_ledger_list", { itemLabel: "Rollback proof" }))).toMatchObject({ expenses: [] });
+
+      const historicalDate = new Date(Date.parse(start) - 15 * 86400000).toISOString().slice(0, 10);
+      const historicalEnd = new Date(Date.parse(start) - 86400000).toISOString().slice(0, 10);
+      const historicalPeriodId = randomUUID();
+      // Seed a retained period with a different timezone in the disposable database.
+      await sql.begin(async (tx) => {
+        await tx`set local session_replication_role = replica`;
+        await tx`insert into public.money_periods
+          (id, owner_user_id, start_date, end_date, currency, timezone, active_date, lifecycle, version)
+          values (${historicalPeriodId}, ${ownerUserId}, ${historicalDate}, ${historicalEnd},
+            'MAD', 'America/Panama', ${historicalDate}, 'superseded', 2)`;
+      });
+      const backfill = await success(call("ega_money_create_expenses", {
+        ...op(), occurredAt: `${historicalDate}T23:30:00-05:00`,
+        purchases: [{ ...grocery, amountMinor: 120, itemLabel: "Historical purchase" }],
+      })) as { expenses: { id: string; bookingDate: string }[] };
+      expect(backfill.expenses).toMatchObject([{ bookingDate: historicalDate }]);
+      expect(await sql`select period_id from public.personal_expenses where id = ${backfill.expenses[0].id}`)
+        .toMatchObject([{ period_id: historicalPeriodId }]);
     } finally {
       await Promise.allSettled(closeClients.map((close) => close()));
       await sql.end();

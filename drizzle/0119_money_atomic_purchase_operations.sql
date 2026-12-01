@@ -10,7 +10,8 @@ AS $batch$
 DECLARE
   v_claim record;
   v_purchase jsonb;
-  v_anchor_timezone text;
+  v_occurred_at timestamptz;
+  v_utc_date date;
   v_booking_date date;
   v_row public.personal_expenses;
   v_period public.money_periods;
@@ -40,14 +41,27 @@ BEGIN
         'message', 'The operation is already executing or its arguments differ.'));
   END IF;
 
-  -- Derive the booking date in the tracking timezone, like single expenses.
-  -- Holding the owner lock keeps the timezone anchor and writes consistent.
+  -- Prefer the tracking period when its calendar contains the occurrence.
+  -- Keep period selection and ledger writes under the same owner lock.
   PERFORM public.money_lock_owner_periods(auth.uid());
-  SELECT timezone INTO v_anchor_timezone FROM public.money_periods
-    WHERE owner_user_id = auth.uid()
-    ORDER BY (lifecycle = 'tracking') DESC, end_date DESC, start_date DESC LIMIT 1;
-  v_booking_date := CASE WHEN v_anchor_timezone IS NULL THEN p_booking_date
-    ELSE ((p_purchases->0->>'occurredAt')::timestamptz AT TIME ZONE v_anchor_timezone)::date END;
+  v_occurred_at := (p_purchases->0->>'occurredAt')::timestamptz;
+  v_utc_date := (v_occurred_at AT TIME ZONE 'UTC')::date;
+  SELECT (v_occurred_at AT TIME ZONE timezone)::date INTO v_booking_date
+    FROM public.money_periods
+    WHERE owner_user_id = auth.uid() AND lifecycle IN ('tracking', 'superseded')
+      AND start_date <= v_utc_date + 1 AND end_date >= v_utc_date - 1
+      AND (v_occurred_at AT TIME ZONE timezone)::date BETWEEN start_date AND end_date
+    ORDER BY (lifecycle = 'tracking') DESC, start_date DESC LIMIT 1;
+
+  IF NOT FOUND THEN
+    SELECT (v_occurred_at AT TIME ZONE timezone)::date INTO v_booking_date
+      FROM public.money_periods
+      WHERE owner_user_id = auth.uid()
+      ORDER BY (lifecycle = 'tracking') DESC, end_date DESC, start_date DESC LIMIT 1;
+    IF NOT FOUND THEN
+      v_booking_date := p_booking_date;
+    END IF;
+  END IF;
 
   FOR v_purchase IN SELECT value FROM jsonb_array_elements(p_purchases) LOOP
     SELECT * INTO STRICT v_row FROM public.money_record_routine_movement(
