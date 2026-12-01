@@ -1,10 +1,30 @@
 # QA dependency security backports
 
-The QA stack upgrades published vulnerable dependencies first. As of 2026-10-15,
-`braces@3.0.3` and `node-forge@1.4.0` have no patched npm releases. Their Expo
-transitive paths remain in the production audit; they are not excluded as tooling.
+## After the Expo removal
 
-Two immutable source archives are pinned by root npm overrides and lock integrity:
+The Expo app and its dependency graph have been retired. The locked production dependency tree
+has no `node-forge`, `decode-uri-component`, or `braces`. The remaining
+`braces@3.0.3` copy is confined to Vinext's build tooling through
+`vite-plugin-dynamic-import`, `fast-glob`, and `micromatch`.
+
+With those production paths gone, the repository removed the `braces` and
+`node-forge` source overrides, the vendored `decode-uri-component` patch, and the
+scripts that verified those patches. The seven temporary audit exceptions for
+Expo's `brace-expansion` and `undici` paths were retired.
+
+The `quality` job still runs `node scripts/ci/audit-production.mjs`, which checks
+`npm audit --omit=dev` and blocks high or critical findings without a documented,
+unexpired exception. The current exception list is empty.
+
+## October 2026 backport record
+
+The following records the controls used while the Expo app was active.
+
+The QA stack upgraded published vulnerable dependencies first. As of 2026-10-15,
+`braces@3.0.3` and `node-forge@1.4.0` had no patched npm releases. Their Expo
+transitive paths were included in the production audit.
+
+Two immutable source archives were pinned by root npm overrides and lock integrity:
 
 - `braces`: FSDevelop/braces commit `28d440b5dd449dbf1fe6f3506cf94ecca4d02660`,
   proposed in <https://github.com/micromatch/braces/pull/72> (closed, unmerged).
@@ -17,25 +37,19 @@ Two immutable source archives are pinned by root npm overrides and lock integrit
   NULL, rejecting unconsumed children. Relative to 1.4.0, only RSA validation,
   its regression, the changelog and prerelease package version change.
 
-These are unmerged contributor patches, not official patched releases. The
-repository owns verification until official releases replace them. No npm
-package version is fabricated and no audit exception expiry is extended.
+These contributor patches were unmerged when adopted. The repository verified
+the pinned sources and kept the existing audit exception expiry dates.
 
-`scripts/ci/security-backports.json` records source archive integrity and security
-file hashes. The production audit verifies every locked installed copy, the root
-override, integrity and hashes, then executes depth and RSA parsing regressions.
-Only the exact advisory source/package pair with this affirmative proof is
+`scripts/ci/security-backports.json` recorded source archive integrity and security
+file hashes. The production audit verified every locked installed copy, the root
+override, integrity and hashes, then executed depth and RSA parsing regressions.
+Only the exact advisory source/package pair with this affirmative proof was
 accepted as patched. An unknown advisory, missing copy, registry substitution,
-changed file or failed probe blocks CI. Raw npm audit still reports braces because
-its package version remains 3.0.3; the audit output identifies verified backports
-separately from registry counts.
+changed file or failed probe blocked CI. Raw npm audit still reported braces at
+version 3.0.3. The audit output listed verified backports separately from registry
+counts.
 
 Before patching, all four braces depth probes and both nested DigestAlgorithm
-probes failed against the installed registry packages. They pass against the
-pinned sources, while ordinary brace expansion and valid RSA signatures with
-and without AlgorithmIdentifier NULL parameters continue to work.
-
-Replace these pins with official patched releases as soon as available, remove
-the corresponding backport acceptance/proof records, and rerun production audit,
-Expo/mobile checks and web/consumer checks. Do not widen advisory acceptance to
-accommodate a future audit finding.
+probes failed against the installed registry packages. They passed against the
+pinned sources, which also preserved ordinary brace expansion and valid RSA
+signatures with and without AlgorithmIdentifier NULL parameters.
