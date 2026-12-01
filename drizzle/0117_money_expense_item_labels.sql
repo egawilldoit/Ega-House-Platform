@@ -1,6 +1,6 @@
 ALTER TABLE public.personal_expenses
-  ADD COLUMN item_label text
-  CHECK (item_label IS NULL OR (
+  ADD COLUMN item_label text,
+  ADD CONSTRAINT personal_expenses_item_label_check CHECK (item_label IS NULL OR (
     kind = 'expense' AND char_length(item_label) BETWEEN 1 AND 120
     AND item_label !~ '[[:cntrl:]]'
   ));

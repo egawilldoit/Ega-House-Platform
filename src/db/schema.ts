@@ -1743,6 +1743,10 @@ export const personalExpenses = pgTable(
       sql`${table.note} is null or length(btrim(${table.note})) > 0`,
     ),
     check(
+      "personal_expenses_item_label_check",
+      sql`${table.itemLabel} is null or (${table.kind} = 'expense' and char_length(${table.itemLabel}) between 1 and 120 and ${table.itemLabel} !~ '[[:cntrl:]]')`,
+    ),
+    check(
       "personal_expenses_merchant_check",
       sql`${table.merchant} is null or length(btrim(${table.merchant})) > 0`,
     ),
@@ -2363,6 +2367,10 @@ export const moneyObligations = pgTable(
       sql`${table.amountMinor} >= 1 and ${table.amountMinor} <= 2147483647`,
     ),
     check("money_obligations_currency_check", sql`${table.currency} = 'MAD'`),
+    check(
+      "money_obligations_undated_one_off_check",
+      sql`${table.dueDate} is not null or ${table.templateId} is null`,
+    ),
     check(
       "money_obligations_period_check",
       sql`${table.periodEnd} >= ${table.periodStart} and ${table.dueDate} >= ${table.periodStart} and ${table.dueDate} <= ${table.periodEnd}`,

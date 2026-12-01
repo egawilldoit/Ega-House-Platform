@@ -139,12 +139,17 @@ function createFakeRepository(initial: Partial<FakeState> = {}) {
       let rows = [...state.occurrences.values()];
       if (query.kind) rows = rows.filter((row) => row.kind === query.kind);
       if (query.state) rows = rows.filter((row) => row.state === query.state);
-      if (query.dueFrom) rows = rows.filter((row) => row.dueDate >= query.dueFrom!);
-      if (query.dueTo) rows = rows.filter((row) => row.dueDate <= query.dueTo!);
+      const { dueFrom, dueTo, includeUndatedThroughDueTo } = query;
+      if (dueFrom) rows = rows.filter((row) => row.dueDate !== null && row.dueDate >= dueFrom);
+      if (dueTo) {
+        rows = rows.filter((row) => row.dueDate === null
+          ? includeUndatedThroughDueTo && row.periodStart <= dueTo
+          : row.dueDate <= dueTo);
+      }
       return {
         ok: true,
         value: rows
-          .sort((a, b) => (a.dueDate < b.dueDate ? -1 : 1))
+          .sort((a, b) => (a.dueDate ?? "9999-99-99").localeCompare(b.dueDate ?? "9999-99-99") || a.id.localeCompare(b.id))
           .slice(query.offset, query.offset + query.limit),
       };
     },
