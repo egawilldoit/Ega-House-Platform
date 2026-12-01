@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- Shared by Node ESM scripts and Playwright's CommonJS TypeScript loader. */
 const { readFileSync } = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
@@ -10,13 +9,13 @@ function validateLocalEnvironment(value) {
   }
   for (const [key, expected] of Object.entries({
     E2E_AUTH_BASE_URL: "http://127.0.0.1:3000",
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:55321",
+    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:55421",
   })) {
     if (value[key] !== expected) throw new Error(`Unsafe ${key}: only the disposable loopback target is supported.`);
   }
   let db;
   try { db = new URL(value.DATABASE_URL); } catch { throw new Error("Invalid disposable database target."); }
-  if (db.protocol !== "postgresql:" || db.hostname !== "127.0.0.1" || db.port !== "55322" || db.pathname !== "/postgres" || db.search) {
+  if (db.protocol !== "postgresql:" || db.hostname !== "127.0.0.1" || db.port !== "55422" || db.pathname !== "/postgres" || db.search) {
     throw new Error("Unsafe disposable database target.");
   }
   for (const key of ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) {

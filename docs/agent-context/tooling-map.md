@@ -25,7 +25,6 @@ Current required instruction scopes:
 AGENTS.md
 ├── apps/web/AGENTS.md
 ├── apps/server/AGENTS.md
-├── apps/mobile/AGENTS.md
 ├── packages/AGENTS.md
 └── scripts/ega-runner/AGENTS.md
 ```
@@ -43,7 +42,7 @@ Do not create nested files merely to repeat the root. A nested file must add loc
 - local Markdown links resolve;
 - skill frontmatter parses and required skills remain discoverable;
 - no executable Runner `pgmq.pop()` call exists;
-- the expected root→leaf instruction chain is selected for web, server, mobile, shared packages, and Runner workdirs;
+- the expected root→leaf instruction chain is selected for web, server, shared packages, and Runner workdirs;
 - instruction bytes remain within the configured discovery budget.
 
 A green structural validation proves file/discovery consistency. It does **not** prove semantic correctness, deployed behavior, external-tool configuration, or runtime success.

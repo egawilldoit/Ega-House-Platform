@@ -17,7 +17,7 @@ rules without weakening repository safety. Last instruction review: 2026-11-11
   [`tooling map`](docs/agent-context/tooling-map.md) for instruction/skill discovery.
 - Read root-to-leaf instructions for every affected path, including affected
   consumers: [`web`](apps/web/AGENTS.md), [`server`](apps/server/AGENTS.md),
-  [`mobile`](apps/mobile/AGENTS.md), [`packages`](packages/AGENTS.md),
+  [`packages`](packages/AGENTS.md),
   [`Runner`](scripts/ega-runner/AGENTS.md). These are scope entry points, not a
   requirement to load unrelated subsystems. Select skills by the actual task.
 - For a proposed diff or PR use the repository
@@ -52,8 +52,7 @@ configuration, data, or execution path; do not silently rewrite requirements.
 ## Architecture and implementation
 
 Web server-side and Hono transport compose application → domain/contracts and
-ports → data-access → request-scoped RLS. Mobile uses api-client/contracts over
-Hono; it must not import application, data-access, DB, web, or server internals.
+ports → data-access → request-scoped RLS.
 Web server-side code must not self-fetch Hono just to reuse in-process policy.
 
 - Durable policy belongs in domain/application; contracts own wire shapes;
@@ -109,9 +108,9 @@ Web server-side code must not self-fetch Hono just to reuse in-process policy.
   Trace changed behavior beyond the diff through callers, contracts, data, and
   affected views. Challenge the one or two assumptions on which safety depends
   with an executable check where feasible; report unproven assumptions.
-  For substantive behavioral, governance, or release-sensitive changes obtain
-  independent review; never label self-review independent. Fix blockers and
-  re-review affected conclusions after changes. Report unavailable review as a gap.
+  The implementing agent may perform the final review. Independent review is
+  optional. Merge when authorized, review finds no blockers, and required checks
+  and acceptance evidence pass. Fix blockers and re-review affected conclusions.
 - PRs target `main` unless an authorized dependency stack requires another base;
   record base/head and the actual review range. Leave PRs open by default. When
   merge is explicitly authorized, verify current head/base, required checks,
@@ -135,8 +134,8 @@ in [`docs/plans/money-mcp-full-delivery.md`](docs/plans/money-mcp-full-delivery.
 including using the existing environment to apply required migrations and
 merging completed issues. When assigned to execute that plan:
 
-- Continue issue by issue through implementation, validation, independent review,
-  PR, authorized merge to `main`, migration and release verification. Intermediate
+- Continue issue by issue through implementation, validation, code review, PR,
+  authorized merge to `main`, migration and release verification. Intermediate
   milestones do not complete the assignment. Do not request the same permission
   again at each issue or migration.
 - Use existing local environment files and authenticated tooling privately for

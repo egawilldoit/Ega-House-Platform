@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_REF\" != main",
-  "outputDirectory": "apps/web/.next",
+  "framework": null,
+  "buildCommand": "npm run web:build",
   "git": {
     "deploymentEnabled": {
       "*": false,

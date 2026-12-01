@@ -1,5 +1,7 @@
 # CI/CD Performance Audit — EGA House
 
+> Historical reference. The Expo workspace and native delivery workflows have been retired. See the [current validation workflow](../../.github/workflows/unified-platform-validation.yml).
+
 **Status:** Historical audit (2026-11-02), preserved as written, then **implemented** in
 PR #341. The audit-time assessment is kept for the record; implemented outcomes and
 measured results are in §11. Not merged at the time of writing.

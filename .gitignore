@@ -15,10 +15,12 @@ scripts/ega-runner/node_modules/
 /coverage
 /apps/web/coverage
 
-# next.js (web workspace)
+# Web build artifacts
 /apps/web/.next/
+/apps/web/.vinext/
+/apps/web/.output/
+/apps/web/dist/
 /apps/web/out/
-/apps/web/test-results/
 
 # production
 /build
@@ -37,7 +39,6 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
-!apps/mobile/.env.production
 
 # vercel
 .vercel
@@ -54,11 +55,8 @@ reports/*.json
 # graphify generated output (regenerable with `graphify update .`)
 graphify-out/
 
-# playwright runtime artifact (regenerated every run; never commit)
-**/test-results/.last-run.json
+# Disposable web smoke state
 /.e2e-local/
-**/test-results/
-**/playwright-report/
 
 # Database dumps and backups
 backups/

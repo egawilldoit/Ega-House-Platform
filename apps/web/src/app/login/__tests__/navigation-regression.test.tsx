@@ -5,10 +5,8 @@ import { JSDOM } from "jsdom";
 /**
  * Navigation/Refresh Regression Coverage (Phase 6)
  *
- * Simulates browser-level behavior that real Playwright e2e tests would
- * verify, but without a real browser.  We use jsdom to create synthetic
- * window/document environments and replicate the key logic from
- * login-form.tsx and middleware.ts deterministically.
+ * Uses jsdom to create window/document environments and exercise the key logic from
+ * login-form.tsx and proxy.ts deterministically.
  *
  * Coverage targets:
  *  1. Shell navigation from workspace subdomain does not produce

@@ -133,18 +133,12 @@ function resolveCompatPath(candidates) {
 const requiredImports = new Map([
   ['src/lib/contracts/mobile.ts', '@ega/contracts/mobile'],
   ['src/lib/contracts/agent.ts', '@ega/contracts/agent'],
-  ['apps/mobile/types/auth.ts', '@ega/contracts/mobile'],
-  ['apps/mobile/types/tasks.ts', '@ega/contracts/mobile'],
-  ['apps/mobile/types/today.ts', '@ega/contracts/mobile'],
   ['src/lib/task-domain.ts', '@ega/domain'],
   ['src/lib/task-recurrence.ts', '@ega/domain'],
 ]);
 const compatLocation = new Map([
   ['src/lib/contracts/mobile.ts', ['apps/web/src/lib/contracts/mobile.ts', 'src/lib/contracts/mobile.ts']],
   ['src/lib/contracts/agent.ts', ['apps/web/src/lib/contracts/agent.ts', 'src/lib/contracts/agent.ts']],
-  ['apps/mobile/types/auth.ts', ['apps/mobile/types/auth.ts']],
-  ['apps/mobile/types/tasks.ts', ['apps/mobile/types/tasks.ts']],
-  ['apps/mobile/types/today.ts', ['apps/mobile/types/today.ts']],
   ['src/lib/task-domain.ts', ['apps/web/src/lib/task-domain.ts', 'src/lib/task-domain.ts']],
   ['src/lib/task-recurrence.ts', ['apps/web/src/lib/task-recurrence.ts', 'src/lib/task-recurrence.ts']],
 ]);
@@ -161,9 +155,6 @@ for (const [logicalPath, expected] of requiredImports) {
 const legacyDtoFiles = [
   'src/lib/contracts/mobile.ts',
   'src/lib/contracts/agent.ts',
-  'apps/mobile/types/auth.ts',
-  'apps/mobile/types/tasks.ts',
-  'apps/mobile/types/today.ts',
 ];
 const duplicate = /^export\s+type\s+(MobileTaskListItem|MobileTodayResponse|AgentTaskResponse|AgentTokenScopes)\s*=\s*\{/m;
 for (const logicalPath of legacyDtoFiles) {

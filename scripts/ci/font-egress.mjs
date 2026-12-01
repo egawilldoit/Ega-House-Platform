@@ -134,7 +134,7 @@ function walk(target, out = [], seen = new Set()) {
   for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
     const full = path.join(target, entry.name);
     if (entry.isDirectory() || entry.isSymbolicLink()) {
-      if (entry.name === 'node_modules' || entry.name === '.next') continue;
+      if (['node_modules', '.next', '.output', '.vinext', 'dist'].includes(entry.name)) continue;
       walk(full, out, seen);
     } else {
       out.push(full);
@@ -145,7 +145,7 @@ function walk(target, out = [], seen = new Set()) {
 
 function isTestFile(file) {
   const rel = path.relative(repoRoot, file).replaceAll(path.sep, '/');
-  // Only genuine test locations: the Playwright suite, private __tests__
+  // Only genuine test locations: private __tests__
   // folders, and *.test.*/*.spec.* files. `src/app/tests/**` is a real route
   // segment and must stay scanned.
   if (rel.startsWith('apps/web/tests/')) return true;

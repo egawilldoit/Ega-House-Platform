@@ -86,15 +86,7 @@ describe("EGA-516 Operator acceptance", () => {
     expect(result.data.schedule).toBeDefined();
   });
 
-  it("mobile Today remains first tab and uses shared contracts/server/api-client", () => {
-    const mobileTabs = readFileSync(resolve(process.cwd(), "../mobile/app/(app)/(tabs)/_layout.tsx"), "utf8");
-    // Today must be first Tabs.Screen
-    const todayIndex = mobileTabs.indexOf('name="today"');
-    const workIndex = mobileTabs.indexOf('name="work"');
-    expect(todayIndex).toBeGreaterThan(-1);
-    expect(workIndex).toBeGreaterThan(-1);
-    expect(todayIndex).toBeLessThan(workIndex);
-
+  it("Today uses shared contracts across Hono and the API client", () => {
     const apiClientToday = read("../../packages/api-client/src/today.ts");
     expect(apiClientToday).toContain('path: "/api/today"');
     expect(apiClientToday).toContain("MobileTodayResponse");
@@ -105,8 +97,6 @@ describe("EGA-516 Operator acceptance", () => {
     expect(serverTodayContent).toContain("getOperatorSnapshot");
     expect(serverTodayContent).toContain("OperatorSnapshotDto");
 
-    const mobileIndex = readFileSync(resolve(process.cwd(), "../mobile/app/index.tsx"), "utf8");
-    expect(mobileIndex).toContain('Redirect href="/(app)/(tabs)/today"');
   });
 
   it("RLS preserved: data-access scopes by owner_user_id and web uses request-scoped client", () => {

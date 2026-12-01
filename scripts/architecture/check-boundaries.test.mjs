@@ -7,20 +7,6 @@ function diagnostics(filePath, sourceText) {
   return checkSourceText(filePath, sourceText);
 }
 
-test("mobile may import shared contracts", () => {
-  assert.deepEqual(
-    diagnostics("apps/mobile/features/tasks/api.ts", 'import type { MobileTask } from "@ega/contracts";'),
-    [],
-  );
-});
-
-test("mobile may import shared api client", () => {
-  assert.deepEqual(
-    diagnostics("apps/mobile/features/tasks/api.ts", 'import { createEgaApiClient } from "@ega/api-client";'),
-    [],
-  );
-});
-
 test("api client may import shared contracts", () => {
   assert.deepEqual(
     diagnostics("packages/api-client/src/client.ts", 'import type { MobileApiErrorCode } from "@ega/contracts";'),
@@ -55,20 +41,6 @@ test("api client may not import app internals through repo paths", () => {
       'import { readJsonBody } from "../../../apps/server/src/app";',
     ),
     ['packages/api-client/src/goals.ts: forbidden import "../../../apps/server/src/app" [api-client-platform-neutral]'],
-  );
-});
-
-test("mobile workspace alias remains mobile-local", () => {
-  assert.deepEqual(
-    diagnostics("apps/mobile/features/tasks/query.ts", 'import { api } from "@/lib/api/tasks";'),
-    [],
-  );
-});
-
-test("mobile may not import application", () => {
-  assert.deepEqual(
-    diagnostics("apps/mobile/features/tasks/api.ts", 'import { listProjects } from "@ega/application";'),
-    ['apps/mobile/features/tasks/api.ts: forbidden import "@ega/application" [mobile-no-application]'],
   );
 });
 
@@ -120,16 +92,6 @@ test("server may not import web internals", () => {
   );
 });
 
-test("server may not import mobile", () => {
-  assert.deepEqual(
-    diagnostics(
-      "apps/server/src/routes/projects.ts",
-      'import { session } from "../../../mobile/lib/auth/auth-context";',
-    ),
-    ['apps/server/src/routes/projects.ts: forbidden import "../../../mobile/lib/auth/auth-context" [server-platform]'],
-  );
-});
-
 test("application may import domain", () => {
   assert.deepEqual(
     diagnostics("packages/application/src/projects/service.ts", 'import { PROJECT_STATUS_VALUES } from "@ega/domain";'),
@@ -139,8 +101,8 @@ test("application may import domain", () => {
 
 test("dynamic imports are checked", () => {
   assert.deepEqual(
-    diagnostics("apps/mobile/features/tasks/api.ts", 'await import("@ega/data-access");'),
-    ['apps/mobile/features/tasks/api.ts: forbidden import "@ega/data-access" [mobile-no-data-access]'],
+    diagnostics("packages/domain/src/tasks/status.ts", 'await import("drizzle-orm");'),
+    ['packages/domain/src/tasks/status.ts: forbidden import "drizzle-orm" [domain-platform-neutral]'],
   );
 });
 
@@ -161,13 +123,6 @@ test("web workspace alias resolves to apps/web/src", () => {
 test("web files never fall back to the root src alias", () => {
   assert.deepEqual(
     diagnostics("apps/web/src/lib/supabase/server.ts", 'import { createClient } from "@/lib/supabase/client";'),
-    [],
-  );
-});
-
-test("mobile may not import web source through a web workspace alias", () => {
-  assert.deepEqual(
-    diagnostics("apps/mobile/features/tasks/api.ts", 'import { rewrite } from "@/app/tasks/projects/route";'),
     [],
   );
 });

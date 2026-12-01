@@ -1,34 +1,24 @@
 # EGA House Platform Monorepo Architecture
 
-**Status: IMPLEMENTED CURRENT ARCHITECTURE. Last reviewed: 2026-08-25.**
+**Status: Implemented architecture.**
 
 The first-wave migration that introduced this topology has landed. This document now describes the current package/application boundary and preserves the August 2026 migration stack only as historical provenance. For the cross-subsystem current map, see [`../../ARCHITECTURE.md`](../../ARCHITECTURE.md).
 
 ## Current topology
 
 ```text
-                         EGA HOUSE
-                             │
-          ┌──────────────────┼──────────────────┐
-          │                  │                  │
-      apps/web          apps/mobile        apps/server
-      Next.js              Expo              Hono
-          │                  │                  │
-          │            @ega/api-client          │
-          │                  │                  │
-          └──────────┐       │       ┌──────────┘
-                     ▼       ▼       ▼
-                       @ega/contracts
-                              │
-                ┌─────────────┴─────────────┐
-                ▼                           ▼
-          @ega/domain                @ega/application
-                                            │
-                                     repository ports
-                                            │
-                                     @ega/data-access
-                                            │
-                              request-scoped Supabase/RLS
+       apps/web                    apps/server
+        Vite+ / Vinext                Hono
+           │                            │
+           └──────────────┬─────────────┘
+                          ▼
+                    @ega/application ◄── @ega/contracts and @ega/domain
+                          │
+                    repository ports
+                          │
+                    @ega/data-access
+                          │
+                request-scoped Supabase/RLS
 ```
 
 Root `src/db` + `drizzle/` remain the single schema/migration authority. `scripts/ega-runner` remains a separate autonomous-delivery subsystem.
@@ -37,11 +27,7 @@ Root `src/db` + `drizzle/` remain the single schema/migration authority. `script
 
 ### `apps/web`
 
-Owns Next.js web transport/rendering, Server Components/Actions, presentation, and retained compatibility routes such as Agent/MCP/OAuth/integrations/cron. Server-side web code may compose application/data-access directly; it must not self-fetch the repository's Hono server merely to reuse the same application logic.
-
-### `apps/mobile`
-
-Owns Expo-native UI, navigation, token/session storage, and native composition. Canonical mobile product traffic uses the standalone authenticated Hono API. Mobile must not import server-side application/persistence/web internals.
+Owns Vite+ / Vinext web transport and rendering, Server Components/Actions, presentation, and retained compatibility routes such as Agent/MCP/OAuth/integrations/cron. Server-side web code may compose application/data-access directly; it must not self-fetch the repository's Hono server merely to reuse the same application logic.
 
 ### `apps/server`
 
@@ -71,8 +57,7 @@ Owns repository adapters for shared application ports. User-scoped adapters rece
 ### `@ega/api-client`
 
 Owns reusable typed HTTP mechanics and current endpoint methods for the shared
-server route families. Token/session acquisition remains client-side
-composition rather than package-owned Expo storage.
+server route families. Clients supply their own token/session acquisition.
 
 ## Dependency direction
 
@@ -81,14 +66,13 @@ Executable enforcement lives in `scripts/architecture/check-boundaries.mjs`.
 ```text
 apps/web         -> contracts/domain/application/data-access
 apps/server      -> contracts/domain/application/data-access
-apps/mobile      -> contracts/domain/api-client
 api-client       -> contracts
 application      -> contracts/domain + repository ports
 data-access      -> application ports + request-scoped Supabase
 contracts/domain -> platform-neutral primitives only
 ```
 
-Forbidden examples include mobile importing application/data-access/server/web/DB internals; contracts/domain importing framework or persistence packages; and api-client importing Expo/React/Next/Supabase/application/data-access implementations.
+Contracts and domain stay free of UI frameworks and persistence drivers. The API client stays free of transport implementations and application/data-access internals.
 
 ## Request security and RLS
 
@@ -122,24 +106,6 @@ request-scoped Supabase / RLS
 
 The web application does not need an internal HTTP hop to `apps/server` for logic it can compose directly.
 
-## Mobile data flow
-
-```text
-Expo screen / feature
-        ↓
-mobile session + API adapter
-        ↓
-@ega/api-client where covered
-        ↓
-apps/server
-        ↓
-shared application/data-access
-        ↓
-Supabase/RLS
-```
-
-Package adoption is feature-specific; do not infer that every transport helper has been consolidated into `@ega/api-client` merely because the package exists.
-
 ## Database ownership
 
 Canonical DB/migration authority remains at repository root:
@@ -154,7 +120,7 @@ There is no second tracked schema/migration authority under `apps/web` or `apps/
 
 ## Retained compatibility surfaces
 
-The current monorepo intentionally still contains compatibility surfaces outside the shared native HTTP path, including:
+The current monorepo intentionally still contains compatibility surfaces outside the standalone Hono API, including:
 
 - Agent API under `apps/web/src/app/api/agent`;
 - MCP API;
@@ -179,7 +145,7 @@ Important structural gates include:
 - `npm run ci:security`
 - `npm run ci:workspace`
 
-These prove source/package constraints for the executed revision; they do not by themselves prove deployed Vercel/Supabase/mobile-device behavior.
+These validate source and package boundaries for the checked revision. The web HTTP smoke and database job validate runtime behavior against disposable databases.
 
 ## Historical migration provenance — 2026-08-08 to 2026-08-09
 

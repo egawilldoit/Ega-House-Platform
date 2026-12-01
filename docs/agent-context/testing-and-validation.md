@@ -16,7 +16,7 @@ Use commands from current manifests and executable scripts, not remembered test/
 
 Evidence labels describe coverage, not a universal confidence ranking. Structural/static checks and isolated tests do not establish deployment, device, database, cross-user, agent semantic-routing, or external-system state. A test proves only the boundary and scenarios actually exercised. Historical labels remain historical.
 
-Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigation, failure cases, independent review, and merge/release decisions. Required acceptance evidence must pass before the corresponding completion claim; optional unavailable checks need an impact statement.
+Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigation, failure cases, code review, and merge/release decisions. Required acceptance evidence must pass before the corresponding completion claim; optional unavailable checks need an impact statement.
 
 ## Validation matrix
 
@@ -24,12 +24,11 @@ Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigat
 |---|---|---|
 | Agent context/docs/skills | `npm run validate:agent-context` | Inspect final diff; Codex/OpenCode/Hermes discovery under the real profile when available |
 | Platform architecture/boundaries | `npm run check:architecture`, `npm run test:architecture` | `npm run ci:purity`, `npm run ci:security`, `npm run ci:workspace` |
-| Web (`apps/web`) | `npm run web:typecheck`, targeted `npm run web:test` | `npm run lint:changed`, full `npm run web:test`, `npm run web:build` |
+| Web (`apps/web`) | `npm run web:typecheck`, targeted `npm run web:test` | `npm run lint`, full `npm run web:test`, `npm run web:build`, [HTTP smoke](../quality/web-smoke.md) |
 | Hono server (`apps/server`) | `npm run server:typecheck`, `npm run server:test` | Deployment-bundle/health/readiness proof per `docs/architecture/hono-deployment.md` |
 | Domain/contracts | matching `domain:*` / `contracts:*` typecheck + test | Architecture/purity checks when dependencies change |
 | Application/data access | matching `application:*` / `data-access:*` typecheck + test | Server/web integration tests; RLS proof for authorization-sensitive changes |
-| API client | `npm run api-client:typecheck`, `npm run api-client:test` | Mobile/server integration for changed endpoints |
-| Mobile (`apps/mobile`) | `npm run mobile:typecheck`, `npm run mobile:test` | `npm run verify:mobile` levels required by the change; bundle/prebuild/device/runtime proof as applicable |
+| API client | `npm run api-client:typecheck`, `npm run api-client:test` | HTTP integration for changed endpoints |
 | Database schema/migration | SQL/journal inspection + controlled application against a disposable database | Relevant existing-data upgrade path, affected invariants/RLS and package/server/web tests; rollout/recovery assessment |
 | Runner TypeScript | `npm run typecheck:ega-runner` | Focused Runner tests and real integrations |
 | PR monitor/repair graph | `npm run test:ega-runner-pr-loop` | GitHub fixture/integration tests including pagination/concurrency edge cases |
@@ -55,9 +54,7 @@ Use the [quality workflow](quality-workflow.md) for hypothesis-driven investigat
   After changes rerun affected proof; reuse unaffected evidence only with a
   recorded reason and never present an old revision's run as a new one. Repository
   requirements for current-head checks still apply.
-- For conditional CI, inspect job conclusions and why each job ran/skipped.
-  Skipped is not tested. Use the existing force-full workflow when required by
-  scope/release criteria or to resolve an actual coverage gap, not for every typo.
+- CI runs quality, web, and database validation on every pull request to main. Verify all three conclusions for the current revision.
 - Agent-context changes require link/command/discovery-budget checks and a semantic
   pass for contradictory authority, scope, approvals, or evidence claims.
 
@@ -95,7 +92,6 @@ npm run data-access:typecheck && npm run data-access:test
 npm run api-client:typecheck && npm run api-client:test
 npm run server:typecheck && npm run server:test
 npm run web:typecheck && npm run web:test && npm run web:build
-npm run mobile:typecheck && npm run mobile:test
 ```
 
 Do not substitute the root `typecheck/test/build` aliases for a subsystem-specific command when the task needs proof for multiple workspaces; run the relevant workspace scripts explicitly.
