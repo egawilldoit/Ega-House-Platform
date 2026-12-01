@@ -72,6 +72,10 @@ jobs:
         with:
           version: 2.118.0
       - run: node scripts/e2e/local-backend.mjs start
+      - name: Verify Money MCP against the disposable ledger
+        env:
+          MONEY_PURCHASE_E2E: "1"
+        run: npm test --workspace @ega/web -- src/lib/mcp/money-purchase-workflows.integration.test.ts
       - run: node scripts/e2e/with-env.mjs npm run web:build
       - run: npm run smoke:web
       - if: always() && hashFiles('.e2e-local/supabase/config.toml') != ''

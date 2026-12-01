@@ -43,6 +43,7 @@ export function createExpensesApi(http: HttpClient): ExpensesApi {
       return http.request<ListExpensesResponse>({
         path: "/api/expenses",
         query: {
+          itemLabel: query?.itemLabel?.trim() || undefined,
           from: query?.from?.trim() || undefined,
           to: query?.to?.trim() || undefined,
           timezone: query?.timezone?.trim() || undefined,

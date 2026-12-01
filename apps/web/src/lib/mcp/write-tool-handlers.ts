@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { canonicalExpenseCreatePayload, parseCreateExpenseInput } from "@ega/domain/expenses";
+import type { MoneyExpenseBatchInput, MoneyMonthlySummary } from "./money/purchase-input";
 import type { McpCreateTaskInput } from "./server";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
@@ -279,6 +282,21 @@ export function createMcpWriteToolHandlers(
   const timerHandlers = createMcpTimerModuleHandlers(moduleDeps, writesEnabled);
   const personalOpsHandlers = createMcpPersonalOpsWriteHandlers(moduleDeps);
   const moneyHandlers = createMcpMoneyHandlers(moduleDeps);
+
+  async function withExpenseBalance(authInfo: AuthInfo | undefined, write: Promise<CallToolResult>) {
+    const result = await write;
+    if (result.isError) return result;
+    let currentTotalMinor: number | null = null;
+    try {
+      requireMcpPermission(authInfo, "personal_ops.read");
+      const state = await moneyHandlers.moneyState(authInfo, { mode: "today" });
+      const summary = (state.structuredContent as { monthlySummary?: MoneyMonthlySummary } | undefined)?.monthlySummary;
+      currentTotalMinor = summary?.currentTotalMinor ?? null;
+    } catch (error) {
+      if (!(error instanceof McpToolAuthorizationError)) throw error;
+    }
+    return resultFromPayload({ ...(result.structuredContent as Record<string, unknown>), currentTotalMinor });
+  }
   const obligationHandlers = createMcpObligationWriteHandlers(moduleDeps);
   const obligationPaymentHandlers =
     createMcpObligationPaymentWriteHandlers(moduleDeps);
@@ -781,6 +799,7 @@ export function createMcpWriteToolHandlers(
         amountMinor: number;
         category: string;
         needVsWant: "need" | "want";
+        itemLabel?: string | null;
         note?: string | null;
         merchant?: string | null;
         paymentMethod?: string | null;
@@ -800,12 +819,13 @@ export function createMcpWriteToolHandlers(
           amountMinor: input.amountMinor,
           category: input.category,
           needVsWant: input.needVsWant,
+          ...(canonicalReceiptText(input.itemLabel) ? { itemLabel: canonicalReceiptText(input.itemLabel) } : {}),
           note: canonicalReceiptText(input.note),
           merchant: canonicalReceiptText(input.merchant),
           paymentMethod: input.paymentMethod ?? null,
           idempotencyKey: input.idempotencyKey,
         }, () =>
-          personalOpsHandlers.createPersonalOpsExpense(authInfo, input, input.operationId),
+          withExpenseBalance(authInfo, personalOpsHandlers.createPersonalOpsExpense(authInfo, input, input.operationId)),
         );
       } catch (error) {
         return errorResult(error);
@@ -814,6 +834,62 @@ export function createMcpWriteToolHandlers(
 
     // MONEY-02 contract write names. They share the same canonical use cases
     // and full-input outer receipts as the compatibility create tool.
+    async createMoneyExpenses(
+      authInfo: AuthInfo | undefined,
+      input: MoneyExpenseBatchInput,
+    ): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        requireMcpPermission(authInfo, "personal_ops.write");
+        const client = dependencies.createUserClient(authInfo!.token);
+        const purchases = [];
+        let bookingDate: string | undefined;
+        for (const [index, purchase] of input.purchases.entries()) {
+          const parsed = parseCreateExpenseInput({
+            ...purchase,
+            occurredAt: input.occurredAt,
+            idempotencyKey: `mcp-batch:${input.operationId}:${index + 1}`,
+          });
+          if (!parsed.ok) {
+            return {
+              ...resultFromPayload({ ok: false, error: { code: "INVALID_ARGUMENT", message: parsed.message } }),
+              isError: true,
+            };
+          }
+          const values = parsed.value;
+          bookingDate = values.bookingDate;
+          purchases.push({
+            ...values,
+            countsInDaily: defaultCountsInDaily("expense", null, values.category),
+            createFingerprint: createHash("sha256").update(canonicalExpenseCreatePayload(values)).digest("hex"),
+          });
+        }
+        const { data, error } = await (client as unknown as SupabaseClient).rpc("money_record_expense_batch", {
+          p_operation_id: input.operationId,
+          p_args_hash: canonicalMutationFingerprint("ega_money_create_expenses", { bookingDate, purchases }),
+          p_booking_date: bookingDate,
+          p_purchases: purchases,
+        });
+        if (error || !data) {
+          const code = error?.code === "23505" ? "CONFLICT"
+            : error?.code === "42501" ? "PERMISSION_DENIED"
+            : error?.code?.startsWith("22") || error?.code === "23514" ? "INVALID_ARGUMENT"
+            : "DEPENDENCY_UNAVAILABLE";
+          return {
+            ...resultFromPayload({
+              ok: false, operationId: input.operationId,
+              error: { code, message: "The purchase batch could not be confirmed. Look up this operation ID before retrying." },
+            }),
+            isError: true,
+          };
+        }
+        const result = resultFromPayload(data);
+        return data.ok === true ? result : { ...result, isError: true };
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
     async createMoneyExpense(
       authInfo: AuthInfo | undefined,
       input: {
@@ -821,6 +897,7 @@ export function createMcpWriteToolHandlers(
         amountMinor: number;
         category: string;
         needVsWant: "need" | "want";
+        itemLabel?: string | null;
         note?: string | null;
         merchant?: string | null;
         paymentMethod?: string | null;
@@ -837,22 +914,24 @@ export function createMcpWriteToolHandlers(
           amountMinor: input.amountMinor,
           category: input.category,
           needVsWant: input.needVsWant,
+          ...(canonicalReceiptText(input.itemLabel) ? { itemLabel: canonicalReceiptText(input.itemLabel) } : {}),
           note: canonicalReceiptText(input.note),
           merchant: canonicalReceiptText(input.merchant),
           paymentMethod: input.paymentMethod ?? null,
           idempotencyKey: input.idempotencyKey,
         }, () =>
-          moneyHandlers.createMoneyExpense(authInfo, {
+          withExpenseBalance(authInfo, moneyHandlers.createMoneyExpense(authInfo, {
             occurredAt: input.occurredAt,
             amountMinor: input.amountMinor,
             category: input.category as never,
             needVsWant: input.needVsWant,
+            itemLabel: input.itemLabel,
             note: input.note ?? null,
             merchant: input.merchant ?? null,
             paymentMethod: (input.paymentMethod as never) ?? null,
             idempotencyKey: input.idempotencyKey,
             operationId: input.operationId,
-          }),
+          })),
         );
       } catch (error) {
         return errorResult(error);
@@ -868,6 +947,7 @@ export function createMcpWriteToolHandlers(
         amountMinor?: number;
         category?: string;
         needVsWant?: "need" | "want";
+        itemLabel?: string | null;
         note?: string | null;
         merchant?: string | null;
         paymentMethod?: string | null;
@@ -890,24 +970,26 @@ export function createMcpWriteToolHandlers(
         if (input.amountMinor !== undefined) semantic.amountMinor = input.amountMinor;
         if (input.category !== undefined) semantic.category = input.category;
         if (input.needVsWant !== undefined) semantic.needVsWant = input.needVsWant;
+        if (input.itemLabel !== undefined) semantic.itemLabel = canonicalReceiptText(input.itemLabel);
         if (input.note !== undefined) semantic.note = canonicalReceiptText(input.note);
         if (input.merchant !== undefined) semantic.merchant = canonicalReceiptText(input.merchant);
         if (input.paymentMethod !== undefined) {
           semantic.paymentMethod = input.paymentMethod ?? null;
         }
         return await withExclusiveMutation(client, "ega_money_update_expense", input.operationId, semantic, () =>
-          moneyHandlers.updateMoneyExpense(authInfo, {
+          withExpenseBalance(authInfo, moneyHandlers.updateMoneyExpense(authInfo, {
             expenseId: input.expenseId,
             expectedVersion: input.expectedVersion,
             occurredAt: input.occurredAt,
             amountMinor: input.amountMinor,
             category: input.category as never,
             needVsWant: input.needVsWant,
+            itemLabel: input.itemLabel,
             note: input.note,
             merchant: input.merchant,
             paymentMethod: (input.paymentMethod as never),
             operationId: input.operationId,
-          }),
+          })),
         );
       } catch (error) {
         return errorResult(error);
@@ -930,7 +1012,7 @@ export function createMcpWriteToolHandlers(
             expenseId: input.expenseId,
             expectedVersion: input.expectedVersion,
           },
-          () => moneyHandlers.deleteMoneyExpense(authInfo, input),
+          () => withExpenseBalance(authInfo, moneyHandlers.deleteMoneyExpense(authInfo, input)),
         );
       } catch (error) {
         return errorResult(error);
@@ -1447,7 +1529,7 @@ export function createMcpWriteToolHandlers(
         kind: string;
         description: string;
         amountMinor: number;
-        dueDate: string;
+        dueDate?: string | null;
         periodStart?: string;
         periodEnd?: string;
         templateId?: string | null;
@@ -1455,7 +1537,7 @@ export function createMcpWriteToolHandlers(
         purpose?: string | null;
         countsInDaily?: boolean | null;
         category?: string | null;
-        stateEffectiveDate: string;
+        stateEffectiveDate?: string;
         idempotencyKey: string;
         operationId: string;
       },
@@ -1468,7 +1550,7 @@ export function createMcpWriteToolHandlers(
           kind: input.kind,
           description: canonicalReceiptText(input.description),
           amountMinor: input.amountMinor,
-          dueDate: input.dueDate,
+          dueDate: input.dueDate ?? null,
           periodStart: input.periodStart ?? null,
           periodEnd: input.periodEnd ?? null,
           templateId: input.templateId ?? null,
@@ -1476,7 +1558,7 @@ export function createMcpWriteToolHandlers(
           purpose: input.purpose ?? null,
           countsInDaily: input.countsInDaily ?? null,
           category: input.category ?? null,
-          stateEffectiveDate: input.stateEffectiveDate,
+          stateEffectiveDate: input.stateEffectiveDate ?? null,
           idempotencyKey: input.idempotencyKey,
         }, () =>
           obligationHandlers.createObligation(authInfo, input as never, input.operationId),
@@ -1495,7 +1577,7 @@ export function createMcpWriteToolHandlers(
         amountMinor?: number;
         periodStart?: string;
         periodEnd?: string;
-        dueDate?: string;
+        dueDate?: string | null;
         needVsWant?: "need" | "want" | null;
         purpose?: string;
         countsInDaily?: boolean;

@@ -60,7 +60,7 @@ export type ObligationRow = {
   currency: string;
   period_start: string;
   period_end: string;
-  due_date: string;
+  due_date: string | null;
   need_vs_want: string | null;
   purpose: string;
   counts_in_daily: boolean;
@@ -187,7 +187,7 @@ export function toObligationOccurrence(row: ObligationRow): ObligationOccurrence
     currency: OBLIGATION_CURRENCY,
     periodStart: String(row.period_start),
     periodEnd: String(row.period_end),
-    dueDate: String(row.due_date),
+    dueDate: row.due_date == null ? null : String(row.due_date),
     needVsWant:
       row.need_vs_want === null
         ? null
@@ -346,6 +346,20 @@ function toTemplateUpdatePayload(
 export class SupabaseObligationRepository implements ObligationRepository {
   constructor(private readonly supabase: SupabaseClient) {}
 
+  async findPendingByAmount(actor: AuthenticatedActor, amountMinor: number) {
+    const { data, error } = await this.supabase
+      .from(OCCURRENCES)
+      .select(OCCURRENCE_COLUMNS)
+      .eq("owner_user_id", actor.userId)
+      .eq("state", "pending")
+      .eq("amount_minor", amountMinor)
+      .order("due_date", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(21);
+    if (error) throw new Error("Failed to find pending Money obligations.");
+    return (data ?? []).map(toObligationOccurrence);
+  }
+
   async findByIdempotencyKey(
     actor: AuthenticatedActor,
     idempotencyKey: string,
@@ -412,7 +426,11 @@ export class SupabaseObligationRepository implements ObligationRepository {
     if (query.kind) request = request.eq("kind", query.kind);
     if (query.state) request = request.eq("state", query.state);
     if (query.dueFrom) request = request.gte("due_date", query.dueFrom);
-    if (query.dueTo) request = request.lte("due_date", query.dueTo);
+    if (query.dueTo) {
+      request = query.includeUndatedThroughDueTo
+        ? request.or(`due_date.lte.${query.dueTo},and(due_date.is.null,period_start.lte.${query.dueTo})`)
+        : request.lte("due_date", query.dueTo);
+    }
 
     const { data, error } = await request
       .order("due_date", { ascending: true })

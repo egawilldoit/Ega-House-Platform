@@ -58,7 +58,7 @@ type PendingRow = {
   kind: string;
   description: string;
   amount_minor: number;
-  due_date: string;
+  due_date: string | null;
   template_id: string | null;
   need_vs_want: string | null;
   purpose: string | null;
@@ -285,7 +285,7 @@ function toPendingOccurrence(row: PendingRow): MoneyRolloverPendingOccurrence {
     kind: row.kind === "subscription" ? "subscription" : "bill",
     description: String(row.description),
     amountMinor: Number(row.amount_minor),
-    dueDate: String(row.due_date),
+    dueDate: row.due_date == null ? null : String(row.due_date),
     templateId: row.template_id == null ? null : String(row.template_id),
     needVsWant:
       row.need_vs_want === "need" || row.need_vs_want === "want"

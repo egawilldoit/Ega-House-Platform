@@ -364,6 +364,7 @@ export async function listExpenses(
 
   // Fetch one extra row so `hasMore` is exact without a second count query.
   const result = await repository.list(actor, {
+    ...(query.itemLabel ? { itemLabel: query.itemLabel } : {}),
     limit: query.limit + 1,
     offset: query.offset,
     startUtcIso: query.startUtcIso,

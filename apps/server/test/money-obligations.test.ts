@@ -56,6 +56,10 @@ class FakeBuilder {
     this.steps.push({ method: "lte", args });
     return this;
   }
+  or(...args: unknown[]) {
+    this.steps.push({ method: "or", args });
+    return this;
+  }
   order(...args: unknown[]) {
     this.steps.push({ method: "order", args });
     return this;
@@ -317,13 +321,14 @@ test("GET /api/money/obligations rejects unsupported filters with 400", async ()
   }
 });
 
-test("GET summary totals overdue and due occurrences at the cutoff", async () => {
+test("GET summary totals overdue, due, and undated occurrences at the cutoff", async () => {
   const fake = new FakeSupabase();
   fake.push("money_obligations", {
     data: [
       occurrenceRow({ id: "row-1", due_date: "2026-11-01", amount_minor: 10000 }),
       occurrenceRow({ id: "row-2", due_date: "2026-11-11", amount_minor: 20000 }),
       occurrenceRow({ id: "row-3", due_date: "2026-12-01", amount_minor: 99000 }),
+      occurrenceRow({ id: "row-4", due_date: null, amount_minor: 7000 }),
     ],
     error: null,
   });
@@ -338,7 +343,8 @@ test("GET summary totals overdue and due occurrences at the cutoff", async () =>
   assert.equal(body.summary.cutoffDate, "2026-11-11");
   assert.equal(body.summary.overdueMinor, 10000);
   assert.equal(body.summary.dueMinor, 20000);
-  assert.equal(body.summary.outstandingMinor, 30000);
+  assert.equal(body.summary.undatedMinor, 7000);
+  assert.equal(body.summary.outstandingMinor, 37000);
   assert.equal(body.summary.currency, "MAD");
   assert.equal(body.summary.truncated, false);
 });

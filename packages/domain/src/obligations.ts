@@ -133,7 +133,7 @@ export type ObligationOccurrence = Readonly<{
   currency: ObligationCurrency;
   periodStart: string;
   periodEnd: string;
-  dueDate: string;
+  dueDate: string | null;
   needVsWant: ExpenseNeedVsWant | null;
   purpose: MoneyPurpose;
   countsInDaily: boolean;
@@ -732,7 +732,9 @@ export type ObligationTotals = Readonly<{
   dueMinor: number;
   /** Pending and due before the cutoff date. */
   overdueMinor: number;
-  /** Reserve still owed at the cutoff: due + overdue. */
+  /** Pending reserve with no due date, when present. */
+  undatedMinor?: number;
+  /** Reserve still owed at the cutoff. */
   outstandingMinor: number;
   paidMinor: number;
   pendingCount: number;
@@ -760,6 +762,7 @@ export function summarizeObligationOccurrences(
   }
   let dueMinor = 0;
   let overdueMinor = 0;
+  let undatedMinor = 0;
   let paidMinor = 0;
   let pendingCount = 0;
   let overdueCount = 0;
@@ -769,12 +772,14 @@ export function summarizeObligationOccurrences(
   let occurrenceCount = 0;
 
   for (const occurrence of occurrences) {
-    if (occurrence.dueDate > cutoffDate) continue;
+    if ((occurrence.dueDate ?? occurrence.periodStart) > cutoffDate) continue;
     occurrenceCount += 1;
     const state = obligationStateAtCutoff(occurrence, cutoffDate);
     if (state === "pending") {
       pendingCount += 1;
-      if (occurrence.dueDate < cutoffDate) {
+      if (occurrence.dueDate === null) {
+        undatedMinor += occurrence.amountMinor;
+      } else if (occurrence.dueDate < cutoffDate) {
         overdueCount += 1;
         overdueMinor += occurrence.amountMinor;
       } else {
@@ -795,7 +800,8 @@ export function summarizeObligationOccurrences(
     cutoffDate,
     dueMinor,
     overdueMinor,
-    outstandingMinor: dueMinor + overdueMinor,
+    ...(undatedMinor > 0 ? { undatedMinor } : {}),
+    outstandingMinor: dueMinor + overdueMinor + undatedMinor,
     paidMinor,
     pendingCount,
     overdueCount,
@@ -883,7 +889,7 @@ export type ObligationCreateInput = Readonly<{
   amountMinor: number;
   periodStart: string;
   periodEnd: string;
-  dueDate: string;
+  dueDate?: string | null;
   /** Omitted means "not supplied by this source" (template/kind default). */
   needVsWant?: ExpenseNeedVsWant | null;
   purpose?: MoneyPurpose | null;
@@ -900,7 +906,7 @@ export type ObligationCreateValues = Readonly<{
   amountMinor: number;
   periodStart: string;
   periodEnd: string;
-  dueDate: string;
+  dueDate: string | null;
   needVsWant: ExpenseNeedVsWant | null;
   purpose: MoneyPurpose;
   countsInDaily: boolean;
@@ -915,7 +921,7 @@ export type ObligationUpdateChanges = Readonly<{
   amountMinor?: number;
   periodStart?: string;
   periodEnd?: string;
-  dueDate?: string;
+  dueDate?: string | null;
   needVsWant?: ExpenseNeedVsWant | null;
   purpose?: MoneyPurpose;
   countsInDaily?: boolean;
@@ -980,13 +986,21 @@ export function parseCreateObligationInput(
   const amountMinor = parseAmountMinor(input.amountMinor);
   if (!amountMinor.ok) return amountMinor;
 
-  const dueDate = parseIsoDateField(input.dueDate, "dueDate");
+  const dueDate = input.dueDate == null
+    ? { ok: true as const, value: null }
+    : parseIsoDateField(input.dueDate, "dueDate");
   if (!dueDate.ok) return dueDate;
 
   const hasStart = input.periodStart !== undefined && input.periodStart !== null;
   const hasEnd = input.periodEnd !== undefined && input.periodEnd !== null;
-  let periodStart = dueDate.value;
-  let periodEnd = dueDate.value;
+  if (dueDate.value === null && (!hasStart || !hasEnd)) {
+    return failure("periodStart", "An undated bill needs a planning period.");
+  }
+  if (dueDate.value === null && input.templateId != null) {
+    return failure("dueDate", "Template occurrences require a due date.");
+  }
+  let periodStart = dueDate.value ?? "";
+  let periodEnd = dueDate.value ?? "";
   if (hasStart) {
     const parsed = parseIsoDateField(input.periodStart, "periodStart");
     if (!parsed.ok) return parsed;
@@ -1048,12 +1062,12 @@ export function parseCreateObligationInput(
 export function validateObligationPeriod(
   periodStart: string,
   periodEnd: string,
-  dueDate: string,
+  dueDate: string | null,
 ): ObligationValidationFailure | null {
   if (periodEnd < periodStart) {
     return failure("periodEnd", "The period end must be on or after its start.");
   }
-  if (dueDate < periodStart || dueDate > periodEnd) {
+  if (dueDate !== null && (dueDate < periodStart || dueDate > periodEnd)) {
     return failure("dueDate", "The due date must fall inside the obligation period.");
   }
   return null;
@@ -1142,7 +1156,7 @@ export function parseUpdateObligationInput(
     amountMinor?: number;
     periodStart?: string;
     periodEnd?: string;
-    dueDate?: string;
+    dueDate?: string | null;
     needVsWant?: ExpenseNeedVsWant | null;
     purpose?: MoneyPurpose;
     countsInDaily?: boolean;
@@ -1174,9 +1188,12 @@ export function parseUpdateObligationInput(
     changes.periodEnd = parsed.value;
   }
   if (input.dueDate !== undefined) {
-    const parsed = parseIsoDateField(input.dueDate, "dueDate");
-    if (!parsed.ok) return parsed;
-    changes.dueDate = parsed.value;
+    if (input.dueDate === null) changes.dueDate = null;
+    else {
+      const parsed = parseIsoDateField(input.dueDate, "dueDate");
+      if (!parsed.ok) return parsed;
+      changes.dueDate = parsed.value;
+    }
   }
   if ("needVsWant" in input) {
     const parsed = parseNeedVsWant(input.needVsWant, true);

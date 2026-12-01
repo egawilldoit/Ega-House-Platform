@@ -15,6 +15,7 @@ import type { RepositoryResult } from "../shared/result";
  */
 
 export type ExpenseListRecordQuery = Readonly<{
+  itemLabel?: string;
   limit: number;
   offset: number;
   startUtcIso: string | null;

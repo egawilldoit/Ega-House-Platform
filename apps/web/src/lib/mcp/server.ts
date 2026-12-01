@@ -1,3 +1,4 @@
+import type { MoneyExpenseBatchInput, MoneyPurchasePreviewInput, MoneyChargeMatchInput, MoneyReconciliationInput } from "./money/purchase-input";
 import type { AuthInfo, ServerContext } from "@modelcontextprotocol/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
@@ -71,7 +72,7 @@ export type McpReadToolHandlers = {
   ) => Promise<CallToolResult>;
   personalOpsExpensesList: (
     authInfo: AuthInfo | undefined,
-    input: { from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
+    input: { itemLabel?: string; from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   personalOpsCheckinGet: (
@@ -87,7 +88,7 @@ export type McpReadToolHandlers = {
   ) => Promise<CallToolResult>;
   listMoneyLedger: (
     authInfo: AuthInfo | undefined,
-    input: { from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
+    input: { itemLabel?: string; from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   /** MONEY-03 period/active-date state. */
@@ -97,6 +98,10 @@ export type McpReadToolHandlers = {
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   /** MONEY-10 rollover preview for one finished source period. */
+  moneyPreviewPurchase: (authInfo: AuthInfo | undefined, input: MoneyPurchasePreviewInput, context?: McpProtocolContext) => Promise<CallToolResult>;
+  moneyMatchCharge: (authInfo: AuthInfo | undefined, input: MoneyChargeMatchInput, context?: McpProtocolContext) => Promise<CallToolResult>;
+  moneyReconcile: (authInfo: AuthInfo | undefined, input: MoneyReconciliationInput, context?: McpProtocolContext) => Promise<CallToolResult>;
+  moneyOperationStatus: (authInfo: AuthInfo | undefined, input: { operationId: string }, context?: McpProtocolContext) => Promise<CallToolResult>;
   moneyRolloverPreview: (
     authInfo: AuthInfo | undefined,
     input: { periodId: string },
@@ -292,6 +297,7 @@ export type McpWriteToolHandlers = {
       amountMinor: number;
       category: string;
       needVsWant: "need" | "want";
+      itemLabel?: string | null;
       note?: string | null;
       merchant?: string | null;
       paymentMethod?: string | null;
@@ -306,6 +312,11 @@ export type McpWriteToolHandlers = {
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   /** MONEY-02 canonical Money writes. */
+  createMoneyExpenses: (
+    authInfo: AuthInfo | undefined,
+    input: MoneyExpenseBatchInput,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
   createMoneyExpense: (
     authInfo: AuthInfo | undefined,
     input: {
@@ -313,6 +324,7 @@ export type McpWriteToolHandlers = {
       amountMinor: number;
       category: string;
       needVsWant: "need" | "want";
+      itemLabel?: string | null;
       note?: string | null;
       merchant?: string | null;
       paymentMethod?: string | null;
@@ -330,6 +342,7 @@ export type McpWriteToolHandlers = {
       amountMinor?: number;
       category?: string;
       needVsWant?: "need" | "want";
+      itemLabel?: string | null;
       note?: string | null;
       merchant?: string | null;
       paymentMethod?: string | null;
@@ -519,7 +532,7 @@ export type McpWriteToolHandlers = {
       kind: string;
       description: string;
       amountMinor: number;
-      dueDate: string;
+      dueDate?: string | null;
       periodStart?: string;
       periodEnd?: string;
       templateId?: string | null;
@@ -527,7 +540,7 @@ export type McpWriteToolHandlers = {
       purpose?: string | null;
       countsInDaily?: boolean | null;
       category?: string | null;
-      stateEffectiveDate: string;
+      stateEffectiveDate?: string;
       idempotencyKey: string;
       operationId: string;
     },
@@ -542,7 +555,7 @@ export type McpWriteToolHandlers = {
       amountMinor?: number;
       periodStart?: string;
       periodEnd?: string;
-      dueDate?: string;
+      dueDate?: string | null;
       needVsWant?: "need" | "want" | null;
       purpose?: string;
       countsInDaily?: boolean;
@@ -747,14 +760,7 @@ const personalOpsSummaryInputSchema = z.object({
 const offsetSchema = z.number().int().min(0).max(1_000_000).default(0);
 
 const personalOpsExpensesInputSchema = z.object({
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  timezone: z.string().optional(),
-  limit: limitSchema,
-  offset: offsetSchema,
-}).strict();
-
-const moneyLedgerListInputSchema = z.object({
+  itemLabel: z.string().trim().max(120).optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timezone: z.string().optional(),
@@ -767,6 +773,7 @@ const moneyExpenseIdInputSchema = z.object({
 }).strict();
 
 const moneyUpdateExpenseInputSchema = z.object({
+  itemLabel: z.string().trim().max(120).nullable().optional(),
   expenseId: uuidSchema,
   expectedVersion: z.number().int().positive(),
   occurredAt: z.string().optional(),
@@ -1108,6 +1115,7 @@ const startTimerInputSchema = z.object({
 }).strict();
 
 const personalOpsExpenseInputSchema = z.object({
+  itemLabel: z.string().trim().max(120).nullable().optional(),
   occurredAt: z.string(),
   amountMinor: z.number().int().positive(),
   category: z.string(),
@@ -1127,6 +1135,7 @@ const personalOpsCheckinSaveInputSchema = z.object({
 }).strict();
 
 const moneyCreateExpenseInputSchema = z.object({
+  itemLabel: z.string().trim().max(120).nullable().optional(),
   occurredAt: z.string(),
   amountMinor: z.number().int().positive(),
   category: z.string(),
@@ -1136,6 +1145,15 @@ const moneyCreateExpenseInputSchema = z.object({
   paymentMethod: nullableStringSchema.optional(),
   idempotencyKey: z.string().min(1),
   operationId: z.string().uuid(),
+}).strict();
+
+const positiveMoneyAmountSchema = z.number().int().positive().max(2147483647);
+const moneyCreateExpensesInputSchema = z.object({
+  operationId: uuidSchema,
+  occurredAt: z.string(),
+  purchases: z.array(moneyCreateExpenseInputSchema.omit({
+    occurredAt: true, idempotencyKey: true, operationId: true,
+  })).min(1).max(20),
 }).strict();
 
 // MONEY-04 movement schemas. `opening` is owned by MONEY-03 period
@@ -1253,7 +1271,7 @@ const moneyObligationCreateInputSchema = z.object({
   kind: obligationKindSchema,
   description: z.string().min(1).max(200),
   amountMinor: z.number().int().positive().max(2147483647),
-  dueDate: obligationDateSchema,
+  dueDate: obligationDateSchema.nullable().optional(),
   periodStart: obligationDateSchema.optional(),
   periodEnd: obligationDateSchema.optional(),
   templateId: uuidSchema.nullable().optional(),
@@ -1261,7 +1279,7 @@ const moneyObligationCreateInputSchema = z.object({
   purpose: obligationPurposeSchema.optional(),
   countsInDaily: z.boolean().optional(),
   category: obligationCategorySchema.nullable().optional(),
-  stateEffectiveDate: obligationDateSchema,
+  stateEffectiveDate: obligationDateSchema.optional(),
   idempotencyKey: z.string().min(1).max(128),
   operationId: z.string().uuid(),
 }).strict();
@@ -1273,7 +1291,7 @@ const moneyObligationUpdateInputSchema = z.object({
   amountMinor: z.number().int().positive().max(2147483647).optional(),
   periodStart: obligationDateSchema.optional(),
   periodEnd: obligationDateSchema.optional(),
-  dueDate: obligationDateSchema.optional(),
+  dueDate: obligationDateSchema.nullable().optional(),
   needVsWant: obligationNeedVsWantSchema.nullable().optional(),
   purpose: obligationPurposeSchema.optional(),
   countsInDaily: z.boolean().optional(),
@@ -1575,8 +1593,8 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         {
           title: "List the Money ledger",
           description:
-            "List active expenses newest first with stable (occurred_at, id) ordering. `from`/`to` are inclusive owner-local dates; when omitted, the owner's stored timezone resolves them. `offset` continues from `pagination.nextOffset` until null, so every page is reachable. Amounts are integer MAD centimes. Requires personal_ops.read.",
-          inputSchema: moneyLedgerListInputSchema,
+            "Search item labels with itemLabel. List active expenses newest first with stable (occurred_at, id) ordering. `from`/`to` are inclusive owner-local dates; when omitted, the owner's stored timezone resolves them. `offset` continues from `pagination.nextOffset` until null, so every page is reachable. Amounts are integer MAD centimes. Requires personal_ops.read.",
+          inputSchema: personalOpsExpensesInputSchema,
           outputSchema: personalOpsListOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },
@@ -1592,13 +1610,77 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         {
           title: "Get Money period state",
           description:
-            "Owner Money context, including canonical workbook signals when includeWorkbook is true. Returns `localToday` (real owner-local date), `activeDate` (the optional tracking cursor, which may lag today), the owner timezone, the selected/current period, opening cash and recorded cash in integer MAD centimes (11.00 MAD = 1100). `dateResolution.projectionCutoffDate` is the inclusive cutoff used by current cash, reserves and daily guidance, and `projectionBasis` explains it: an explicit date keeps its historical meaning, mode:'active_day' keeps the cursor, an ordinary tracking view uses owner-local today clamped to the period, and a non-tracking period projects to its end date. `projectionClampedToPeriod` says whether today was clamped. `datesDiffer=true` means today and the active day are different. Use mode:'today' for actual today and mode:'active_day' for the tracking date; a date outside the period is reported with `periodRelation` instead of being moved. `opening.status='unknown'` is not zero; `cash.available=false` means cash is unknown/unavailable, not zero. `analytics.available=false` with reason `initial_setup_incomplete` means day-start setup was never explicitly completed, so no derived daily reference is invented. History and legacy row review counts are included; unassigned legacy rows are never claimed reconciled. Requires the explicit personal_ops.read grant.",
+            "Owner Money context. monthlySummary includes currentTotalMinor, remainingPlannedCostsMinor, savingsGoalMinor and flexibleSpendingMinor. Set includeWorkbook for canonical workbook signals. Returns `localToday` (real owner-local date), `activeDate` (the optional tracking cursor, which may lag today), the owner timezone, the selected/current period, opening cash and recorded cash in integer MAD centimes (11.00 MAD = 1100). `dateResolution.projectionCutoffDate` is the inclusive cutoff used by current cash, reserves and daily guidance, and `projectionBasis` explains it: an explicit date keeps its historical meaning, mode:'active_day' keeps the cursor, an ordinary tracking view uses owner-local today clamped to the period, and a non-tracking period projects to its end date. `projectionClampedToPeriod` says whether today was clamped. `datesDiffer=true` means today and the active day are different. Use mode:'today' for actual today and mode:'active_day' for the tracking date; a date outside the period is reported with `periodRelation` instead of being moved. `opening.status='unknown'` is not zero; `cash.available=false` means cash is unknown/unavailable, not zero. `analytics.available=false` with reason `initial_setup_incomplete` means day-start setup was never explicitly completed, so no derived daily reference is invented. History and legacy row review counts are included; unassigned legacy rows are never claimed reconciled. Requires the explicit personal_ops.read grant.",
           inputSchema: moneyStateInputSchema,
           outputSchema: moneyStateOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },
         async (input, ctx) =>
           handlers.moneyState(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_money_preview_purchase",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_money_preview_purchase",
+        {
+          title: "Preview a Money purchase",
+          description: "Subtract a proposed outflow from today’s flexible budget while preserving the recorded savings and bill reserves. Amounts are integer MAD centimes. Requires personal_ops.read.",
+          inputSchema: z.object({ amountMinor: positiveMoneyAmountSchema }).strict(),
+          outputSchema: moneyStateOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.moneyPreviewPurchase(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_money_match_charge",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_money_match_charge",
+        {
+          title: "Find a pending bill for a bank charge",
+          description: "Find exact-amount pending bills and possible existing expenses for this booking day. Confirm the match with the owner before using ega_money_pay_obligation. Requires personal_ops.read.",
+          inputSchema: z.object({ amountMinor: positiveMoneyAmountSchema, bookingDate: obligationDateSchema, merchant: z.string().trim().min(1).max(200).optional() }).strict(),
+          outputSchema: moneyStateOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.moneyMatchCharge(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_money_reconcile",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_money_reconcile",
+        {
+          title: "Compare counted cash and bank to Money",
+          description: "Compare the combined observed total with recorded cash and show recent movements. After the owner confirms, recheck the difference before using ega_money_create_movement with kind reconciliation_adjustment. Requires personal_ops.read.",
+          inputSchema: z.object({ observedTotalMinor: z.number().int().min(-2147483647).max(2147483647), limit: z.number().int().min(1).max(20).optional() }).strict(),
+          outputSchema: moneyStateOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.moneyReconcile(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_money_operation_status",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_money_operation_status",
+        {
+          title: "Look up a Money write by operation ID",
+          description: "Check whether a Money operation was saved. A missing atomic purchase batch can be retried with the same ID and arguments. An unknown or missing legacy receipt cannot prove that the business write failed. Requires personal_ops.read.",
+          inputSchema: z.object({ operationId: uuidSchema }).strict(),
+          outputSchema: moneyStateOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.moneyOperationStatus(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
   {
@@ -2173,13 +2255,29 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         {
           title: "Create personal expense",
           description:
-            "Create one MAD expense in the canonical ledger. amountMinor is integer centimes (11.00 MAD = 1100). occurredAt is an ISO timestamp; for an explicit local day send that day's timestamp with an offset rather than guessing UTC. note, merchant and paymentMethod may be null when unknown. idempotencyKey identifies this purchase: the same key and same full payload replays the original row; changing any field conflicts. The result returns the stored id, amount, resolved occurredAt and version. Requires the explicit personal_ops.write grant.",
+            "Create one MAD expense in the canonical ledger. amountMinor is integer centimes (11.00 MAD = 1100). occurredAt is an ISO timestamp; for an explicit local day send that day's timestamp with an offset rather than guessing UTC. itemLabel, note, merchant and paymentMethod may be null when unknown. idempotencyKey identifies this purchase: the same key and same full payload replays the original row; changing any field conflicts. The receipt includes the stored id, amount, resolved occurredAt, version and current total. Requires the explicit personal_ops.write grant.",
           inputSchema: personalOpsExpenseInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,
         },
         async (input, ctx) =>
           handlers.createPersonalOpsExpense(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_money_create_expenses",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_money_create_expenses",
+        {
+          title: "Record purchases together",
+          description: "Record 1–20 purchases for the same owner-local day in one atomic operation. Send occurredAt with the local offset and amounts in integer MAD centimes. A retry must send the same operation ID and arguments. Returns the purchase IDs and updated recorded cash when available. Requires personal_ops.write.",
+          inputSchema: moneyCreateExpensesInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: WRITE_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.createMoneyExpenses(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
   {
@@ -2190,7 +2288,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         {
           title: "Create a Money expense",
           description:
-            "Create one MAD expense in the canonical ledger. amountMinor is integer centimes (11.00 MAD = 1100). occurredAt is an ISO timestamp; send an explicit local day's timestamp with an offset rather than guessing UTC. note, merchant and paymentMethod may be null when unknown. idempotencyKey identifies this purchase: the same key and full payload replays the original row (including after deletion); any changed field conflicts. Returns the stored id, resolved occurredAt and version. Requires the explicit personal_ops.write grant.",
+            "Create one MAD expense in the canonical ledger. amountMinor is integer centimes (11.00 MAD = 1100). occurredAt is an ISO timestamp; send an explicit local day's timestamp with an offset rather than guessing UTC. itemLabel, note, merchant and paymentMethod may be null when unknown. idempotencyKey identifies this purchase: the same key and full payload replays the original row (including after deletion); any changed field conflicts. The receipt includes the stored id, resolved occurredAt, version and current total. Requires the explicit personal_ops.write grant.",
           inputSchema: moneyCreateExpenseInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,
@@ -2207,7 +2305,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         {
           title: "Update a Money expense",
           description:
-            "Edit one identified expense through the canonical use case. expectedVersion is the version from the latest get/list; a stale version returns CONFLICT and never overwrites newer data. Only supplied fields change; note/merchant/paymentMethod can be explicitly cleared with null and then stay unknown. Requires personal_ops.write.",
+            "Edit one identified expense through the canonical use case. expectedVersion is the version from the latest get/list; a stale version returns CONFLICT and never overwrites newer data. Only supplied fields change; itemLabel/note/merchant/paymentMethod can be explicitly cleared with null and then stay unknown. Requires personal_ops.write.",
           inputSchema: moneyUpdateExpenseInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,
@@ -2422,7 +2520,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         {
           title: "Create a Money obligation occurrence",
           description:
-            "Create one bill/subscription obligation occurrence in `pending` state. Scheduling is not a cash movement. `dueDate` must fall inside the period; `periodStart`/`periodEnd` default to the due date for a one-off bill. Optional `templateId` supplies classification defaults, which the occurrence snapshots so later template edits do not rewrite it. Need/want may be omitted while unknown; it is requested at payment and never fabricated. `stateEffectiveDate` is the date the pending state takes effect (owner-local). The idempotencyKey binds the full payload: same key + same payload replays, a changed payload conflicts. Requires the explicit personal_ops.write grant.",
+            "Create one bill/subscription obligation occurrence in `pending` state. Scheduling is not a cash movement. A known dueDate must fall within the planning period. For a one-off bill with an unknown due date, omit dueDate and use the tracking period or supply periodStart and periodEnd. Optional `templateId` supplies classification defaults, which the occurrence snapshots so later template edits do not rewrite it. Need/want may be omitted while unknown; it is requested at payment and never fabricated. `stateEffectiveDate` is the date the pending state takes effect (owner-local). The idempotencyKey binds the full payload: same key + same payload replays, a changed payload conflicts. Requires the explicit personal_ops.write grant.",
           inputSchema: moneyObligationCreateInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,
