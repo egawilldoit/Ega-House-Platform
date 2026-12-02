@@ -242,6 +242,7 @@ function insertExpense(tx, input) {
     "amount_minor",
     "currency",
     "category",
+    "item_label",
     "note",
     "merchant",
     "need_vs_want",
@@ -254,6 +255,7 @@ function insertExpense(tx, input) {
     input.amountMinor,
     input.currency ?? "MAD",
     input.category ?? "coffee",
+    input.itemLabel ?? null,
     input.note ?? null,
     input.merchant ?? null,
     input.needVsWant ?? "need",
@@ -261,7 +263,7 @@ function insertExpense(tx, input) {
     input.idempotencyKey,
     input.createFingerprint ?? receiptFingerprint(input.idempotencyKey),
   ];
-  const placeholders = ["$1::timestamptz", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10"];
+  const placeholders = ["$1::timestamptz", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11"];
 
   if (input.id) {
     columns.unshift("id");
@@ -347,6 +349,7 @@ async function main() {
       ["category", "character varying", 32, "YES", null],
       ["note", "character varying", 500, "YES", null],
       ["merchant", "character varying", 120, "YES", null],
+      ["item_label", "text", null, "YES", null],
       ["need_vs_want", "character varying", 8, "YES", null],
       ["payment_method", "character varying", 32, "YES", null],
       ["idempotency_key", "character varying", 128, "NO", null],
@@ -401,6 +404,7 @@ async function main() {
       "personal_expenses_create_fingerprint_check",
       "personal_expenses_note_check",
       "personal_expenses_merchant_check",
+      "personal_expenses_item_label_check",
       "personal_expenses_kind_check",
       "personal_expenses_direction_check",
       "personal_expenses_purpose_check",
@@ -457,6 +461,7 @@ async function main() {
       "booking_date",
       "amount_minor",
       "category",
+      "item_label",
       "note",
       "merchant",
       "need_vs_want",
@@ -657,6 +662,18 @@ async function main() {
         ),
       "23514",
     );
+    for (const itemLabel of ["", "a".repeat(121), "Rice\nBread"]) {
+      await expectCode(
+        "invalid item label",
+        () => ownerA.run((tx) => insertExpense(tx, {
+          occurredAt: "2026-11-07T08:31:00Z",
+          amountMinor: 100,
+          itemLabel,
+          idempotencyKey: "invalid-item-label",
+        })),
+        "23514",
+      );
+    }
     await expectCode(
       "version zero",
       () =>

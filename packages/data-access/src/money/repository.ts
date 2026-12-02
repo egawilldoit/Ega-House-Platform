@@ -1029,6 +1029,24 @@ function toUpdatePayload(input: MoneyUpdateRecordInput): Record<string, unknown>
 export class SupabaseMoneyRepository implements MoneyMovementRepository {
   constructor(private readonly supabase: SupabaseClient) {}
 
+  async findChargeCandidates(actor: AuthenticatedActor, amountMinor: number, bookingDate: string) {
+    const { data, error } = await this.supabase
+      .from("personal_expenses")
+      .select("id, merchant, note, booking_date")
+      .eq("owner_user_id", actor.userId)
+      .eq("kind", "expense")
+      .eq("direction", "out")
+      .eq("amount_minor", amountMinor)
+      .eq("booking_date", bookingDate)
+      .is("deleted_at", null)
+      .order("id", { ascending: true })
+      .limit(20);
+    if (error) throw new Error("Failed to check for an existing Money charge.");
+    return (data ?? []).map((row) => ({
+      expenseId: row.id, merchant: row.merchant, note: row.note, bookingDate: row.booking_date,
+    }));
+  }
+
   async findByIdempotencyKey(
     actor: AuthenticatedActor,
     idempotencyKey: string,

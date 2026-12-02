@@ -132,7 +132,7 @@ export type MoneyRolloverPendingOccurrenceDto = Readonly<{
   kind: "bill" | "subscription";
   description: string;
   amountMinor: number;
-  dueDate: string;
+  dueDate: string | null;
   templateId: string | null;
   needVsWant: "need" | "want" | null;
   purpose: MoneyPurpose;
@@ -229,7 +229,7 @@ export type MoneyRolloverPreviewResponse = Readonly<{
     occurrenceId: string;
     description: string;
     amountMinor: number;
-    dueDate: string;
+    dueDate: string | null;
   }>[];
   weekWindows: readonly MoneyRolloverWeekWindowDto[];
   ready: boolean;

@@ -25,6 +25,7 @@ export type ExpenseDto = Readonly<{
   amountMinor: number;
   currency: ExpenseCurrency;
   category: ExpenseCategory;
+  itemLabel?: string | null;
   note: string | null;
   merchant: string | null;
   needVsWant: ExpenseNeedVsWant;
@@ -43,6 +44,7 @@ export type CreateExpenseRequest = Readonly<{
   occurredAt: string;
   amountMinor: number;
   category: ExpenseCategory;
+  itemLabel?: string | null;
   note?: string | null;
   merchant?: string | null;
   needVsWant: ExpenseNeedVsWant;
@@ -56,6 +58,7 @@ export type UpdateExpenseRequest = Readonly<{
   bookingDate?: string;
   amountMinor?: number;
   category?: ExpenseCategory;
+  itemLabel?: string | null;
   note?: string | null;
   merchant?: string | null;
   needVsWant?: ExpenseNeedVsWant;
@@ -71,6 +74,7 @@ export type ListExpensesQuery = Readonly<{
   to?: string | null;
   /** Explicit IANA timezone; otherwise the owner's time context is used. */
   timezone?: string | null;
+  itemLabel?: string;
   limit?: number;
   offset?: number;
 }>;

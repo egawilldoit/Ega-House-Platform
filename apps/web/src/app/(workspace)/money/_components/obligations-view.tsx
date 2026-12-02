@@ -204,9 +204,15 @@ export async function ObligationsView({
                 <dt className="text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">Paid to date</dt>
                 <dd className="text-[length:var(--text-body)] font-medium">{formatMinorToMad(summary.paidMinor)}</dd>
               </div>
+              {summary.undatedMinor !== undefined ? (
+                <div>
+                  <dt className="text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">Due date unknown</dt>
+                  <dd className="text-[length:var(--text-body)] font-medium">{formatMinorToMad(summary.undatedMinor)}</dd>
+                </div>
+              ) : null}
             </dl>
             <p className="mt-3 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-              {summary.occurrenceCount} complete occurrence(s) due on or before {summary.cutoffDate}; waived and
+              {summary.occurrenceCount} complete occurrence(s) included through {summary.cutoffDate}. Waived and
               cancelled occurrences hold zero reserve. {summary.truncated ? "Totals are a lower bound (occurrence cap reached)." : "Totals are complete for this cutoff."}
             </p>
           </>
@@ -302,8 +308,8 @@ export async function ObligationsView({
               <input className="rounded border border-ega-border p-2" name="amount" required inputMode="decimal" placeholder="350.00" />
             </label>
             <label className="flex flex-col gap-1 text-[length:var(--text-body)]">
-              Due date
-              <input className="rounded border border-ega-border p-2" type="date" name="dueDate" required defaultValue={localToday} />
+              Due date (optional for one-off bills)
+              <input className="rounded border border-ega-border p-2" type="date" name="dueDate" />
             </label>
             <label className="flex flex-col gap-1 text-[length:var(--text-body)]">
               Recurring template (optional)
@@ -780,7 +786,7 @@ function OccurrenceCard({
         <StateBadge state={occurrence.state} />
       </div>
       <p className="mt-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-        {occurrence.kind} · due {occurrence.dueDate} · period {occurrence.periodStart}–{occurrence.periodEnd} ·
+        {occurrence.kind} · {occurrence.dueDate ? `due ${occurrence.dueDate}` : "due date unknown"} · period {occurrence.periodStart}–{occurrence.periodEnd} ·
         version {occurrence.version}
         {occurrence.templateId ? " · from template" : ""}
       </p>
@@ -833,7 +839,7 @@ function OccurrenceCard({
             </label>
             <label className="flex flex-col gap-1 text-[length:var(--text-body)]">
               Due date
-              <input className="rounded border border-ega-border p-2" type="date" name="dueDate" defaultValue={occurrence.dueDate} required />
+              <input className="rounded border border-ega-border p-2" type="date" name="dueDate" defaultValue={occurrence.dueDate ?? ""} />
             </label>
             <label className="flex flex-col gap-1 text-[length:var(--text-body)]">
               Period start

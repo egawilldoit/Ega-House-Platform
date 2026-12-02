@@ -127,7 +127,7 @@ export type MoneyRolloverPreview = Readonly<{
     occurrenceId: string;
     description: string;
     amountMinor: number;
-    dueDate: string;
+    dueDate: string | null;
   }>[];
   weekWindows: ReturnType<typeof generateMoneyPeriodWeekWindows>;
   /** True only when every explicit decision is present. */
@@ -223,7 +223,7 @@ function planGeneratedOccurrences(
         kind: template.kind,
         template: templateClassificationSource(template),
       });
-      const values: ObligationCreateValues = {
+      const values: MoneyRolloverObligationPlanItem["values"] = {
         kind: template.kind,
         description: template.description,
         amountMinor: template.amountMinor,
@@ -253,7 +253,7 @@ function planCarriedOccurrences(
   return source.pendingOccurrences
     .filter((occurrence) => occurrence.templateId === null)
     .map((occurrence) => {
-      const dueDate = shiftDueDateIntoPeriod({
+      const dueDate = occurrence.dueDate === null ? null : shiftDueDateIntoPeriod({
         dueDate: occurrence.dueDate,
         sourceStartDate: source.period.startDate,
         targetStartDate: targets.startDate,

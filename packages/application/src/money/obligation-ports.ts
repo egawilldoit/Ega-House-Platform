@@ -63,6 +63,7 @@ export type ObligationListRecordQuery = Readonly<{
   state: ObligationState | null;
   dueFrom: string | null;
   dueTo: string | null;
+  includeUndatedThroughDueTo?: boolean;
   limit: number;
   offset: number;
 }>;

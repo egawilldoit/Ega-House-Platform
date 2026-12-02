@@ -372,6 +372,38 @@ export function createAuditedMcpReadHandlers(
       );
     },
 
+    moneyPreviewPurchase(
+      authInfo: AuthInfo | undefined,
+      input: Parameters<BaseReadHandlers["moneyPreviewPurchase"]>[1],
+      context?: ProtocolContext,
+    ): Promise<CallToolResult> {
+      return execute("ega_money_preview_purchase", authInfo, context, () => handlers.moneyPreviewPurchase(authInfo, input));
+    },
+
+    moneyMatchCharge(
+      authInfo: AuthInfo | undefined,
+      input: Parameters<BaseReadHandlers["moneyMatchCharge"]>[1],
+      context?: ProtocolContext,
+    ): Promise<CallToolResult> {
+      return execute("ega_money_match_charge", authInfo, context, () => handlers.moneyMatchCharge(authInfo, input));
+    },
+
+    moneyReconcile(
+      authInfo: AuthInfo | undefined,
+      input: Parameters<BaseReadHandlers["moneyReconcile"]>[1],
+      context?: ProtocolContext,
+    ): Promise<CallToolResult> {
+      return execute("ega_money_reconcile", authInfo, context, () => handlers.moneyReconcile(authInfo, input));
+    },
+
+    moneyOperationStatus(
+      authInfo: AuthInfo | undefined,
+      input: Parameters<BaseReadHandlers["moneyOperationStatus"]>[1],
+      context?: ProtocolContext,
+    ): Promise<CallToolResult> {
+      return execute("ega_money_operation_status", authInfo, context, () => handlers.moneyOperationStatus(authInfo, input));
+    },
+
     moneyRolloverPreview(
       authInfo: AuthInfo | undefined,
       input: Parameters<BaseReadHandlers["moneyRolloverPreview"]>[1],

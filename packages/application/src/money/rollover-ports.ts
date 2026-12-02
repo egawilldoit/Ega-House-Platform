@@ -33,7 +33,7 @@ export type MoneyRolloverPendingOccurrence = Readonly<{
   kind: ObligationKind;
   description: string;
   amountMinor: number;
-  dueDate: string;
+  dueDate: string | null;
   /** Template id for a recurring occurrence; null for a one-off bill. */
   templateId: string | null;
   needVsWant: "need" | "want" | null;
@@ -143,7 +143,7 @@ export type MoneyRolloverRecord = Readonly<{
 }>;
 
 export type MoneyRolloverObligationPlanItem = Readonly<{
-  values: ObligationCreateValues;
+  values: ObligationCreateValues & Readonly<{ dueDate: string }>;
   createFingerprint: string;
 }>;
 
@@ -151,7 +151,7 @@ export type MoneyRolloverCarryItem = Readonly<{
   occurrenceId: string;
   periodStart: string;
   periodEnd: string;
-  dueDate: string;
+  dueDate: string | null;
   idempotencyKey: string;
   createFingerprint: string;
 }>;

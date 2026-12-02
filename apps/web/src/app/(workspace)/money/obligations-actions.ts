@@ -12,7 +12,7 @@ import {
   updateObligation,
   updateObligationTemplate,
 } from "@ega/application";
-import { SupabaseObligationRepository } from "@ega/data-access";
+import { SupabaseMoneyPeriodRepository, SupabaseObligationRepository } from "@ega/data-access";
 import type { ObligationKind, ObligationState } from "@ega/domain/obligations";
 
 import { parseMadAmountToMinor } from "@/lib/money/money-amount";
@@ -81,6 +81,7 @@ async function repositoryAndActor() {
   const client = await createClient();
   return {
     actor: createAuthenticatedActor(user.id),
+    client,
     repository: new SupabaseObligationRepository(client),
   };
 }
@@ -92,7 +93,7 @@ export async function createObligationFormAction(
   const amount = parseMadAmountToMinor(text(formData, "amount"));
   if (!amount.ok) return fail(path, amount.error);
 
-  const { actor, repository } = await repositoryAndActor();
+  const { actor, client, repository } = await repositoryAndActor();
   const kind = text(formData, "kind") as ObligationKind;
   const purpose = text(formData, "purpose");
   const countsInDaily = text(formData, "countsInDaily");
@@ -100,17 +101,23 @@ export async function createObligationFormAction(
   const category = text(formData, "category");
   const templateId = optionalText(formData, "templateId");
 
+  const dueDate = optionalText(formData, "dueDate");
+  let periodStart = optionalText(formData, "periodStart");
+  let periodEnd = optionalText(formData, "periodEnd");
+  if (dueDate === null && periodStart === null && periodEnd === null) {
+    const tracking = await new SupabaseMoneyPeriodRepository(client).findTracking(actor);
+    if (!tracking.ok) return fail(path, "Unable to load the tracking Money period.");
+    if (!tracking.value) return fail(path, "Choose a planning period for the undated bill.");
+    ({ startDate: periodStart, endDate: periodEnd } = tracking.value);
+  }
+
   const result = await createObligation(actor, repository, {
     kind,
     description: text(formData, "description"),
     amountMinor: amount.value,
-    dueDate: text(formData, "dueDate"),
-    ...(optionalText(formData, "periodStart")
-      ? { periodStart: text(formData, "periodStart") }
-      : {}),
-    ...(optionalText(formData, "periodEnd")
-      ? { periodEnd: text(formData, "periodEnd") }
-      : {}),
+    dueDate,
+    ...(periodStart ? { periodStart } : {}),
+    ...(periodEnd ? { periodEnd } : {}),
     templateId: templateId ?? undefined,
     // An empty need/want stays unknown; it is requested at payment time.
     needVsWant:
@@ -156,7 +163,7 @@ export async function updateObligationFormAction(
       version: Number(text(formData, "version")),
       description: text(formData, "description"),
       amountMinor: amount.value,
-      dueDate: text(formData, "dueDate"),
+      dueDate: optionalText(formData, "dueDate"),
       ...(optionalText(formData, "periodStart")
         ? { periodStart: text(formData, "periodStart") }
         : {}),

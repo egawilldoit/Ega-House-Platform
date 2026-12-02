@@ -1661,6 +1661,7 @@ export const personalExpenses = pgTable(
     amountMinor: integer("amount_minor").notNull(),
     currency: varchar("currency", { length: 3 }).default("MAD").notNull(),
     category: varchar("category", { length: 32 }),
+    itemLabel: text("item_label"),
     note: varchar("note", { length: 500 }),
     merchant: varchar("merchant", { length: 120 }),
     needVsWant: varchar("need_vs_want", { length: 8 }),
@@ -1740,6 +1741,10 @@ export const personalExpenses = pgTable(
     check(
       "personal_expenses_note_check",
       sql`${table.note} is null or length(btrim(${table.note})) > 0`,
+    ),
+    check(
+      "personal_expenses_item_label_check",
+      sql`${table.itemLabel} is null or (${table.kind} = 'expense' and char_length(${table.itemLabel}) between 1 and 120 and ${table.itemLabel} !~ '[[:cntrl:]]')`,
     ),
     check(
       "personal_expenses_merchant_check",
@@ -2307,7 +2312,7 @@ export const moneyObligations = pgTable(
     currency: varchar("currency", { length: 3 }).default("MAD").notNull(),
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
-    dueDate: date("due_date").notNull(),
+    dueDate: date("due_date"),
     needVsWant: varchar("need_vs_want", { length: 8 }),
     purpose: varchar("purpose", { length: 16 }).notNull(),
     countsInDaily: boolean("counts_in_daily").notNull(),
@@ -2362,6 +2367,10 @@ export const moneyObligations = pgTable(
       sql`${table.amountMinor} >= 1 and ${table.amountMinor} <= 2147483647`,
     ),
     check("money_obligations_currency_check", sql`${table.currency} = 'MAD'`),
+    check(
+      "money_obligations_undated_one_off_check",
+      sql`${table.dueDate} is not null or ${table.templateId} is null`,
+    ),
     check(
       "money_obligations_period_check",
       sql`${table.periodEnd} >= ${table.periodStart} and ${table.dueDate} >= ${table.periodStart} and ${table.dueDate} <= ${table.periodEnd}`,

@@ -1,3 +1,4 @@
+import type { MoneyMonthlySummary } from "./purchase-input";
 import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -260,9 +261,19 @@ export function createMcpMoneyPeriodHandlers(
               },
             };
         const dailyReference = reserves.dailyReference;
+        const monthlySummary: MoneyMonthlySummary = {
+          currency: "MAD",
+          periodId: state.period?.id ?? null,
+          cutoffDate: state.dateResolution.projectionCutoffDate,
+          currentTotalMinor: state.cash.available ? state.cash.recordedCashMinor : null,
+          remainingPlannedCostsMinor: reserves.available ? reserves.reserves.unpaidCommitmentsMinor : null,
+          savingsGoalMinor: reserves.available ? reserves.reserves.savingsTargetMinor : null,
+          flexibleSpendingMinor: reserves.available ? reserves.reserves.safeFlexibleMinor : null,
+        };
         return resultFromPayload({
           ok: true,
           ...state,
+          monthlySummary,
           ...(input.includeWorkbook ? {
             workbook: await getMoneyWorkbook(
               actor, new SupabaseMoneyRepository(client), state,

@@ -84,6 +84,7 @@ export type PersonalExpense = Readonly<{
   amountMinor: number;
   currency: ExpenseCurrency;
   category: ExpenseCategory;
+  itemLabel?: string | null;
   note: string | null;
   merchant: string | null;
   needVsWant: ExpenseNeedVsWant;
@@ -104,6 +105,7 @@ export type ExpenseCreateValues = Readonly<{
   bookingDate: string;
   amountMinor: number;
   category: ExpenseCategory;
+  itemLabel?: string | null;
   note: string | null;
   merchant: string | null;
   needVsWant: ExpenseNeedVsWant;
@@ -118,6 +120,7 @@ export type ExpenseUpdateChanges = Readonly<{
   bookingDate?: string;
   amountMinor?: number;
   category?: ExpenseCategory;
+  itemLabel?: string | null;
   note?: string | null;
   merchant?: string | null;
   needVsWant?: ExpenseNeedVsWant;
@@ -132,6 +135,7 @@ export type ExpenseUpdateValues = ExpenseUpdateChanges &
   }>;
 
 export type ExpenseListValues = Readonly<{
+  itemLabel?: string;
   limit: number;
   offset: number;
   from: string | null;
@@ -164,6 +168,7 @@ const CREATE_KEYS = new Set([
   "occurredAt",
   "amountMinor",
   "category",
+  "itemLabel",
   "note",
   "merchant",
   "needVsWant",
@@ -176,6 +181,7 @@ const UPDATE_KEYS = new Set([
   "bookingDate",
   "amountMinor",
   "category",
+  "itemLabel",
   "note",
   "merchant",
   "needVsWant",
@@ -185,7 +191,7 @@ const UPDATE_KEYS = new Set([
   "version",
 ]);
 
-const LIST_KEYS = new Set(["from", "to", "limit", "offset", "timezone"]);
+const LIST_KEYS = new Set(["from", "to", "limit", "offset", "timezone", "itemLabel"]);
 
 function failure(field: string, message: string): ExpenseValidationFailure {
   return { ok: false, field, message };
@@ -401,6 +407,12 @@ export function parseCreateExpenseInput(
   );
   if (!needVsWant.ok) return needVsWant;
 
+  const itemLabel = parseBoundedText(input.itemLabel, "itemLabel", 120, {
+    required: false,
+    allowLineControls: false,
+  });
+  if (!itemLabel.ok) return itemLabel;
+
   const note = parseBoundedText(input.note, "note", EXPENSE_NOTE_MAX_LENGTH, {
     required: false,
     allowLineControls: true,
@@ -442,6 +454,7 @@ export function parseCreateExpenseInput(
       bookingDate: occurredAt.calendarDate,
       amountMinor: amountMinor.value,
       category: category.value,
+      ...(itemLabel.value ? { itemLabel: itemLabel.value } : {}),
       note: note.value,
       merchant: merchant.value,
       needVsWant: needVsWant.value,
@@ -481,6 +494,7 @@ export function parseUpdateExpenseInput(
     bookingDate?: string;
     amountMinor?: number;
     category?: ExpenseCategory;
+    itemLabel?: string | null;
     note?: string | null;
     merchant?: string | null;
     needVsWant?: ExpenseNeedVsWant;
@@ -535,6 +549,15 @@ export function parseUpdateExpenseInput(
     );
     if (!parsed.ok) return parsed;
     changes.needVsWant = parsed.value;
+  }
+
+  if (input.itemLabel !== undefined) {
+    const parsed = parseBoundedText(input.itemLabel, "itemLabel", 120, {
+      required: false,
+      allowLineControls: false,
+    });
+    if (!parsed.ok) return parsed;
+    changes.itemLabel = parsed.value;
   }
 
   if (input.note !== undefined) {
@@ -666,6 +689,12 @@ export function parseExpenseListQuery(
   );
   if (!offset.ok) return offset;
 
+  const itemLabel = parseBoundedText(input.itemLabel, "itemLabel", 120, {
+    required: false,
+    allowLineControls: false,
+  });
+  if (!itemLabel.ok) return itemLabel;
+
   const from = parseOptionalIsoDate(input.from, "from");
   if (!from.ok) return from;
   const to = parseOptionalIsoDate(input.to, "to");
@@ -741,6 +770,7 @@ export function parseExpenseListQuery(
       endUtcExclusiveIso,
       startBookingDate,
       endBookingDateExclusive,
+      ...(itemLabel.value ? { itemLabel: itemLabel.value } : {}),
     },
   };
 }
@@ -767,5 +797,6 @@ export function canonicalExpenseCreatePayload(values: ExpenseCreateValues): stri
     values.needVsWant,
     values.paymentMethod,
     values.idempotencyKey,
+    ...(values.itemLabel ? [values.itemLabel] : []),
   ]);
 }

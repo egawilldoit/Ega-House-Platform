@@ -16,11 +16,14 @@ import {
   type McpTaskFilters,
 } from "@/lib/mcp/read-repository";
 import {
+  createAuthenticatedActor,
   getTaskReadModel,
   getTodayPlan as getTodayPlanFromApplication,
 } from "@ega/application";
 import { isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 import {
+  SupabaseMoneyRepository,
+  SupabaseObligationRepository,
   SupabaseTasksRepository,
   SupabaseTimeContextRepository,
   SupabaseTimerSessionRepository,
@@ -30,6 +33,13 @@ import {
   McpToolAuthorizationError,
   requireMcpPermission,
 } from "@/lib/mcp/tool-authorization";
+
+import type {
+  MoneyChargeMatchInput,
+  MoneyMonthlySummary,
+  MoneyPurchasePreviewInput,
+  MoneyReconciliationInput,
+} from "./money/purchase-input";
 
 export type McpReadToolDependencies = {
   createUserClient: (accessToken: string) => SupabaseClient<McpDatabase>;
@@ -51,7 +61,7 @@ export type McpReadToolDependencies = {
   personalOpsExpensesList?: (
     client: SupabaseClient<McpDatabase>,
     ownerUserId: string,
-    query: { from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
+    query: { itemLabel?: string; from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
   ) => Promise<unknown>;
   personalOpsCheckinGet?: (
     client: SupabaseClient<McpDatabase>,
@@ -412,7 +422,7 @@ export function createMcpReadToolHandlers(
 
     async personalOpsExpensesList(
       authInfo: AuthInfo | undefined,
-      input: { from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
+      input: { itemLabel?: string; from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
     ): Promise<CallToolResult> {
       try {
         const principal = requireMcpPermission(authInfo, "personal_ops.read");
@@ -458,7 +468,7 @@ export function createMcpReadToolHandlers(
 
     async listMoneyLedger(
       authInfo: AuthInfo | undefined,
-      input: { from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
+      input: { itemLabel?: string; from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
     ): Promise<CallToolResult> {
       return moneyHandlers.listMoneyLedger(authInfo, input);
     },
@@ -470,6 +480,109 @@ export function createMcpReadToolHandlers(
       input: McpMoneyStateInput,
     ): Promise<CallToolResult> {
       return moneyHandlers.moneyState(authInfo, input);
+    },
+
+    async moneyPreviewPurchase(authInfo: AuthInfo | undefined, input: MoneyPurchasePreviewInput) {
+      const result = await moneyHandlers.moneyState(authInfo, { mode: "today" });
+      if (result.isError) return result;
+      const { monthlySummary: summary } = result.structuredContent as { monthlySummary: MoneyMonthlySummary };
+      const flexibleAfterMinor = summary.flexibleSpendingMinor === null
+        ? null
+        : summary.flexibleSpendingMinor - input.amountMinor;
+      return resultFromPayload({
+        ok: true, amountMinor: input.amountMinor, monthlySummary: summary, flexibleAfterMinor,
+        withinFlexibleBudget: flexibleAfterMinor === null ? null : flexibleAfterMinor >= 0,
+      });
+    },
+
+    async moneyMatchCharge(authInfo: AuthInfo | undefined, input: MoneyChargeMatchInput) {
+      try {
+        const principal = requireMcpPermission(authInfo, "personal_ops.read");
+        if (!isIsoDate(input.bookingDate)) {
+          return {
+            ...resultFromPayload({ ok: false, error: { code: "INVALID_ARGUMENT", message: "Choose a valid booking date." } }),
+            isError: true,
+          };
+        }
+        const client = createClient(dependencies, authInfo!);
+        const actor = createAuthenticatedActor(principal.ownerUserId);
+        const [bills, existingCharges] = await Promise.all([
+          new SupabaseObligationRepository(client).findPendingByAmount(actor, input.amountMinor),
+          new SupabaseMoneyRepository(client).findChargeCandidates(actor, input.amountMinor, input.bookingDate),
+        ]);
+        const merchant = input.merchant?.trim().toLowerCase();
+        const chargeTime = Date.parse(input.bookingDate);
+        const candidates = bills.map((bill) => ({
+          obligationId: bill.id,
+          version: bill.version,
+          description: bill.description,
+          amountMinor: bill.amountMinor,
+          dueDate: bill.dueDate,
+          merchantMatches: Boolean(merchant && (
+            bill.description.toLowerCase().includes(merchant) || merchant.includes(bill.description.toLowerCase())
+          )),
+          distanceDays: bill.dueDate ? Math.abs(Date.parse(bill.dueDate) - chargeTime) / 86400000 : null,
+        })).sort((a, b) =>
+          Number(b.merchantMatches) - Number(a.merchantMatches) ||
+          (a.distanceDays ?? Infinity) - (b.distanceDays ?? Infinity),
+        );
+        const first = candidates[0];
+        const second = candidates[1];
+        const ambiguous = Boolean(first && second &&
+          first.merchantMatches === second.merchantMatches && first.distanceDays === second.distanceDays);
+        const complete = candidates.length <= 20;
+        return resultFromPayload({
+          ok: true, currency: "MAD", candidates: candidates.slice(0, 20), existingCharges, complete,
+          suggestedObligationId: existingCharges.length || ambiguous || !complete ? null : first?.obligationId ?? null,
+          requiresConfirmation: true,
+        });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async moneyReconcile(authInfo: AuthInfo | undefined, input: MoneyReconciliationInput) {
+      const result = await moneyHandlers.moneyState(authInfo, { mode: "today" });
+      if (result.isError) return result;
+      const { monthlySummary: summary, period } = result.structuredContent as {
+        monthlySummary: MoneyMonthlySummary;
+        period: { startDate: string; timezone: string } | null;
+      };
+      const differenceMinor = summary.currentTotalMinor === null
+        ? null
+        : input.observedTotalMinor - summary.currentTotalMinor;
+      const entries = period && summary.cutoffDate
+        ? await moneyHandlers.moneyMovementList(authInfo, {
+            from: period.startDate, to: summary.cutoffDate, timezone: period.timezone, limit: input.limit ?? 10,
+          })
+        : null;
+      if (entries?.isError) return entries;
+      return resultFromPayload({
+        ok: true, currency: "MAD", periodId: summary.periodId, cutoffDate: summary.cutoffDate,
+        observedTotalMinor: input.observedTotalMinor, recordedTotalMinor: summary.currentTotalMinor, differenceMinor,
+        recentMovements: (entries?.structuredContent as { movements?: unknown[] } | undefined)?.movements ?? [],
+        requiresConfirmation: differenceMinor !== null && differenceMinor !== 0,
+      });
+    },
+
+    async moneyOperationStatus(authInfo: AuthInfo | undefined, input: { operationId: string }) {
+      try {
+        requireMcpPermission(authInfo, "personal_ops.read");
+        const client = createClient(dependencies, authInfo!);
+        const { data, error } = await (client as unknown as SupabaseClient).rpc("money_mcp_operation_status", {
+          p_operation_id: input.operationId,
+        });
+        if (error || !Array.isArray(data)) throw new Error("Failed to look up Money operation.");
+        return resultFromPayload({
+          ok: true,
+          operationId: input.operationId,
+          operations: data,
+          batchCanRetryWithSameArguments: data.every((row) =>
+            row.tool !== "ega_money_create_expenses" || row.status === "unknown"),
+        });
+      } catch (error) {
+        return errorResult(error);
+      }
     },
 
     // MONEY-10 rollover preview. Read-only: it never closes a day and never
@@ -746,7 +859,7 @@ export async function defaultPersonalOpsSummary(
 async function defaultPersonalOpsExpensesList(
   client: SupabaseClient<McpDatabase>,
   ownerUserId: string,
-  query: { from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
+  query: { itemLabel?: string; from?: string; to?: string; timezone?: string; limit?: number; offset?: number },
 ) {
   const { listExpenses, resolveEffectiveTimezone } = await import("@ega/application");
   const { SupabaseExpenseRepository, SupabaseTimeContextRepository } = await import("@ega/data-access");
@@ -772,6 +885,7 @@ async function defaultPersonalOpsExpensesList(
     actor,
     new SupabaseExpenseRepository(client as never),
     {
+      ...(query.itemLabel !== undefined ? { itemLabel: query.itemLabel } : {}),
       ...(query.from !== undefined ? { from: query.from } : {}),
       ...(query.to !== undefined ? { to: query.to } : {}),
       ...(timezone !== null ? { timezone } : {}),

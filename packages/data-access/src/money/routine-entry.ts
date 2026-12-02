@@ -15,6 +15,7 @@ export type RoutineMovementInsert = Readonly<{
   occurredAt: string | null;
   amountMinor: number;
   category: string | null;
+  itemLabel?: string | null;
   note: string | null;
   merchant: string | null;
   needVsWant: string | null;
@@ -40,6 +41,7 @@ export async function recordRoutineMovement(
     p_occurred_at: input.occurredAt,
     p_amount_minor: input.amountMinor,
     p_category: input.category,
+    ...(input.itemLabel ? { p_item_label: input.itemLabel } : {}),
     p_note: input.note,
     p_merchant: input.merchant,
     p_need_vs_want: input.needVsWant,

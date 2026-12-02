@@ -32,6 +32,10 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_money_ledger_list", requiredPermission: "personal_ops.read" },
   // Money period context (MONEY-03): explicit finance read grant only.
   { name: "ega_money_state", requiredPermission: "personal_ops.read" },
+  { name: "ega_money_preview_purchase", requiredPermission: "personal_ops.read" },
+  { name: "ega_money_match_charge", requiredPermission: "personal_ops.read" },
+  { name: "ega_money_reconcile", requiredPermission: "personal_ops.read" },
+  { name: "ega_money_operation_status", requiredPermission: "personal_ops.read" },
   // Money movements (MONEY-04): a distinct read/write family, never a rename
   // of the expense reads above.
   { name: "ega_money_movement_list", requiredPermission: "personal_ops.read" },
@@ -50,6 +54,7 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_create_personal_ops_expense", requiredPermission: "personal_ops.write", writesEnabledRequired: true },
   { name: "ega_save_personal_ops_checkin", requiredPermission: "personal_ops.write", writesEnabledRequired: true },
   // Canonical Money writes (MONEY-02).
+  { name: "ega_money_create_expenses", requiredPermission: "personal_ops.write", writesEnabledRequired: true },
   { name: "ega_money_create_expense", requiredPermission: "personal_ops.write", writesEnabledRequired: true },
   { name: "ega_money_update_expense", requiredPermission: "personal_ops.write", writesEnabledRequired: true },
   { name: "ega_money_delete_expense", requiredPermission: "personal_ops.write", writesEnabledRequired: true },

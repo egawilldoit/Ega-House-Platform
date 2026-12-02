@@ -28,6 +28,7 @@ export type McpPersonalOpsExpenseCreateInput = Readonly<{
   amountMinor: number;
   category: string;
   needVsWant: "need" | "want";
+  itemLabel?: string | null;
   note?: string | null;
   merchant?: string | null;
   paymentMethod?: string | null;
@@ -117,6 +118,7 @@ export function createMcpPersonalOpsWriteHandlers(
             amountMinor: input.amountMinor,
             category: input.category as never,
             needVsWant: input.needVsWant,
+            itemLabel: input.itemLabel,
             note: input.note ?? null,
             merchant: input.merchant ?? null,
             paymentMethod: (input.paymentMethod as never) ?? null,

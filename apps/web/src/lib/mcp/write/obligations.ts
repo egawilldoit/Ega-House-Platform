@@ -1,3 +1,4 @@
+import { getLocalDateInTimezone } from "@ega/domain/time-context";
 import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -6,11 +7,16 @@ import {
   createObligation,
   createObligationTemplate,
   generateObligations,
+  resolveEffectiveTimezone,
   transitionObligation,
   updateObligation,
   updateObligationTemplate,
 } from "@ega/application";
-import { SupabaseObligationRepository } from "@ega/data-access";
+import {
+  SupabaseMoneyPeriodRepository,
+  SupabaseObligationRepository,
+  SupabaseTimeContextRepository,
+} from "@ega/data-access";
 import type {
   ExpenseCategory,
   ExpenseNeedVsWant,
@@ -37,7 +43,7 @@ export type McpObligationCreateInput = Readonly<{
   kind: ObligationKind;
   description: string;
   amountMinor: number;
-  dueDate: string;
+  dueDate?: string | null;
   periodStart?: string;
   periodEnd?: string;
   templateId?: string | null;
@@ -45,7 +51,7 @@ export type McpObligationCreateInput = Readonly<{
   purpose?: MoneyPurpose | null;
   countsInDaily?: boolean | null;
   category?: ExpenseCategory | null;
-  stateEffectiveDate: string;
+  stateEffectiveDate?: string;
   idempotencyKey: string;
 }>;
 
@@ -56,7 +62,7 @@ export type McpObligationUpdateInput = Readonly<{
   amountMinor?: number;
   periodStart?: string;
   periodEnd?: string;
-  dueDate?: string;
+  dueDate?: string | null;
   needVsWant?: ExpenseNeedVsWant | null;
   purpose?: MoneyPurpose;
   countsInDaily?: boolean;
@@ -169,11 +175,11 @@ export function createMcpObligationWriteHandlers(
         "Authentication is required for this tool.",
       );
     }
+    const client = dependencies.createUserClient(authInfo.token);
     return {
       actor: createAuthenticatedActor(principal.ownerUserId),
-      repository: new SupabaseObligationRepository(
-        dependencies.createUserClient(authInfo.token) as never,
-      ),
+      client,
+      repository: new SupabaseObligationRepository(client as never),
     };
   }
 
@@ -185,16 +191,33 @@ export function createMcpObligationWriteHandlers(
     ): Promise<CallToolResult> {
       try {
         if (!operationId) return invalidArgument("An operation id is required.");
-        const { actor, repository } = context(authInfo);
+        const { actor, client, repository } = context(authInfo);
+        let { periodStart, periodEnd, stateEffectiveDate } = input;
+        const needsPeriod = input.dueDate == null && periodStart === undefined && periodEnd === undefined;
+        if (needsPeriod || !stateEffectiveDate) {
+          const tracking = await new SupabaseMoneyPeriodRepository(client as never).findTracking(actor);
+          if (!tracking.ok) return failure(tracking.error.code, "Unable to load the tracking Money period.");
+          if (needsPeriod) {
+            if (!tracking.value) return invalidArgument("Choose a planning period for the undated bill.");
+            ({ startDate: periodStart, endDate: periodEnd } = tracking.value);
+          }
+          if (!stateEffectiveDate) {
+            const timezone = await resolveEffectiveTimezone(
+              actor, new SupabaseTimeContextRepository(client as never), tracking.value?.timezone,
+            );
+            if (!timezone.ok) return failure(timezone.code, timezone.errorMessage);
+            stateEffectiveDate = getLocalDateInTimezone(new Date(), timezone.data.timezone);
+          }
+        }
         const result = await createObligation(actor, repository, {
           kind: input.kind,
           description: input.description,
           amountMinor: input.amountMinor,
           dueDate: input.dueDate,
-          ...(input.periodStart !== undefined
-            ? { periodStart: input.periodStart }
+          ...(periodStart !== undefined
+            ? { periodStart }
             : {}),
-          ...(input.periodEnd !== undefined ? { periodEnd: input.periodEnd } : {}),
+          ...(periodEnd !== undefined ? { periodEnd } : {}),
           ...(input.templateId !== undefined ? { templateId: input.templateId } : {}),
           ...(input.needVsWant !== undefined
             ? { needVsWant: input.needVsWant }
@@ -204,7 +227,7 @@ export function createMcpObligationWriteHandlers(
             ? { countsInDaily: input.countsInDaily }
             : {}),
           ...(input.category !== undefined ? { category: input.category } : {}),
-          stateEffectiveDate: input.stateEffectiveDate,
+          stateEffectiveDate,
           idempotencyKey: input.idempotencyKey,
         });
         if (!result.ok) return failure(result.code, result.errorMessage);

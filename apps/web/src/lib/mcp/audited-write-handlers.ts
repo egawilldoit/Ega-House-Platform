@@ -130,6 +130,7 @@ const DEFAULT_DEPENDENCIES: AuditedWriteHandlerDependencies = {
 const HANDLER_TOOL_NAMES: Readonly<Record<keyof McpWriteToolHandlers, string>> = {
   createPersonalOpsExpense: "ega_create_personal_ops_expense",
   savePersonalOpsCheckin: "ega_save_personal_ops_checkin",
+  createMoneyExpenses: "ega_money_create_expenses",
   createMoneyExpense: "ega_money_create_expense",
   updateMoneyExpense: "ega_money_update_expense",
   deleteMoneyExpense: "ega_money_delete_expense",

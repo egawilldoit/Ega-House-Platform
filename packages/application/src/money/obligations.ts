@@ -207,6 +207,7 @@ export async function getObligationSummary(
     state: null,
     dueFrom: null,
     dueTo: parsed.value.cutoff,
+    includeUndatedThroughDueTo: true,
     limit: OBLIGATION_SUMMARY_MAX_OCCURRENCES + 1,
     offset: 0,
   });
@@ -295,7 +296,7 @@ export async function createObligation(
     amountMinor: parsed.value.amountMinor,
     periodStart: parsed.value.periodStart,
     periodEnd: parsed.value.periodEnd,
-    dueDate: parsed.value.dueDate,
+    dueDate: parsed.value.dueDate ?? null,
     needVsWant: classification.needVsWant,
     purpose: classification.purpose,
     countsInDaily: classification.countsInDaily,
@@ -400,7 +401,10 @@ export async function updateObligation(
 
   const periodStart = changes.periodStart ?? occurrence.periodStart;
   const periodEnd = changes.periodEnd ?? occurrence.periodEnd;
-  const dueDate = changes.dueDate ?? occurrence.dueDate;
+  const dueDate = changes.dueDate === undefined ? occurrence.dueDate : changes.dueDate;
+  if (dueDate === null && occurrence.templateId !== null) {
+    return applicationFailure("Template occurrences require a due date.", "validation");
+  }
   const periodFailure = validateObligationPeriod(periodStart, periodEnd, dueDate);
   if (periodFailure) {
     return applicationFailure(periodFailure.message, "validation");

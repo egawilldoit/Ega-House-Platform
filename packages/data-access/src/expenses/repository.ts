@@ -37,10 +37,10 @@ const TABLE = "personal_expenses";
 const IDEMPOTENCY_CONSTRAINT = "personal_expenses_owner_idempotency_key_unique";
 
 const EXPENSE_COLUMNS =
-  "id, kind, direction, occurred_at, booking_date, amount_minor, currency, category, note, merchant, need_vs_want, payment_method, purpose, counts_in_daily, period_id, idempotency_key, version, deleted_at, created_at, updated_at";
+  "id, kind, direction, occurred_at, booking_date, amount_minor, currency, category, item_label, note, merchant, need_vs_want, payment_method, purpose, counts_in_daily, period_id, idempotency_key, version, deleted_at, created_at, updated_at";
 
 const EXPENSE_COLUMNS_WITH_FINGERPRINT =
-  "id, kind, direction, occurred_at, booking_date, amount_minor, currency, category, note, merchant, need_vs_want, payment_method, purpose, counts_in_daily, period_id, idempotency_key, version, deleted_at, created_at, updated_at, create_fingerprint";
+  "id, kind, direction, occurred_at, booking_date, amount_minor, currency, category, item_label, note, merchant, need_vs_want, payment_method, purpose, counts_in_daily, period_id, idempotency_key, version, deleted_at, created_at, updated_at, create_fingerprint";
 
 type ExpenseRow = {
   id: string;
@@ -51,6 +51,7 @@ type ExpenseRow = {
   amount_minor: number;
   currency: string;
   category: string;
+  item_label: string | null;
   note: string | null;
   merchant: string | null;
   need_vs_want: string;
@@ -106,6 +107,7 @@ function toRecord(row: ExpenseRow): PersonalExpense {
     amountMinor: Number(row.amount_minor),
     currency: EXPENSE_CURRENCY,
     category: String(row.category) as ExpenseCategory,
+    itemLabel: row.item_label ?? null,
     note: row.note == null ? null : String(row.note),
     merchant: row.merchant == null ? null : String(row.merchant),
     needVsWant: String(row.need_vs_want) as ExpenseNeedVsWant,
@@ -138,6 +140,7 @@ function toInsertPayload(
     amount_minor: values.amountMinor,
     currency: EXPENSE_CURRENCY,
     category: values.category,
+    item_label: values.itemLabel ?? null,
     note: values.note,
     merchant: values.merchant,
     need_vs_want: values.needVsWant,
@@ -164,6 +167,7 @@ function toUpdatePayload(
   else if (changes.bookingDate !== undefined) payload.booking_date = changes.bookingDate;
   if (changes.amountMinor !== undefined) payload.amount_minor = changes.amountMinor;
   if (changes.category !== undefined) payload.category = changes.category;
+  if (changes.itemLabel !== undefined) payload.item_label = changes.itemLabel;
   if (changes.note !== undefined) payload.note = changes.note;
   if (changes.merchant !== undefined) payload.merchant = changes.merchant;
   if (changes.needVsWant !== undefined) payload.need_vs_want = changes.needVsWant;
@@ -222,6 +226,7 @@ export class SupabaseExpenseRepository implements ExpenseRepository {
         occurredAt: values.occurredAt,
         amountMinor: values.amountMinor,
         category: values.category,
+        itemLabel: values.itemLabel,
         note: values.note,
         merchant: values.merchant,
         needVsWant: values.needVsWant,
@@ -296,6 +301,10 @@ export class SupabaseExpenseRepository implements ExpenseRepository {
       .eq("kind", "expense")
       .is("deleted_at", null);
 
+    if (query.itemLabel) {
+      const literal = query.itemLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      request = request.filter("item_label", "imatch", literal);
+    }
     // Dated reads use the resolved owner-local booking day so date-only rows
     // are included and timestamped rows cannot shift by timezone.
     if (query.startBookingDate) {

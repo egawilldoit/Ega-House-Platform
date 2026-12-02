@@ -572,8 +572,8 @@ export type CreateObligationRequest = Readonly<{
   kind: ObligationKind;
   description: string;
   amountMinor: number;
-  /** Inclusive due date (YYYY-MM-DD), inside the period. */
-  dueDate: string;
+  /** A known date must fall within the period. Undated bills require both period dates. */
+  dueDate?: string | null;
   /** Inclusive period start; defaults to the due date for a one-off bill. */
   periodStart?: string;
   /** Inclusive period end; defaults to the due date for a one-off bill. */
@@ -596,7 +596,7 @@ export type UpdateObligationRequest = Readonly<{
   amountMinor?: number;
   periodStart?: string;
   periodEnd?: string;
-  dueDate?: string;
+  dueDate?: string | null;
   needVsWant?: ExpenseNeedVsWant | null;
   purpose?: MoneyPurpose;
   countsInDaily?: boolean;

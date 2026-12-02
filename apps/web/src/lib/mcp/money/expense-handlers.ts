@@ -60,6 +60,7 @@ export type McpMoneyExpenseDependencies = {
 };
 
 export type McpMoneyLedgerQuery = Readonly<{
+  itemLabel?: string;
   from?: string;
   to?: string;
   timezone?: string;
@@ -72,6 +73,7 @@ export type McpMoneyCreateInput = Readonly<{
   amountMinor: number;
   category: ExpenseCategory;
   needVsWant: ExpenseNeedVsWant;
+  itemLabel?: string | null;
   note?: string | null;
   merchant?: string | null;
   paymentMethod?: ExpensePaymentMethod | null;
@@ -86,6 +88,7 @@ export type McpMoneyUpdateInput = Readonly<{
   amountMinor?: number;
   category?: ExpenseCategory;
   needVsWant?: ExpenseNeedVsWant;
+  itemLabel?: string | null;
   note?: string | null;
   merchant?: string | null;
   paymentMethod?: ExpensePaymentMethod | null;
@@ -306,6 +309,7 @@ export function createMcpMoneyExpenseHandlers(
             ...(input.from !== undefined ? { from: input.from } : {}),
             ...(input.to !== undefined ? { to: input.to } : {}),
             ...(timezone !== null ? { timezone } : {}),
+            itemLabel: input.itemLabel,
             limit: String(limit),
             offset: String(offset),
           },
@@ -348,6 +352,7 @@ export function createMcpMoneyExpenseHandlers(
             amountMinor: input.amountMinor,
             category: input.category,
             needVsWant: input.needVsWant,
+            itemLabel: input.itemLabel,
             note: input.note ?? null,
             merchant: input.merchant ?? null,
             paymentMethod: input.paymentMethod ?? null,
@@ -415,6 +420,7 @@ export function createMcpMoneyExpenseHandlers(
             ...(input.needVsWant !== undefined
               ? { needVsWant: input.needVsWant }
               : {}),
+            ...(input.itemLabel !== undefined ? { itemLabel: input.itemLabel } : {}),
             ...(input.note !== undefined ? { note: input.note } : {}),
             ...(input.merchant !== undefined
               ? { merchant: input.merchant }
