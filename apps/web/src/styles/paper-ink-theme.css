@@ -1,0 +1,288 @@
+/* EGA House — Paper & Ink Whole-App Theme
+ *
+ * Lives strictly inside @layer components so Tailwind utilities refine it
+ * cleanly. Targets only real EGA House workspace classes.
+ */
+
+@layer components {
+  @keyframes pi-pulse {
+    50% {
+      opacity: 0.2;
+    }
+  }
+
+  :root {
+    --pi-cobalt: #2f4bff;
+    --pi-tangerine: #ff6a2b;
+    --pi-lilac: #d9cfff;
+    --pi-mint: #cff3dd;
+    --pi-butter: #ffe27a;
+    --pi-faint: #9ea1a8;
+  }
+
+  html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {
+    --pi-cobalt: #5c73ff;
+    --pi-tangerine: #ff7a45;
+    --pi-faint: #6a6e76;
+  }
+
+  /* ── 1. Shell, Frosted Topbar & Quiet Sidebar ─────────── */
+  .app-topbar {
+    background: color-mix(in srgb, var(--ega-bg) 86%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    backdrop-filter: saturate(1.4) blur(14px);
+    border-bottom: 1px solid var(--ega-border);
+  }
+
+  .app-sidebar {
+    background: var(--ega-sidebar);
+    border-right: 1px solid var(--ega-sidebar-border);
+  }
+
+  .workspace-search {
+    border-radius: 999px;
+    background: var(--ega-surface);
+    border-color: var(--ega-border);
+    transition: border-color 0.15s ease;
+  }
+
+  .workspace-search:hover {
+    border-color: var(--ega-ink);
+  }
+
+  /* ── 2. Editorial Page Headers ────────────────────────── */
+  .app-page-header {
+    align-items: flex-end;
+    padding-top: 14px;
+    padding-bottom: 24px;
+    margin-bottom: 28px;
+    border-bottom: 1px solid var(--ega-border);
+  }
+
+  .app-page-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: var(--ega-text-tertiary);
+  }
+
+  .app-page-title {
+    font-size: clamp(2.1rem, 4vw, 3.25rem);
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    line-height: 0.96;
+    text-wrap: balance;
+    color: var(--ega-text);
+  }
+
+  .app-page-description {
+    margin-top: 6px;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    color: var(--ega-text-secondary);
+    max-width: 52ch;
+    text-wrap: pretty;
+  }
+
+  /* ── 3. Tactile Pill Buttons (.btn / .btn.ghost) ──────── */
+  .btn-instrument {
+    border-radius: 999px;
+    border: 1px solid var(--ega-ink);
+    background: var(--ega-ink);
+    color: var(--ega-on-ink);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    transition:
+      transform 0.14s ease,
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .btn-instrument:hover {
+    background: var(--ega-ink-hover);
+    border-color: var(--ega-ink-hover);
+  }
+
+  .btn-instrument:active {
+    transform: scale(0.98);
+  }
+
+  .btn-instrument-muted {
+    background: transparent;
+    color: var(--ega-text);
+    border-color: var(--ega-border);
+    box-shadow: none;
+  }
+
+  .btn-instrument-muted:hover {
+    border-color: var(--ega-ink);
+    background: transparent;
+    color: var(--ega-text);
+  }
+
+  /* ── 4. Big Tabular Metrics & Monospace Figures ───────── */
+  .metric-label {
+    font-size: 0.78rem;
+    color: var(--ega-text-secondary);
+  }
+
+  .metric-value {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+
+  .metric-value-lg {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(1.85rem, 3vw, 2.5rem);
+    font-weight: 600;
+    letter-spacing: -0.05em;
+    line-height: 0.95;
+  }
+
+  .tabular,
+  .tabular-nums,
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── 5. Status Badges & Pulsing Cobalt Live Indicator ─── */
+  .status-badge {
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  /* `.status-badge-active` is shared by live and success tones (Badge maps
+     success to the same class). The pulsing cobalt treatment is reserved for
+     the live-timer contexts so "Done"/"Connected" do not read as running. */
+  [data-today-now] .status-badge-active,
+  .ega-timer-chip .status-badge-active,
+  .active-timer-card .status-badge-active {
+    background: transparent;
+    border: 1px solid var(--ega-border);
+    color: var(--pi-cobalt);
+  }
+
+  [data-today-now] .status-badge-active::before,
+  .ega-timer-chip .status-badge-active::before,
+  .active-timer-card .status-badge-active::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pi-cobalt);
+    margin-right: 6px;
+    flex: none;
+    animation: pi-pulse 1.1s infinite;
+  }
+
+  /* ── 6. Editorial Data Tables ──────────────────────────── */
+  /* Keep the workspace's `border-collapse: separate` model: it is what keeps
+     the sticky header's hairline attached while the body scrolls. */
+  .data-table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .data-table thead th {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--ega-text-secondary);
+    border-bottom: 1px solid var(--ega-border);
+    /* Sticky header: keep an opaque wash so scrolled rows do not show through. */
+    background: var(--ega-surface-subtle);
+  }
+
+  .data-table tbody td {
+    border-bottom: 1px solid var(--ega-border);
+  }
+
+  .data-table tbody tr:hover {
+    background: var(--ega-surface-subtle);
+  }
+
+  .data-table .numeric {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── 7. Dense Task Rows, Charts & Settings Nav ────────── */
+  .row,
+  .task-row {
+    border-color: var(--ega-border);
+    transition: background-color 0.12s ease;
+  }
+
+  .row:hover,
+  .task-row:hover {
+    background: var(--ega-surface-subtle);
+  }
+
+  .chart-figure text {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settings-nav-link {
+    border-radius: 999px;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  /* ── 8. Floating Timer & Quick Notes Popouts ──────────── */
+  /* Both popouts keep their own text colours, so they stay on the elevated
+     surface rather than inverting to an ink fill. */
+  .ega-timer-chip,
+  .ega-quick-notes-panel {
+    border-radius: 22px;
+    border-color: var(--ega-border-strong);
+    background: var(--ega-surface-elevated);
+  }
+
+  /* ── 9. Form Controls & Cobalt Focus Rings ────────────── */
+  /* Control boundaries use the contrast-safe control token: --ega-border is a
+     structural hairline and would drop input borders below WCAG 1.4.11 3:1. */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    border-radius: var(--radius-sm);
+    border-color: var(--ega-control-border);
+    transition: border-color 0.15s ease;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):hover,
+  select:hover,
+  textarea:hover {
+    border-color: var(--ega-text-tertiary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pi-cobalt);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn-instrument,
+    .row,
+    .task-row,
+    .workspace-search,
+    .settings-nav-link {
+      transition: none;
+    }
+
+    [data-today-now] .status-badge-active::before,
+    .ega-timer-chip .status-badge-active::before,
+    .active-timer-card .status-badge-active::before {
+      animation: none;
+    }
+  }
+}

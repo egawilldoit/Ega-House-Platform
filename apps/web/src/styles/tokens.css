@@ -9,21 +9,23 @@
  */
 
 :root {
-  /* ── Canvas and surfaces ─────────────────────────────── */
-  --ega-bg: #f2f2f2;
+  /* ── Canvas and surfaces (Paper & Ink) ───────────────── */
+  --ega-bg: #ffffff;
   --ega-surface: #ffffff;
-  --ega-surface-subtle: #fafafa;
-  --ega-surface-hover: #f5f5f5;
-  --ega-surface-selected: #f0f0f0;
-  --ega-surface-muted: #ededed;
+  --ega-surface-subtle: #f6f6f4;
+  --ega-surface-hover: #f0f0ec;
+  /* One step lighter than the selection wash in the brief so #666a73
+     tertiary text clears AA (4.5:1) on it, not just 4.49:1. */
+  --ega-surface-selected: #ebebe6;
+  --ega-surface-muted: #f6f6f4;
   /* Controls that sit above a same-coloured panel (active tab, popover). */
   --ega-surface-elevated: #ffffff;
 
   /* ── Borders ─────────────────────────────────────────── */
-  --ega-border: #e5e5e5;
-  --ega-border-strong: #d6d6d6;
-  --ega-border-subtle: rgba(23, 23, 23, 0.06);
-  --ega-divider: #eeeeee;
+  --ega-border: #e8e8eb;
+  --ega-border-strong: #d4d4d8;
+  --ega-border-subtle: rgba(11, 11, 12, 0.06);
+  --ega-divider: #e8e8eb;
   /* Form-control boundaries must remain identifiable at 3:1 against the
      surfaces they sit on (WCAG 1.4.11). Structural dividers stay quieter. */
   --ega-control-border: #767676;
@@ -32,10 +34,10 @@
   /* Ramp values are contrast-measured against every surface these are used on
      (surface, canvas, subtle, muted, hover). WCAG AA 4.5:1 is enforced by
      styles/tokens-contrast.test.ts, so a future palette tweak cannot silently
-     regress readability. Hierarchy stays stepped: 16:1 / 6:1 / 5.4:1. */
-  --ega-text: #171717;
-  --ega-text-secondary: #5c5c5c;
-  --ega-text-tertiary: #6a6a6a;
+     regress readability. */
+  --ega-text: #0b0b0c;
+  --ega-text-secondary: #5c6068;
+  --ega-text-tertiary: #666a73;
 
   /* ── Data visualisation categories ───────────────────── */
   /* Data categories are NOT status semantics. */
@@ -86,16 +88,16 @@
   --priority-low-bg: #f8fafc;
   --priority-low-border: #e2e8f0;
 
-  /* ── Accent (neutral ink; no editorial gold) ─────────── */
-  --ega-ink: #171717;
-  --ega-ink-hover: #2e2e2e;
+  /* ── Ink & Cobalt Accent ─────────────────────────────── */
+  --ega-ink: #0b0b0c;
+  --ega-ink-hover: #26262a;
   --ega-on-ink: #ffffff;
   --ega-on-ink-muted: #d0d0d0;
   --ega-on-ink-border: rgba(255, 255, 255, 0.18);
   --ega-on-ink-soft: rgba(255, 255, 255, 0.06);
-  --ega-accent: #171717;
-  --ega-accent-soft: #f0f0f0;
-  --ega-accent-ring: rgba(23, 23, 23, 0.12);
+  --ega-accent: #2f4bff;
+  --ega-accent-soft: #eef1ff;
+  --ega-accent-ring: rgba(47, 75, 255, 0.16);
 
   /* Legacy alias shims — neutralised intentionally. Live usages must migrate. */
   --ega-gold: var(--ega-ink);
@@ -104,9 +106,9 @@
   --ega-gold-ring: var(--ega-accent-ring);
 
   /* ── Focus ───────────────────────────────────────────── */
-  --ega-focus-ring: 0 0 0 3px rgba(23, 23, 23, 0.08);
-  --ega-focus-ring-strong: 0 0 0 3px rgba(23, 23, 23, 0.16);
-  --ega-focus-outline: 2px solid var(--ega-text);
+  --ega-focus-ring: 0 0 0 3px rgba(47, 75, 255, 0.16);
+  --ega-focus-ring-strong: 0 0 0 3px rgba(47, 75, 255, 0.28);
+  --ega-focus-outline: 2px solid #2f4bff;
 
   --ega-overlay: rgba(23, 23, 23, 0.42);
   --ega-overlay-soft: rgba(23, 23, 23, 0.16);
@@ -114,12 +116,12 @@
   /* ── Sidebar (light) ─────────────────────────────────── */
   /* Opaque rail states: translucent tints made text contrast depend on what
      happened to sit behind the rail. */
-  --ega-sidebar: var(--ega-bg);
-  --ega-sidebar-hover: #eeeeee;
-  --ega-sidebar-selected: #eaeaea;
+  --ega-sidebar: #f6f6f4;
+  --ega-sidebar-hover: #ecece8;
+  --ega-sidebar-selected: #ffffff;
   --ega-sidebar-text: var(--ega-text);
   --ega-sidebar-muted: var(--ega-text-secondary);
-  --ega-sidebar-border: var(--ega-border);
+  --ega-sidebar-border: #e8e8eb;
 
   /* ── Feedback ────────────────────────────────────────── */
   --ega-disabled: #c4c4c4;
@@ -137,11 +139,11 @@
   --ega-shadow-drag: 0 18px 36px rgba(23, 23, 23, 0.18), 0 6px 12px rgba(23, 23, 23, 0.10);
 
   /* ── Radius ──────────────────────────────────────────── */
-  --radius-xs: 6px;
-  --radius-sm: 8px;   /* controls */
-  --radius-md: 10px;  /* compact panels, menu items */
-  --radius-lg: 12px;  /* cards and panels */
-  --radius-xl: 16px;  /* large shell surfaces */
+  --radius-xs: 8px;
+  --radius-sm: 12px;  /* controls */
+  --radius-md: 14px;  /* compact panels, menu items */
+  --radius-lg: 20px;  /* cards and panels */
+  --radius-xl: 22px;  /* large shell surfaces */
   --radius-pill: 999px;
 
   /* ── Spacing (4px base) ──────────────────────────────── */
@@ -240,26 +242,28 @@ html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {
   /* Canvas and surfaces: charcoal, never pure black. Each level lifts
      slightly so panels, controls, and overlays separate without relying
      on heavy borders. */
-  --ega-bg: #101114;
-  --ega-surface: #17181d;
-  --ega-surface-subtle: #1c1e24;
-  --ega-surface-hover: #21232a;
-  --ega-surface-selected: #262930;
-  --ega-surface-muted: #2a2d35;
-  --ega-surface-elevated: #23262d;
+  --ega-bg: #0b0b0c;
+  --ega-surface: #111113;
+  --ega-surface-subtle: #18181b;
+  --ega-surface-hover: #202024;
+  --ega-surface-selected: #26262a;
+  --ega-surface-muted: #18181b;
+  --ega-surface-elevated: #1c1c20;
 
   /* Borders: structural rules stay quiet; control boundaries remain
      identifiable at 3:1 against the surface. */
-  --ega-border: #2c2f37;
-  --ega-border-strong: #3a3e48;
-  --ega-border-subtle: rgba(242, 243, 245, 0.06);
-  --ega-divider: #252830;
-  --ega-control-border: #6b7280;
+  --ega-border: #26262a;
+  --ega-border-strong: #38383f;
+  --ega-border-subtle: rgba(250, 250, 250, 0.06);
+  --ega-divider: #26262a;
+  --ega-control-border: #71717a;
 
-  /* Text ramp: 17:1 / 8.9:1 / 4.6:1 on the surfaces each level uses. */
-  --ega-text: #f2f3f5;
+  /* Text ramp: contrast-measured against every dark surface. Secondary stays
+     light enough to keep a visible step above tertiary (#9498a1) while both
+     still clear WCAG AA on the lightest selected surface. */
+  --ega-text: #fafafa;
   --ega-text-secondary: #b4b8c1;
-  --ega-text-tertiary: #9196a1;
+  --ega-text-tertiary: #9498a1;
 
   /* Data categories stay distinct from status semantics. Soft tints are
      mid-tone bars, not inverted pastels: charts remain legible on dark. */
@@ -309,26 +313,27 @@ html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {
   --priority-low-border: #343945;
 
   /* Primary actions invert in dark: light ink, charcoal label. */
-  --ega-ink: #f2f3f5;
-  --ega-ink-hover: #ffffff;
-  --ega-on-ink: #101114;
+  --ega-ink: #fafafa;
+  --ega-ink-hover: #e4e4e7;
+  --ega-on-ink: #0b0b0c;
   --ega-on-ink-muted: #3a3e48;
   --ega-on-ink-border: rgba(16, 17, 20, 0.2);
   --ega-on-ink-soft: rgba(16, 17, 20, 0.06);
-  --ega-accent: #f2f3f5;
-  --ega-accent-soft: #262930;
-  --ega-accent-ring: rgba(242, 243, 245, 0.18);
+  --ega-accent: #5c73ff;
+  --ega-accent-soft: rgba(92, 115, 255, 0.16);
+  --ega-accent-ring: rgba(92, 115, 255, 0.24);
   --ega-gold-strong: #ffffff;
 
-  --ega-focus-ring: 0 0 0 3px rgba(242, 243, 245, 0.16);
-  --ega-focus-ring-strong: 0 0 0 3px rgba(242, 243, 245, 0.28);
+  --ega-focus-ring: 0 0 0 3px rgba(92, 115, 255, 0.24);
+  --ega-focus-ring-strong: 0 0 0 3px rgba(92, 115, 255, 0.4);
+  --ega-focus-outline: 2px solid #5c73ff;
 
   --ega-overlay: rgba(0, 0, 0, 0.66);
   --ega-overlay-soft: rgba(0, 0, 0, 0.45);
 
-  --ega-sidebar: var(--ega-bg);
-  --ega-sidebar-hover: #1b1d22;
-  --ega-sidebar-selected: #24272e;
+  --ega-sidebar: #111113;
+  --ega-sidebar-hover: #1c1c20;
+  --ega-sidebar-selected: #202024;
   --ega-sidebar-text: var(--ega-text);
   --ega-sidebar-muted: var(--ega-text-secondary);
   --ega-sidebar-border: var(--ega-border);

@@ -1,91 +1,35 @@
-/*
- * Today workbench — "Drafting Slate & Studio Verdigris".
- *
- * Visual-only layer scoped to `/today` via `.today-workbench`. It remaps the
- * existing `--ega-*` tokens inside the page so every reused panel inherits the
- * calmer palette, flattens nested card chrome into an open canvas separated by
- * 1px hairline rules, and keeps exactly one elevated surface (`.tw-stage`).
- * No component behaviour depends on anything in this file.
- */
+/* Today workbench — Paper & Ink (unified with whole-app tokens). */
 
 .today-workbench {
-  /* Cool-paper (light) */
-  --tw-canvas: #f4f5f8;
-  --tw-surface: #ffffff;
-  --tw-hover: #eceef3;
-  --tw-rule: #dde1e8;
-  --tw-text: #1a1e27;
-  --tw-muted: #5a6374;
-  --tw-accent: #14755f;
-  --tw-warn: #b4512b;
-
-  --ega-surface: var(--tw-canvas);
-  --ega-surface-subtle: var(--tw-hover);
-  --ega-surface-hover: var(--tw-hover);
-  --ega-border: var(--tw-rule);
-  --ega-divider: var(--tw-rule);
-  --ega-text: var(--tw-text);
-  --ega-text-secondary: var(--tw-muted);
-  --ega-text-tertiary: var(--tw-muted);
-  --status-overdue: var(--tw-warn);
-
-  font-family: var(--tw-font-sans), var(--font-body);
+  --tw-canvas: var(--ega-bg);
+  --tw-surface: var(--ega-surface);
+  --tw-hover: var(--ega-surface-subtle);
+  --tw-rule: var(--ega-border);
+  --tw-text: var(--ega-text);
+  --tw-muted: var(--ega-text-secondary);
+  --tw-accent: var(--pi-cobalt, #2f4bff);
+  --tw-warn: var(--pi-tangerine, #ff6a2b);
   color: var(--tw-text);
 }
 
-html[data-theme="dark"] .today-workbench {
-  --tw-canvas: #12151b;
-  --tw-surface: #191d26;
-  --tw-hover: #1e232e;
-  --tw-rule: #252a36;
-  --tw-text: #e6e8ee;
-  --tw-muted: #8a93a6;
-  --tw-accent: #2bb89a;
-  --tw-warn: #d96b43;
-}
-
-/* Open canvas scoped to Today's content area so the shared sidebar and top bar keep their shell colors. */
 .app-page:has(.today-workbench) {
-  background: #f4f5f8;
-}
-html[data-theme="dark"] .app-page:has(.today-workbench) {
-  background: #12151b;
+  background: var(--ega-bg);
 }
 
-/* ---------- Header ---------- */
-.today-workbench .app-page-header {
-  padding-bottom: 18px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid var(--tw-rule);
-}
 .today-workbench .app-page-eyebrow {
   display: none;
 }
-.today-workbench .app-page-title {
-  font-family: var(--tw-font-serif), Georgia, serif;
-  font-size: 2.25rem;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.1;
-}
+
 .today-workbench .app-page-description {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
   color: var(--tw-muted);
   font-variant-numeric: tabular-nums;
 }
-.today-workbench .app-page-actions .btn-instrument-muted {
-  background: transparent;
-  border-color: var(--tw-rule);
-  color: var(--tw-text);
-  box-shadow: none;
-}
-.today-workbench .app-page-actions .btn-instrument-muted:hover {
-  background: var(--tw-hover);
-}
 
-/* ---------- Sentence case: no all-caps eyebrows ---------- */
 .today-workbench .uppercase,
 .today-workbench .glass-label {
-  font-family: inherit;
+  font-family: var(--font-mono);
   text-transform: none;
   letter-spacing: 0;
   font-size: var(--text-meta);
@@ -93,14 +37,7 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
   color: var(--tw-muted);
 }
 
-/* ---------- Tabular figures for timers, durations, counts ---------- */
-.today-workbench .tabular-nums,
-.today-workbench time,
-.today-workbench .rank {
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- Flatten: open canvas + hairlines ---------- */
+/* Open canvas + crisp 1px hairlines */
 .today-workbench .tw-canvas > *,
 .today-workbench .tw-stage > * {
   background: transparent;
@@ -110,7 +47,7 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
 }
 .today-workbench .tw-canvas > * + * {
   border-top: 1px solid var(--tw-rule);
-  padding-top: 20px;
+  padding-top: 22px;
 }
 .today-workbench .tw-canvas > * > .border-b:first-child,
 .today-workbench .tw-stage > * > .border-b:first-child {
@@ -119,11 +56,8 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
 }
 .today-workbench .tw-canvas .row,
 .today-workbench .tw-canvas .task-row {
-  padding-inline: 4px;
-}
-.today-workbench .tw-canvas .row:hover,
-.today-workbench .tw-canvas .task-row:hover {
-  background: var(--tw-hover);
+  padding-inline: 8px;
+  border-radius: 12px;
 }
 .today-workbench .tw-main {
   gap: 24px;
@@ -132,10 +66,10 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
   gap: 18px;
 }
 
-/* Compact day sections: one summary line, details on demand. */
+/* Disclosures */
 .today-workbench .tw-disclosure > summary {
-  padding-inline: 4px;
-  border-radius: 6px;
+  padding: 6px 8px;
+  border-radius: 12px;
 }
 .today-workbench .tw-disclosure > summary:hover {
   background: var(--tw-hover);
@@ -145,26 +79,18 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
   padding-bottom: 12px;
 }
 
-/* Quiet rail: secondary to task selection. */
-.today-workbench .tw-rail h3 {
-  font-size: var(--text-body);
-  font-weight: 500;
-}
-.today-workbench .tw-rail > *:not(:first-child) {
-  color: var(--tw-muted);
-}
-
-/* ---------- The one elevated surface ---------- */
+/* Primary Focus Stage — 22px panel frame */
 .today-workbench .tw-stage {
   display: grid;
   gap: 0;
   margin-bottom: 28px;
   background: var(--tw-surface);
   border: 1px solid var(--tw-rule);
-  border-radius: 12px;
+  border-radius: 22px;
+  overflow: hidden;
 }
 .today-workbench .tw-stage > * {
-  padding: 20px 22px;
+  padding: 24px 28px;
 }
 .today-workbench .tw-stage > * + * {
   border-top: 1px solid var(--tw-rule);
@@ -179,16 +105,22 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
   }
 }
 .today-workbench .tw-stage h3 {
-  font-family: var(--tw-font-serif), Georgia, serif;
-  font-size: 1.5rem;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
+  font-size: clamp(1.4rem, 2.5vw, 1.85rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  text-wrap: balance;
 }
 .today-workbench .tw-now-queue {
-  margin-top: 1rem;
-  padding-top: 0.75rem;
+  margin-top: 1.15rem;
+  padding-top: 0.9rem;
   border-top: 1px solid var(--tw-rule);
+}
+
+/* Make the live timer pop in cobalt inside TodayNowPanel */
+.today-workbench [data-today-now] .font-mono.tabular-nums {
+  color: var(--tw-accent);
+  letter-spacing: -0.04em;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -200,7 +132,7 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
 .today-workbench .tw-schedule-grid {
   display: grid;
   align-items: start;
-  gap: 20px;
+  gap: 22px;
   margin-bottom: 28px;
 }
 .today-workbench .tw-schedule-grid .tw-stage {
@@ -213,10 +145,10 @@ html[data-theme="dark"] .app-page:has(.today-workbench) {
 }
 @media (min-width: 1000px) {
   .today-workbench .tw-schedule-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.5fr);
+    grid-template-columns: minmax(0, 1fr) minmax(15.5rem, 0.5fr);
   }
   .today-workbench .tw-schedule-rail {
     position: sticky;
-    top: var(--ega-space-4, 1rem);
+    top: calc(var(--topbar-height, 56px) + 16px);
   }
 }

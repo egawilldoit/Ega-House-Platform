@@ -9,15 +9,15 @@ describe("EGA House workspace tokens — single authority", () => {
   it("defines the light workspace token authority in styles/tokens.css", () => {
     const tokens = read("src/styles/tokens.css");
 
-    expect(tokens).toContain("--ega-bg: #f2f2f2");
+    expect(tokens).toContain("--ega-bg: #ffffff");
     expect(tokens).toContain("--ega-surface: #ffffff");
-    expect(tokens).toContain("--ega-surface-subtle: #fafafa");
-    expect(tokens).toContain("--ega-surface-hover: #f5f5f5");
-    expect(tokens).toContain("--ega-border: #e5e5e5");
-    expect(tokens).toContain("--ega-border-strong: #d6d6d6");
-    expect(tokens).toContain("--ega-text: #171717");
-    expect(tokens).toContain("--ega-text-secondary: #5c5c5c");
-    expect(tokens).toContain("--ega-text-tertiary: #6a6a6a");
+    expect(tokens).toContain("--ega-surface-subtle: #f6f6f4");
+    expect(tokens).toContain("--ega-surface-hover: #f0f0ec");
+    expect(tokens).toContain("--ega-border: #e8e8eb");
+    expect(tokens).toContain("--ega-border-strong: #d4d4d8");
+    expect(tokens).toContain("--ega-text: #0b0b0c");
+    expect(tokens).toContain("--ega-text-secondary: #5c6068");
+    expect(tokens).toContain("--ega-text-tertiary: #666a73");
 
     // Data categories and status semantics stay separate namespaces.
     expect(tokens).toContain("--ega-data-blue");
@@ -61,17 +61,17 @@ describe("EGA House workspace tokens — single authority", () => {
     expect(tokens).toContain(
       'html[data-theme="dark"]:has([data-workspace-theme="workspace"])',
     );
-    expect(tokens).toContain("--ega-bg: #101114");
-    expect(tokens).toContain("--ega-surface: #17181d");
-    expect(tokens).toContain("--ega-surface-subtle: #1c1e24");
-    expect(tokens).toContain("--ega-surface-hover: #21232a");
-    expect(tokens).toContain("--ega-border: #2c2f37");
-    expect(tokens).toContain("--ega-border-strong: #3a3e48");
-    expect(tokens).toContain("--ega-control-border: #6b7280");
-    expect(tokens).toContain("--ega-text: #f2f3f5");
+    expect(tokens).toContain("--ega-bg: #0b0b0c");
+    expect(tokens).toContain("--ega-surface: #111113");
+    expect(tokens).toContain("--ega-surface-subtle: #18181b");
+    expect(tokens).toContain("--ega-surface-hover: #202024");
+    expect(tokens).toContain("--ega-border: #26262a");
+    expect(tokens).toContain("--ega-border-strong: #38383f");
+    expect(tokens).toContain("--ega-control-border: #71717a");
+    expect(tokens).toContain("--ega-text: #fafafa");
     expect(tokens).toContain("--ega-text-secondary: #b4b8c1");
-    expect(tokens).toContain("--ega-text-tertiary: #9196a1");
-    expect(tokens).toContain("--ega-on-ink: #101114");
+    expect(tokens).toContain("--ega-text-tertiary: #9498a1");
+    expect(tokens).toContain("--ega-on-ink: #0b0b0c");
 
     // Dark status and data namespaces remain separate.
     expect(tokens).toContain("--status-healthy: #4ade80");

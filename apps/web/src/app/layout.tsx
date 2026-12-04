@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { getUserThemeAttribute } from "@ega/domain/preferences";
 import "./globals.css";
 import "../styles/workspace.css";
+import "../styles/paper-ink-theme.css";
 import { MotionProvider } from "@/components/motion-provider";
 import { WorkspacePreferencesProvider } from "@/components/layout/workspace-preferences-provider";
 import { DisplayTimezoneBootstrap } from "@/lib/hooks/display-timezone-bootstrap";
