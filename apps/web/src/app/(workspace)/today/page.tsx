@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -64,25 +63,7 @@ import { getWorkspaceShellMetrics } from "@/lib/workspace-shell";
 import type { TodayPlannerTask } from "@/lib/services/today-planner-service";
 import { CalendarCheck2, CheckCircle2, ListChecks } from "lucide-react";
 
-// Today-only typography, self-hosted (see src/app/fonts/README.md): Newsreader
-// for the heading and focus anchor, IBM Plex Sans for the workbench body.
-const newsreader = localFont({
-  src: "../../fonts/newsreader-latin-var.woff2",
-  weight: "400 600",
-  style: "normal",
-  variable: "--tw-font-serif",
-  display: "swap",
-});
-
-const plexSans = localFont({
-  src: "../../fonts/ibm-plex-sans-latin-var.woff2",
-  weight: "400 600",
-  style: "normal",
-  variable: "--tw-font-sans",
-  display: "swap",
-});
-
-const workbenchClassName = `today-workbench ${newsreader.variable} ${plexSans.variable}`;
+const workbenchClassName = "today-workbench";
 
 export const metadata: Metadata = {
   title: "Today",
