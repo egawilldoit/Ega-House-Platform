@@ -311,9 +311,10 @@ async function main() {
     console.log("[OPENING] missing opening remains unavailable after later-day materialization");
     await sql.unsafe(`INSERT INTO public.money_obligations
       (owner_user_id,kind,description,amount_minor,period_start,period_end,due_date,
-       purpose,counts_in_daily,state,state_effective_date,state_history,idempotency_key,create_fingerprint)
+       purpose,counts_in_daily,state,state_effective_date,state_history,idempotency_key,create_fingerprint,created_at)
       VALUES ($1,'bill','historical obligation',1000,'2026-12-01','2026-12-31','2026-12-10',
-       'fixed',true,'cancelled','2026-12-01','[]'::jsonb,'unknown-history',repeat('d',64))`, [B]);
+       'fixed',true,'cancelled','2026-12-01','[]'::jsonb,'unknown-history',repeat('d',64),
+       '2026-12-02T12:00:00Z'::timestamptz)`, [B]);
     const unknownObligation = await user(B, tx => tx.unsafe("SELECT (public.money_ensure_day_start_baseline($1, '2026-12-03'::date)).*", [unknown[0].id]));
     assert(unknownObligation[0].availability==="unavailable" && unknownObligation[0].cash_minor===null
       && unknownObligation[0].unavailable_reason==="obligation_history_incomplete",
