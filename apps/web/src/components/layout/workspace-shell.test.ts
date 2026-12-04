@@ -92,11 +92,11 @@ describe("light workspace shell", () => {
     const css = read("src/styles/workspace.css");
     const tokens = read("src/styles/tokens.css");
 
-    expect(tokens).toContain("--ega-bg: #f2f2f2");
+    expect(tokens).toContain("--ega-bg: #ffffff");
     expect(tokens).toContain("--ega-surface: #ffffff");
-    expect(tokens).toContain("--ega-text: #171717");
-    expect(tokens).toContain("--ega-border: #e5e5e5");
-    expect(tokens).toContain("--ega-focus-outline: 2px solid var(--ega-text)");
+    expect(tokens).toContain("--ega-text: #0b0b0c");
+    expect(tokens).toContain("--ega-border: #e8e8eb");
+    expect(tokens).toContain("--ega-focus-outline: 2px solid #2f4bff");
     expect(tokens).toContain("--ega-shadow-panel: none");
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
     expect(css).toContain("overflow-x: clip");
@@ -117,9 +117,9 @@ describe("light workspace shell", () => {
   it("keeps the workspace shell light, not black or cream", () => {
     const tokens = read("src/styles/tokens.css");
 
-    expect(tokens).toContain("--ega-bg: #f2f2f2");
+    expect(tokens).toContain("--ega-bg: #ffffff");
     expect(tokens).toContain("--ega-surface: #ffffff");
-    expect(tokens).toContain("--ega-text: #171717");
+    expect(tokens).toContain("--ega-text: #0b0b0c");
     expect(tokens).toContain("--ega-data-blue");
     expect(tokens).toContain("--status-overdue");
     expect(tokens).not.toContain("#F7F3EA");
