@@ -230,6 +230,22 @@ function buildModel(overrides: Partial<TasksPageModel> = {}): TasksPageModel {
   } as unknown as TasksPageModel;
 }
 
+const COMMENT_ACTIONS = {
+  createAction: vi.fn(),
+  updateAction: vi.fn(),
+  deleteAction: vi.fn(),
+  toggleReactionAction: vi.fn(),
+};
+
+const SUBTASK_ACTIONS = {
+  addAction: vi.fn(),
+  toggleAction: vi.fn(),
+  renameAction: vi.fn(),
+  deleteAction: vi.fn(),
+  moveAction: vi.fn(),
+  promoteAction: vi.fn(),
+};
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -249,7 +265,7 @@ async function render(model: TasksPageModel) {
   await act(async () => {
     root.render(
       <ToastProvider>
-        <TasksPageView model={model} />
+        <TasksPageView model={model} subtaskActions={SUBTASK_ACTIONS} commentActions={COMMENT_ACTIONS} />
       </ToastProvider>,
     );
   });

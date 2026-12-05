@@ -1,5 +1,10 @@
+"use client";
+
+import type { ComponentProps } from "react";
+import { useOptimistic, useTransition } from "react";
 import type { DailySchedule } from "@ega/application";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ListChecks } from "lucide-react";
 
 import {
@@ -24,10 +29,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FilterPill } from "@/components/ui/filter-pill";
 import { buildTaskListUrl } from "@/lib/task-list";
 import { formatDisplayCount } from "@/lib/presentation-format";
-import type { TasksPageModel } from "../_lib/tasks-page-model";
+import type { TasksPageModel, TasksWorkbenchTab } from "../_lib/tasks-page-model";
 import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
-import { TASK_SUBTASK_ACTIONS } from "@/lib/task-subtask-actions";
-import { TASK_COMMENT_ACTIONS } from "@/lib/task-comment-actions";
 import { TaskFilterBar } from "./task-filter-bar";
 import { TaskList } from "./task-list";
 import { TaskInboxPanel } from "./task-inbox-panel";
@@ -40,12 +43,18 @@ export function TasksPageView({
   favouriteAction,
   calendarOAuthNotice,
   dailySchedule,
+  activeTabOverride,
+  subtaskActions,
+  commentActions,
 }: {
   model: TasksPageModel;
   dailySchedule?: DailySchedule | null;
   ownerId?: string | null;
   favouriteAction?: (formData: FormData) => void | Promise<void>;
   calendarOAuthNotice?: { tone: "success" | "error"; message: string } | null;
+  activeTabOverride?: TasksWorkbenchTab;
+  subtaskActions: ComponentProps<typeof TaskDrawerHost>["subtaskActions"];
+  commentActions: ComponentProps<typeof TaskDrawerHost>["commentActions"];
 }) {
   const {
     parsed,
@@ -78,7 +87,10 @@ export function TasksPageView({
     const block = blocksById.get(blockId);
     return block ? [[task.id, block] as const] : [];
   }));
-  const { activeTab } = parsed;
+  const serverActiveTab = activeTabOverride ?? parsed.activeTab;
+  const [activeTab, setOptimisticActiveTab] = useOptimistic(serverActiveTab);
+  const [isPending, startTransition] = useTransition();
+  const router = useRouter();
   const taskUpdateError = parsed.taskUpdateError;
   const taskUpdateSuccess = parsed.taskUpdateSuccess;
   const taskUpdateTaskId = parsed.taskUpdateTaskId;
@@ -145,7 +157,10 @@ export function TasksPageView({
           <p className="feedback-block m-5">{taskUpdateSuccess}</p>
         ) : null}
 
-        <div key={panelKey} className="motion-rise min-w-0">
+        <div
+          key={panelKey}
+          className={`motion-rise min-w-0 transition-opacity duration-150 ${isPending ? "opacity-70" : ""}`}
+        >
           {backlogActive ? (
             <>
               <TaskInboxPanel
@@ -179,6 +194,25 @@ export function TasksPageView({
                     label={`${tab.label} ${formatDisplayCount(summary[tab.value] ?? 0)}`}
                     active={activeTab === tab.value}
                     ariaCurrent={activeTab === tab.value ? "page" : undefined}
+                    prefetch={true}
+                    onClick={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.button !== 0 ||
+                        event.metaKey ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.shiftKey
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      const href = tabHref(tab.value);
+                      startTransition(() => {
+                        setOptimisticActiveTab(tab.value);
+                        router.push(href, { scroll: false });
+                      });
+                    }}
                   />
                 ))}
               </div>
@@ -301,10 +335,10 @@ export function TasksPageView({
           comments={selectedTaskComments.comments}
           commentMentions={selectedTaskCommentMentions}
           commentsError={selectedTaskCommentError}
-          commentActions={TASK_COMMENT_ACTIONS}
+          commentActions={commentActions}
           isFavourite={Boolean(model.selectedTaskIsFavourite)}
           favouriteAction={favouriteAction}
-          subtaskActions={TASK_SUBTASK_ACTIONS}
+          subtaskActions={subtaskActions}
           updateError={taskUpdateTaskId === selectedTaskId ? taskUpdateError : null}
           updateSuccess={taskUpdateTaskId === selectedTaskId ? taskUpdateSuccess : null}
           switchTimerAction={switchTimerAction}

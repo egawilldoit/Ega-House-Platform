@@ -229,10 +229,19 @@ export async function getTasksPageModel(
   const parsed = parseTasksSearchParams(searchParams, defaults);
   const pageParam = Number(searchParams.page);
   const page = Number.isSafeInteger(pageParam) && pageParam > 0 && pageParam <= 10000 ? pageParam : 1;
-  const timeContext = parsed.activeTab === "inbox" ? null : await getWebTimeContext().catch(() => null);
-  const accountLocalDate = timeContext?.localDate;
-  const ownerToday = accountLocalDate ?? getTodayLocalIsoDate();
-  const [{ rows, counts }, inboxCount, inboxResults] = await Promise.all([
+
+  // Start independent reads immediately. Inbox data is preloaded alongside
+  // Active so Tasks ↔ Backlog can render optimistically without a waterfall.
+  const timeContextPromise = parsed.activeTab === "inbox"
+    ? Promise.resolve(null)
+    : getWebTimeContext().catch(() => null);
+  const inboxCountPromise = getActiveIdeaNoteCount();
+  const ideasPromise = Promise.allSettled([getIdeaInboxNotes({ view: "active" })]);
+  const ideaProjectsPromise = Promise.allSettled([getIdeaNoteProjectOptions()]);
+  const ownerTodayPromise = timeContextPromise.then((timeContext) =>
+    timeContext?.localDate ?? getTodayLocalIsoDate(),
+  );
+  const workspacePromise = ownerTodayPromise.then((ownerToday) =>
     getLeanTasksWorkspace({
       scope: parsed.activeTab,
       view: parsed.view,
@@ -241,16 +250,23 @@ export async function getTasksPageModel(
       today: ownerToday,
       page,
     }),
-    getActiveIdeaNoteCount(),
-    parsed.activeTab === "inbox" ? Promise.allSettled([
-      getIdeaInboxNotes({ view: "active" }),
-      getIdeaNoteProjectOptions(),
-    ]) : null,
-  ]);
-  const [ideasResult, ideaProjectsResult] = inboxResults ?? [];
+  );
+
+  const [timeContext, inboxCount, ideasSettled, ideaProjectsSettled, { rows, counts }, ownerToday] =
+    await Promise.all([
+      timeContextPromise,
+      inboxCountPromise,
+      ideasPromise,
+      ideaProjectsPromise,
+      workspacePromise,
+      ownerTodayPromise,
+    ]);
+  const [ideasResult] = ideasSettled;
+  const [ideaProjectsResult] = ideaProjectsSettled;
   const inboxIdeas: IdeaNote[] = ideasResult?.status === "fulfilled" ? ideasResult.value : [];
   const inboxIdeasError = ideasResult?.status === "rejected" ? "Unable to load captured ideas right now." : null;
   const inboxProjects: IdeaNoteProjectOption[] = ideaProjectsResult?.status === "fulfilled" ? ideaProjectsResult.value : [];
+  const accountLocalDate = timeContext?.localDate;
   const projects = rows?.projects ?? [];
   const tasks = rows?.tasks ?? [];
   const view = rows?.view ?? parsed.view;
@@ -280,52 +296,57 @@ export async function getTasksPageModel(
   // The selected task may be outside the current list filters (archived tab,
   // project filter, timeline window), so always load the drawer projection by
   // id. A missing or other-owner id yields null and the drawer shows an
-  // unavailable state. The projection also carries dependency detail.
+  // unavailable state. All independent drawer reads share one Promise.all.
   const selectedTaskId = searchParams.task?.trim() || null;
   const selectedTaskMode = searchParams.taskMode === "full" ? "full" : "panel";
-  const drawerResult = selectedTaskId
-    ? await getTaskDrawerDetail(selectedTaskId)
-    : ({ kind: "unavailable" as const } as const);
-  const selectedTask = drawerResult.kind === "found" ? drawerResult.task : null;
-  const selectedTaskError = drawerResult.kind === "error";
-  const selectedTaskPlanning = selectedTask
-    ? await getTaskDrawerPlanning(selectedTask.id)
-    : null;
-
-  let selectedTaskSubtasks: Awaited<ReturnType<typeof listTaskSubtasks>>["data"] = [];
-  let selectedTaskAttachments: Awaited<ReturnType<typeof listTaskAttachments>> = {
+  const loadedTaskIds = tasks.map((task) => task.id);
+  const commentCountsPromise = loadedTaskIds.length
+    ? getTaskCommentCountsForTasks(loadedTaskIds)
+    : Promise.resolve({});
+  const emptySubtasks: Awaited<ReturnType<typeof listTaskSubtasks>>["data"] = [];
+  const emptyAttachments: Awaited<ReturnType<typeof listTaskAttachments>> = {
     data: [],
     errorMessage: null,
   };
-  let selectedTaskActivity: Awaited<ReturnType<typeof getTaskActivity>>["items"] = [];
-  let selectedTaskActivityHasMore = false;
-  let selectedTaskComments: Awaited<ReturnType<typeof getTaskCommentThread>> = {
+  const emptyActivity: Awaited<ReturnType<typeof getTaskActivity>>["items"] = [];
+  const emptyComments: Awaited<ReturnType<typeof getTaskCommentThread>> = {
     comments: [],
     mentionCandidates: [],
     errorMessage: null,
   };
-  let selectedTaskIsFavourite = false;
 
-  if (selectedTaskId) {
-    const [subtasksResult, attachmentsResult, activityPageResult, commentsResult, isFavouriteResult] =
-      await Promise.all([
-        listTaskSubtasks(selectedTaskId),
-        listTaskAttachments(selectedTaskId),
-        getTaskActivity(selectedTaskId, { limit: 8 }),
-        getTaskCommentThread(selectedTaskId),
-        isFavorite("task", selectedTaskId),
-      ]);
+  const [
+    drawerResult,
+    selectedTaskPlanning,
+    subtasksResult,
+    attachmentsResult,
+    activityPageResult,
+    commentsResult,
+    isFavouriteResult,
+    commentCounts,
+  ] = await Promise.all([
+    selectedTaskId
+      ? getTaskDrawerDetail(selectedTaskId)
+      : Promise.resolve({ kind: "unavailable" as const } as const),
+    selectedTaskId ? getTaskDrawerPlanning(selectedTaskId) : Promise.resolve(null),
+    selectedTaskId ? listTaskSubtasks(selectedTaskId) : Promise.resolve({ data: emptySubtasks }),
+    selectedTaskId ? listTaskAttachments(selectedTaskId) : Promise.resolve(emptyAttachments),
+    selectedTaskId
+      ? getTaskActivity(selectedTaskId, { limit: 8 })
+      : Promise.resolve({ items: emptyActivity, hasMore: false }),
+    selectedTaskId ? getTaskCommentThread(selectedTaskId) : Promise.resolve(emptyComments),
+    selectedTaskId ? isFavorite("task", selectedTaskId) : Promise.resolve(false),
+    commentCountsPromise,
+  ]);
 
-    selectedTaskSubtasks = subtasksResult.data ?? [];
-    selectedTaskAttachments = attachmentsResult;
-    selectedTaskActivity = activityPageResult.items;
-    selectedTaskActivityHasMore = activityPageResult.hasMore;
-    selectedTaskComments = commentsResult;
-    selectedTaskIsFavourite = isFavouriteResult;
-  }
-
-  const loadedTaskIds = tasks.map((task) => task.id);
-  const commentCounts = loadedTaskIds.length ? await getTaskCommentCountsForTasks(loadedTaskIds) : {};
+  const selectedTask = drawerResult.kind === "found" ? drawerResult.task : null;
+  const selectedTaskError = drawerResult.kind === "error";
+  const selectedTaskSubtasks = subtasksResult.data ?? [];
+  const selectedTaskAttachments = attachmentsResult;
+  const selectedTaskActivity = activityPageResult.items;
+  const selectedTaskActivityHasMore = activityPageResult.hasMore;
+  const selectedTaskComments = commentsResult;
+  const selectedTaskIsFavourite = isFavouriteResult;
 
   return {
     selectedTaskId,

@@ -13,7 +13,11 @@ type TasksModeSwitchProps = {
   tasksCount: number;
   backlogCount: number;
   className?: string;
+  /** Optimistic local mode update; native modified clicks are left untouched. */
+  onModeChange?: (mode: TasksModeKey, href: string) => void;
 };
+
+export type TasksModeKey = "tasks" | "backlog";
 
 const MODE_PILL_TRANSITION = {
   type: "spring",
@@ -35,17 +39,18 @@ export function TasksModeSwitch({
   tasksCount,
   backlogCount,
   className,
+  onModeChange,
 }: TasksModeSwitchProps) {
   const modes = [
     {
-      key: "tasks",
+      key: "tasks" as const,
       label: "Tasks",
       href: tasksHref,
       count: tasksCount,
       active: !backlogActive,
     },
     {
-      key: "backlog",
+      key: "backlog" as const,
       label: "Backlog",
       href: backlogHref,
       count: backlogCount,
@@ -64,7 +69,24 @@ export function TasksModeSwitch({
         <Link
           key={mode.key}
           href={mode.href}
+          prefetch={true}
+          scroll={false}
           aria-current={mode.active ? "page" : undefined}
+          onClick={(event) => {
+            if (
+              !onModeChange ||
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.shiftKey
+            ) {
+              return;
+            }
+            event.preventDefault();
+            onModeChange(mode.key, mode.href);
+          }}
           className={`relative inline-flex h-10 min-w-[128px] items-center justify-center gap-2 rounded-full px-5 text-[15px] transition-colors duration-[var(--duration-fast)] ${
             mode.active
               ? "font-semibold text-[color:var(--ega-on-ink)]"
@@ -76,7 +98,7 @@ export function TasksModeSwitch({
               aria-hidden="true"
               layoutId="tasks-mode-pill"
               transition={MODE_PILL_TRANSITION}
-              className="pointer-events-none absolute inset-0 rounded-full bg-[var(--ega-ink)]"
+              className="pointer-events-none absolute inset-0 rounded-full bg-[var(--ega-ink)] will-change-transform"
             />
           ) : null}
           <span className="relative">{mode.label}</span>{" "}

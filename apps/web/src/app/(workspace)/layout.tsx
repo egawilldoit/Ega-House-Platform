@@ -60,33 +60,35 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const identityPromise = getShellIdentity();
   const timerPromise = readInitialActiveTimer();
 
-  // minimal unread notification badge
-  let unreadNotificationCount = 0;
-  try {
-    const supabase = await createClient();
-    const { count } = await (
-      supabase as unknown as {
-        from: (table: string) => {
-          select: (
-            columns: string,
-            options: { count: "exact"; head: true },
-          ) => {
-            is: (column: string, value: null) => Promise<{ count: number | null }>;
+  // minimal unread notification badge; started with identity/timer, not sequential
+  const unreadCountPromise = (async () => {
+    try {
+      const supabase = await createClient();
+      const { count } = await (
+        supabase as unknown as {
+          from: (table: string) => {
+            select: (
+              columns: string,
+              options: { count: "exact"; head: true },
+            ) => {
+              is: (column: string, value: null) => Promise<{ count: number | null }>;
+            };
           };
-        };
-      }
-    )
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .is("read_at", null);
-    unreadNotificationCount = count ?? 0;
-  } catch {
-    unreadNotificationCount = 0;
-  }
+        }
+      )
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .is("read_at", null);
+      return count ?? 0;
+    } catch {
+      return 0;
+    }
+  })();
 
-  const [identity, initialActiveTimer] = await Promise.all([
+  const [identity, initialActiveTimer, unreadNotificationCount] = await Promise.all([
     identityPromise,
     timerPromise,
+    unreadCountPromise,
   ]);
 
   const metrics = {

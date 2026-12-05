@@ -38,6 +38,7 @@ const mockTasks = vi.hoisted(() => [
 vi.mock("@/lib/services/task-service", () => ({
   getLeanTasksWorkspace,
   getTaskDrawerDetail: vi.fn(async () => ({ kind: "unavailable" })),
+  getTaskById: vi.fn(async () => ({ data: null })),
 }));
 
 vi.mock("@/lib/services/attachment-service", () => ({
@@ -92,7 +93,7 @@ describe("getTasksPageModel", () => {
       scope: "active", today: "2026-05-03", projectId: "project-id", page: 1,
       view: expect.objectContaining({ search: "budget" }),
     }));
-    expect(getIdeaInboxNotes).not.toHaveBeenCalled();
+    expect(getIdeaInboxNotes).toHaveBeenCalledExactlyOnceWith({ view: "active" });
     expect(model.summary).toEqual({ active: 2, inbox: 2, completed: 1, archived: 4, total: 7 });
     expect(model).toMatchObject({ filteredTotal: 5010, hasNextPage: true, truncated: true });
     for (const key of ["kanbanBoard", "calendar", "groups", "timeline", "savedViews", "subtaskCounts"]) {

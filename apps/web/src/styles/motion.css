@@ -84,12 +84,13 @@
 
   /* Page-load entrance. Pass a stagger through `--motion-delay` on the element. */
   .motion-rise {
+    --duration-enter: 180ms;
     animation: ega-rise var(--duration-enter) var(--ease-spring) both;
     animation-delay: var(--motion-delay, 0ms);
   }
 
   .motion-rise-late {
-    --motion-delay: 120ms;
+    --motion-delay: 100ms;
   }
 
   @keyframes ega-live-pulse {

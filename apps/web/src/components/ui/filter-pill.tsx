@@ -6,11 +6,13 @@ import { cn } from "@/lib/utils";
 
 type FilterPillProps = {
   href?: string;
-  onClick?: MouseEventHandler<HTMLButtonElement>;
+  onClick?: MouseEventHandler<HTMLElement>;
   label: string;
   active?: boolean;
   ariaCurrent?: "page";
   disabled?: boolean;
+  /** Prefetch route data for URL-pill navigation. */
+  prefetch?: boolean;
 };
 
 export function FilterPill({
@@ -20,6 +22,7 @@ export function FilterPill({
   active = false,
   ariaCurrent,
   disabled = false,
+  prefetch,
 }: FilterPillProps) {
   const classes = cn(
     "filter-pill",
@@ -27,33 +30,32 @@ export function FilterPill({
     disabled && "pointer-events-none opacity-50",
   );
 
-  if (onClick) {
+  if (href) {
     return (
-      <button
-        type="button"
+      <Link
+        href={href}
+        prefetch={prefetch}
+        scroll={false}
+        aria-current={ariaCurrent}
         onClick={onClick}
-        disabled={disabled}
-        aria-pressed={active}
         className={classes}
       >
         {active ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
         <span>{label}</span>
-      </button>
+      </Link>
     );
   }
 
   return (
-    <Link
-      href={href ?? "#"}
-      aria-current={ariaCurrent}
-      className={cn(
-        "filter-pill",
-        active && "filter-pill-active",
-        disabled && "pointer-events-none opacity-50",
-      )}
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      className={classes}
     >
       {active ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
       <span>{label}</span>
-    </Link>
+    </button>
   );
 }
