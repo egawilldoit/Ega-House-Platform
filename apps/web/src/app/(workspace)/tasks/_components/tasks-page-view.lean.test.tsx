@@ -78,7 +78,7 @@ vi.mock("./task-inbox-panel", () => ({
     ideas: Array<{ id: string; title: string }>;
   }) => (
     <div data-testid="task-inbox-panel">
-      <input data-testid="task-inbox-capture" />
+      <input id="qa" data-testid="task-inbox-capture" />
       {ideas.map((idea) => (
         <span key={idea.id}>{idea.title}</span>
       ))}
@@ -262,19 +262,17 @@ function link(label: string) {
 }
 
 describe("TasksPageView lean tabs", () => {
-  it("renders the Tasks/Backlog mode switch and the execution sub-tabs", async () => {
+  it("renders execution sub-tabs without an inner mode-switch bar", async () => {
     await render(buildModel());
 
-    expect(link("Tasks")?.getAttribute("href")).toBe("/tasks?tab=active");
-    expect(link("Backlog")?.getAttribute("href")).toBe("/tasks?tab=inbox");
     expect(link("Archived")?.getAttribute("href")).toBe(
       "/tasks?tab=archived",
     );
     expect(link("Completed")?.getAttribute("href")).toBe("/tasks?tab=completed");
     expect(link("Completed")?.textContent).toBe("Completed 2");
-    expect(link("Tasks")?.getAttribute("aria-current")).toBe("page");
     expect(link("Inbox")).toBeUndefined();
     expect(container.querySelector('[data-testid="task-filter-bar"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="tasks-mode-switch"]')).toBeNull();
   });
 
   it("keeps Active focused on execution and moves review/capture into their homes", async () => {
@@ -366,6 +364,5 @@ describe("TasksPageView lean tabs", () => {
     expect(container.querySelector('[data-testid="task-filter-bar"]')).toBeNull();
     expect(container.textContent).toContain("Explore onboarding insight");
     expect(container.querySelector("#qa")).not.toBeNull();
-    expect(link("Backlog")?.getAttribute("aria-current")).toBe("page");
   });
 });

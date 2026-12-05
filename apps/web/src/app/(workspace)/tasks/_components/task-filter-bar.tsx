@@ -88,7 +88,7 @@ export function TaskFilterBar({
       role="search"
       aria-label="Filter tasks"
       data-testid="task-filter-bar"
-      className="flex items-center gap-2 border-b border-[var(--ega-divider)] px-[18px] py-2.5"
+      className="flex items-center gap-2 border-b border-[var(--ega-divider)] px-5 py-2.5"
     >
       <input type="hidden" name="tab" value={view} />
       <input type="hidden" name="status" value={selectedStatus} />
