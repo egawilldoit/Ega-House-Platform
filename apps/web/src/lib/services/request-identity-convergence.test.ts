@@ -85,4 +85,16 @@ describe("request-scoped identity convergence", () => {
     expect(auth).toMatch(/return error \? null : data\.user/);
     expect(auth).toMatch(/export async function getVerifiedUserId\(/);
   });
+
+  it("keeps the Supabase server client factories request-memoized", () => {
+    // Wave 5 guard: createClient()/createMcpSettingsClient() must stay
+    // React cache() factories (one client per request). Dropping cache()
+    // would rebuild cookies()/headers()/createServerClient() at every one
+    // of the ~100 service call sites and break the single-verification
+    // convergence pinned above.
+    const server = read("src/lib/supabase/server.ts");
+
+    expect(server).toMatch(/export const createClient = cache\(/);
+    expect(server).toMatch(/export const createMcpSettingsClient = cache\(/);
+  });
 });
