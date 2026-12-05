@@ -2292,6 +2292,12 @@ export async function cancelAndArchiveTask(
     return { errorMessage: "Task is already archived." };
   }
 
+  // `done` only reopens to `todo`; canceling completed work would silently
+  // rewrite its completion history when restored.
+  if (isTaskCompletedStatus(task.status)) {
+    return { errorMessage: "Completed tasks cannot be canceled." };
+  }
+
   const stopResult = await stopActiveTimerSessionsForTask(normalizedTaskId, {
     supabase,
     nowIso: updatedAtIso,

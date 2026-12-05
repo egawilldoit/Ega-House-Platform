@@ -328,7 +328,9 @@ export function TaskDrawerHost({
         onDirtyChange={handleDirtyChange}
       />
 
-      {!task.archived_at && cancelAndArchiveAction ? (
+      {!task.archived_at &&
+      !isTaskCompletedStatus(task.status) &&
+      cancelAndArchiveAction ? (
         <form
           action={cancelAndArchiveAction}
           className="mt-3 flex justify-end border-t border-[var(--ega-divider)] pt-3"

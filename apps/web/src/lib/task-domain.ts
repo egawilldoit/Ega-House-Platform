@@ -16,6 +16,7 @@ export {
   isTaskCompletedStatus,
   isTaskPriority,
   isTaskStatus,
+  isTaskStatusDirectlyWritable,
   isTaskTitleWithinLimit,
 } from "@ega/domain";
 export type { GoalHealth, GoalStatus, ProjectStatus, TaskPriority, TaskStatus } from "@ega/domain";

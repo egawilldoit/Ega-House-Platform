@@ -6,6 +6,7 @@ import {
   getLocalTodayIsoDate,
   isTaskPriority,
   isTaskStatus,
+  isTaskStatusDirectlyWritable,
   normalizeCalendarReminderMinutes,
   normalizeTaskDueDateInput,
   normalizeTaskEstimateInput,
@@ -167,6 +168,12 @@ export function validateTaskInlineUpdateInput(input: ValidateTaskInlineUpdateInp
   if (!isTaskStatus(status)) {
     return {
       errorMessage: `Status must be one of: ${TASK_STATUS_VALUES.join(", ")}.`,
+    };
+  }
+
+  if (!isTaskStatusDirectlyWritable(status)) {
+    return {
+      errorMessage: "Canceled status requires the cancel-and-archive operation.",
     };
   }
 

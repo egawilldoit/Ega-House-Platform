@@ -335,6 +335,23 @@ test("cancel and archive refuses an already archived task without a duplicate de
   assert.equal(state.rpcs.length, 0);
 });
 
+test("cancel and archive refuses completed tasks without changing them", async () => {
+  const { supabase, state } = createMockSupabase([
+    task("task-1", "done"),
+  ]);
+
+  const result = await cancelAndArchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, "Completed tasks cannot be canceled.");
+  assert.equal(state.tasks[0].status, "done");
+  assert.equal(state.tasks[0].archived_at, null);
+  assert.equal(state.updates.length, 0);
+  assert.equal(state.rpcs.length, 0);
+});
+
 test("restoring a canceled task returns it to active work", async () => {
   const { supabase, state } = createMockSupabase([
     task("task-1", "canceled", "2026-04-25T12:00:00.000Z"),

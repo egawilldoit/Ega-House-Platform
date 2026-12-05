@@ -1,4 +1,10 @@
-import { isTaskPriority, isTaskStatus, normalizeCalendarReminderMinutes, normalizeTaskScheduleInput } from "@ega/domain";
+import {
+  isTaskPriority,
+  isTaskStatus,
+  isTaskStatusDirectlyWritable,
+  normalizeCalendarReminderMinutes,
+  normalizeTaskScheduleInput,
+} from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
@@ -71,6 +77,9 @@ export async function createTask(
   if (!title) return applicationFailure("Task title is required.");
   if (!projectId) return applicationFailure("Project is required.");
   if (!isTaskStatus(statusCandidate)) return applicationFailure("Task status is invalid.");
+  if (!isTaskStatusDirectlyWritable(statusCandidate)) {
+    return applicationFailure("Canceled status requires the cancel-and-archive operation.");
+  }
   if (!isTaskPriority(priorityCandidate)) return applicationFailure("Task priority is invalid.");
   if (statusCandidate === "blocked" && !blockedReason) {
     return applicationFailure("Blocked reason is required when status is Blocked.");
@@ -160,6 +169,9 @@ export async function updateTask(
   if (input.status !== undefined) {
     const status = String(input.status ?? "").trim();
     if (!isTaskStatus(status)) return applicationFailure("Task status is invalid.");
+    if (!isTaskStatusDirectlyWritable(status)) {
+      return applicationFailure("Canceled status requires the cancel-and-archive operation.");
+    }
     if (status === "blocked" && !optionalTrimmedString(input.blockedReason)) {
       return applicationFailure("Blocked reason is required when status is Blocked.");
     }

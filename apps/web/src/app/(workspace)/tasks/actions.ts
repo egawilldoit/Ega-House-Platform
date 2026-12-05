@@ -17,6 +17,7 @@ import {
   TASK_STATUS_VALUES,
   isTaskPriority,
   isTaskStatus,
+  isTaskStatusDirectlyWritable,
 } from "@/lib/task-domain";
 import {
   cancelAndArchiveTask,
@@ -252,6 +253,13 @@ export async function createTaskAction(
   if (!isTaskStatus(status)) {
     return createErrorState(
       `Status must be one of: ${TASK_STATUS_VALUES.join(", ")}.`,
+      values,
+    );
+  }
+
+  if (!isTaskStatusDirectlyWritable(status)) {
+    return createErrorState(
+      "Canceled status requires the cancel-and-archive operation.",
       values,
     );
   }

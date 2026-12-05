@@ -61,6 +61,17 @@ export function isCanonicalTaskStatus(value: string): value is TaskStatus {
   return isTaskStatus(value);
 }
 
+/**
+ * Statuses that generic create/update operations may write directly.
+ *
+ * `canceled` is deliberately excluded: entering it must also archive the task,
+ * clear its Today plan and enqueue calendar removal. Only the dedicated
+ * cancel-and-archive lifecycle may write it.
+ */
+export function isTaskStatusDirectlyWritable(status: string): boolean {
+  return isTaskStatus(status) && status !== "canceled";
+}
+
 export function isTaskCompletedStatus(status: string | null | undefined): boolean {
   const normalized = String(status ?? "").trim().toLowerCase();
   return normalized === "done" || normalized === "complete" || normalized === "completed";
