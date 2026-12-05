@@ -29,6 +29,7 @@ import {
   type TaskRecurrenceRule,
 } from "@/lib/task-recurrence";
 import {
+  isTaskCanceledStatus,
   isTaskCompletedStatus,
   type TaskPriority,
   type TaskStatus,
@@ -1935,6 +1936,18 @@ export async function updateTaskInline(
 
   if (!currentTask) {
     return { errorMessage: "Task was not found or is no longer available." };
+  }
+
+  // Canceled is a lifecycle outcome, not an ordinary status transition. A
+  // metadata edit may preserve it, but no generic write may enter it from
+  // another status; that path must archive and clear planning atomically.
+  if (
+    input.status === "canceled" &&
+    !isTaskCanceledStatus(currentTask.status)
+  ) {
+    return {
+      errorMessage: "Canceled status requires the cancel-and-archive operation.",
+    };
   }
 
   const effectiveStartDate =

@@ -55,18 +55,6 @@ test("inline update requires a blocked reason only for blocked status", () => {
   assert.equal(withReason.data?.blockedReason, "waiting on infra");
 });
 
-test("inline update rejects canceled outside the cancel-and-archive lifecycle", () => {
-  const result = validateTaskInlineUpdateInput({
-    ...VALID_INLINE_INPUT,
-    status: "canceled",
-  });
-  assert.equal(
-    result.errorMessage,
-    "Canceled status requires the cancel-and-archive operation.",
-  );
-  assert.equal(result.data, undefined);
-});
-
 test("inline update trims identity fields and rejects empty identity", () => {
   const normalized = validateTaskInlineUpdateInput({
     ...VALID_INLINE_INPUT,

@@ -7,6 +7,8 @@ import {
   deleteTaskSafely,
   getTasksWorkspaceData,
   unarchiveTask,
+  updateTaskInline,
+  validateTaskInlineUpdateInput,
 } from "./task-service";
 
 type TaskRow = {
@@ -382,6 +384,58 @@ test("cancel and archive reports a conflict when completion wins the race", asyn
   );
   assert.equal(state.tasks[0].status, "done");
   assert.equal(state.tasks[0].archived_at, null);
+  assert.equal(state.rpcs.length, 0);
+});
+
+test("metadata edits preserve an existing canceled status and archive metadata", async () => {
+  const { supabase, state } = createMockSupabase([
+    task("task-1", "canceled", "2026-04-25T12:00:00.000Z"),
+  ]);
+  const validation = validateTaskInlineUpdateInput({
+    taskId: "task-1",
+    title: "Renamed canceled task",
+    status: "canceled",
+    priority: "medium",
+    dueDate: "",
+    estimateMinutes: "",
+    blockedReason: "",
+  });
+  assert.equal(validation.errorMessage, null);
+  if (!validation.data) return;
+
+  const result = await updateTaskInline(validation.data, {
+    supabase: supabase as never,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(state.tasks[0].title, "Renamed canceled task");
+  assert.equal(state.tasks[0].status, "canceled");
+  assert.equal(state.tasks[0].archived_at, "2026-04-25T12:00:00.000Z");
+});
+
+test("ordinary writes cannot enter canceled from another status", async () => {
+  const { supabase, state } = createMockSupabase([task("task-1", "todo")]);
+  const validation = validateTaskInlineUpdateInput({
+    taskId: "task-1",
+    status: "canceled",
+    priority: "medium",
+    dueDate: "",
+    estimateMinutes: "",
+    blockedReason: "",
+  });
+  assert.equal(validation.errorMessage, null);
+  if (!validation.data) return;
+
+  const result = await updateTaskInline(validation.data, {
+    supabase: supabase as never,
+  });
+
+  assert.equal(
+    result.errorMessage,
+    "Canceled status requires the cancel-and-archive operation.",
+  );
+  assert.equal(state.tasks[0].status, "todo");
+  assert.equal(state.updates.length, 0);
   assert.equal(state.rpcs.length, 0);
 });
 
