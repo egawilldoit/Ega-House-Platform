@@ -401,9 +401,11 @@ describe("task service owner isolation", () => {
   });
 
   it("keeps task mutation modules on the request-scoped server client", () => {
+    // Task mutations now live under services/tasks/, whose shared core module
+    // owns client resolution (the facade at task-service.ts only re-exports).
     const servicePath = path.resolve(
       process.cwd(),
-      "src/lib/services/task-service.ts",
+      "src/lib/services/tasks/task-service-core.ts",
     );
     const source = readFileSync(servicePath, "utf8");
 
