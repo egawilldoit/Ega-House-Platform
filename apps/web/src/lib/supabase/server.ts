@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
 
@@ -15,13 +16,17 @@ function getEnv(name: "NEXT_PUBLIC_SUPABASE_URL" | "NEXT_PUBLIC_SUPABASE_PUBLISH
   return value;
 }
 
-export async function createClient() {
-  return createRequestClient<Database>();
-}
+/**
+ * One Supabase client per request. React `cache()` memoizes `cookies()`,
+ * `headers()` and `createServerClient()` for a single RSC/server request
+ * instead of rebuilding the client at every service call site; it never
+ * retains a client across requests or users.
+ */
+export const createClient = cache(async () => createRequestClient<Database>());
 
-export async function createMcpSettingsClient() {
-  return createRequestClient<McpDatabase>();
-}
+export const createMcpSettingsClient = cache(async () =>
+  createRequestClient<McpDatabase>(),
+);
 
 async function createRequestClient<Schema>() {
   const cookieStore = await cookies();

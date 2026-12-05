@@ -38,4 +38,28 @@ describe("request-scoped identity convergence", () => {
       expect(read(file), file).not.toMatch(/\.auth\.getUser\(\)/);
     }
   });
+
+  it("routes the remaining service-layer identity lookups through the verified helper", () => {
+    for (const file of [
+      "src/lib/services/timer-service.ts",
+      "src/lib/services/task-service.ts",
+      "src/lib/services/task-transition-service.ts",
+      "src/lib/services/calendar-settings-service.ts",
+      "src/lib/services/calendar-sync-service.ts",
+      "src/lib/services/calendar-sync-engine.ts",
+      "src/lib/services/task-dependency-service.ts",
+      "src/lib/services/idea-note-service.ts",
+      "src/app/(workspace)/review/_lib/review-page-model.ts",
+    ]) {
+      expect(read(file), file).not.toMatch(/\.auth\.getUser\(\)/);
+    }
+  });
+
+  it("keeps the verified-user helper fail-closed and client-keyed", () => {
+    const auth = read("src/lib/services/auth-service.ts");
+
+    expect(auth).toMatch(/const getUserForClient = cache\(/);
+    expect(auth).toMatch(/return error \? null : data\.user/);
+    expect(auth).toMatch(/export async function getVerifiedUserId\(/);
+  });
 });

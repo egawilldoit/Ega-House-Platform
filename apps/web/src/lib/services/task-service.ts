@@ -38,6 +38,7 @@ import type { ManualWorkedTimePayload } from "@/lib/manual-worked-time";
 import {
   DEFAULT_CALENDAR_REMINDER_MINUTES,
 } from "@/lib/services/calendar-settings-service";
+import { getVerifiedUserId } from "@/lib/services/auth-service";
 import { enqueueCalendarSyncJob } from "@/lib/services/calendar-sync-service";
 import type { GoogleCalendarClient } from "@/lib/services/google-calendar-service";
 import {
@@ -338,13 +339,9 @@ export async function getAuthenticatedUserId(supabase: SupabaseServerClient) {
     return null;
   }
 
-  const { data, error } = await supabase.auth.getUser();
-
-  if (error) {
-    return null;
-  }
-
-  return data.user?.id ?? null;
+  // Request-memoized by client identity (see auth-service): every read path
+  // that resolved the default client in this request shares one verification.
+  return getVerifiedUserId({ supabase });
 }
 
 async function enqueueCreatedTasksForCalendarSync(
@@ -2201,8 +2198,7 @@ export async function updateTaskArchiveState(
     }
   }
 
-  const userResult = archived ? await supabase.auth.getUser() : null;
-  const archivedBy = archived && !userResult?.error ? userResult?.data.user?.id ?? null : null;
+  const archivedBy = archived ? await getVerifiedUserId({ supabase }) : null;
 
   // Restoring a canceled task must return it to active work in the same write.
   // Leaving `canceled` would clear the archive flag but keep the task invisible
@@ -2294,9 +2290,9 @@ export async function cancelAndArchiveTask(
 
   // Authenticate before any read or timer write. A caller without a verified
   // identity gets the same opaque response as every other task mutation.
-  const userResult = await supabase.auth.getUser();
-  const ownerUserId =
-    userResult.error ? null : userResult.data.user?.id ?? null;
+  // Verification stays explicit here: `getVerifiedUserId` still performs the
+  // `auth.getUser()` round trip (memoized only within this request).
+  const ownerUserId = await getVerifiedUserId({ supabase });
   if (!ownerUserId) {
     return { errorMessage: "Task cancel request is invalid." };
   }

@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
 import type { Metadata } from "next";
 import { CanonicalLink } from "@/components/layout/canonical-link";
@@ -20,7 +22,13 @@ export default async function ReviewPage({
   searchParams: Promise<{ draft?: string; weekOf?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
-  const [model, health, friction, evidence] = await Promise.all([
+  // Start the secondary evidence read immediately so it still runs in
+  // parallel with the primary reads; only its *rendering* is streamed.
+  const evidenceRead = getWebEvidenceReview({}).catch(() => ({
+    data: null as null,
+    errorMessage: null as string | null,
+  }));
+  const [model, health, friction] = await Promise.all([
     getReviewPageModel(resolvedSearchParams),
     getHealthSnapshotData().catch(() => ({
       errorMessage: "Health evidence is unavailable.",
@@ -31,8 +39,6 @@ export default async function ReviewPage({
       errorMessage: "Friction evidence is unavailable.",
       data: null,
     })),
-    // Two-week evidence review (PO-12): failure only skips the panel.
-    getWebEvidenceReview({}).catch(() => ({ data: null as null, errorMessage: null as string | null })),
   ]);
 
   return (
@@ -55,7 +61,20 @@ export default async function ReviewPage({
         }
       />
       <ReviewPageView model={model} health={health} friction={friction} />
-      {evidence.data ? <EvidenceReviewPanel data={evidence.data} /> : null}
+      <Suspense fallback={null}>
+        <EvidenceReviewSection evidenceRead={evidenceRead} />
+      </Suspense>
     </>
   );
+}
+
+/** Two-week evidence review (PO-12): failure only skips the panel. */
+async function EvidenceReviewSection({
+  evidenceRead,
+}: {
+  evidenceRead: ReturnType<typeof getWebEvidenceReview>;
+}) {
+  const evidence = await evidenceRead;
+
+  return evidence.data ? <EvidenceReviewPanel data={evidence.data} /> : null;
 }

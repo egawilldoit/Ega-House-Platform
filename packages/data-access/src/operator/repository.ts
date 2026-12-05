@@ -14,6 +14,9 @@ import { sanitizeSupabaseError } from "../supabase/errors";
 
 type Row = Record<string, unknown>;
 
+const OPERATOR_PROPOSAL_COLUMNS =
+  "id, revision, owner_user_id, local_date, time_context_id, baseline_hash, proposed_task_ids, task_versions, parent_proposal_id, idempotency_key, status, created_at, updated_at, approved_at, applied_at, dismissed_at, result, ai_ref";
+
 function asRow(value: unknown): Row {
   return value as Row;
 }
@@ -96,7 +99,7 @@ export class SupabaseOperatorProposalRepository implements OperatorProposalRepos
         status: data.status,
         ai_ref: data.aiRef,
       })
-      .select("*")
+      .select(OPERATOR_PROPOSAL_COLUMNS)
       .single();
 
     if (result.error || !result.data) return failure(result.error);
@@ -116,7 +119,7 @@ export class SupabaseOperatorProposalRepository implements OperatorProposalRepos
       };
     })
       .from("operator_proposals")
-      .select("*")
+      .select(OPERATOR_PROPOSAL_COLUMNS)
       .eq("id", id)
       .eq("owner_user_id", actor.userId)
       .maybeSingle();
@@ -139,7 +142,7 @@ export class SupabaseOperatorProposalRepository implements OperatorProposalRepos
       };
     })
       .from("operator_proposals")
-      .select("*")
+      .select(OPERATOR_PROPOSAL_COLUMNS)
       .eq("owner_user_id", actor.userId)
       .eq("idempotency_key", key)
       .maybeSingle();
@@ -178,7 +181,7 @@ export class SupabaseOperatorProposalRepository implements OperatorProposalRepos
       .update(payload)
       .eq("id", id)
       .eq("owner_user_id", actor.userId)
-      .select("*")
+      .select(OPERATOR_PROPOSAL_COLUMNS)
       .single();
 
     if ((result as unknown as { error: unknown }).error || !result.data) return failure((result as unknown as { error: unknown }).error as never);
@@ -210,7 +213,7 @@ export class SupabaseOperatorProposalRepository implements OperatorProposalRepos
       .eq("id", proposalId)
       .eq("owner_user_id", actor.userId)
       .eq("status", "approved")
-      .select("*")
+      .select(OPERATOR_PROPOSAL_COLUMNS)
       .maybeSingle();
 
     if ((result as unknown as { error: unknown }).error) return failure((result as unknown as { error: unknown }).error as never);
@@ -227,7 +230,7 @@ export class SupabaseOperatorProposalRepository implements OperatorProposalRepos
         select: (cols: string) => unknown;
       };
     };
-    let builder: unknown = supabaseAny.from("operator_proposals").select("*");
+    let builder: unknown = supabaseAny.from("operator_proposals").select(OPERATOR_PROPOSAL_COLUMNS);
     builder = (builder as { eq: (c: string, v: unknown) => unknown }).eq("owner_user_id", actor.userId);
     if (filter?.localDate) {
       builder = (builder as { eq: (c: string, v: unknown) => unknown }).eq("local_date", filter.localDate);

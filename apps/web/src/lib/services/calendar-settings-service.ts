@@ -4,6 +4,7 @@ import {
   normalizeCalendarReminderMinutes,
 } from "@ega/domain";
 
+import { getVerifiedUserId } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import { encryptCalendarToken } from "@/lib/services/calendar-token-crypto";
 
@@ -116,9 +117,10 @@ async function resolveCalendarSettingsWriteClient(supabase?: SupabaseServerClien
 }
 
 async function requireAuthenticatedUserId(supabase: SupabaseServerClient) {
-  const { data, error } = await supabase.auth.getUser();
+  // Explicit verification, memoized only within this request (see auth-service).
+  const userId = await getVerifiedUserId({ supabase });
 
-  if (error || !data.user?.id) {
+  if (!userId) {
     return {
       errorMessage: "Sign in to manage Calendar settings.",
       userId: null,
@@ -127,7 +129,7 @@ async function requireAuthenticatedUserId(supabase: SupabaseServerClient) {
 
   return {
     errorMessage: null,
-    userId: data.user.id,
+    userId,
   };
 }
 

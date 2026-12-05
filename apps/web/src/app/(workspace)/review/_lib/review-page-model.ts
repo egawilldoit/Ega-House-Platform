@@ -1,3 +1,4 @@
+import { getCurrentUser } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import { getWeeklyReviewPageData } from "@/lib/services/weekly-review-page-service";
 import { getTodayIsoDate, getTodayIsoDateForTimezone, isIsoDate } from "@/lib/review-week";
@@ -7,8 +8,8 @@ export type ReviewSearchParams = { draft?: string; weekOf?: string };
 
 export async function getReviewPageModel(searchParams: ReviewSearchParams) {
   const supabase = await createClient();
-  const { data: authData } = await supabase.auth.getUser();
-  const ownerUserId = authData.user?.id ?? "";
+  const authUser = await getCurrentUser({ supabase });
+  const ownerUserId = authUser?.id ?? "";
   let todayIsoForSelection: string;
   let timezone = "UTC";
   try {

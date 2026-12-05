@@ -105,7 +105,10 @@ const getProjectIdentity = cache(async (slug: string) => {
   const user = await requireAuthenticatedUser({ supabase });
   const actor = createAuthenticatedActor(user.id);
   const repository = new SupabaseProjectsRepository(supabase);
-  const identityResult = await getProjectIdentityReadModel(actor, repository, slug.trim());
+  const [identityResult, areasResult] = await Promise.all([
+    getProjectIdentityReadModel(actor, repository, slug.trim()),
+    repository.listAreas(actor),
+  ]);
 
   if (!identityResult.ok) {
     throw new Error(identityResult.errorMessage);
@@ -114,8 +117,6 @@ const getProjectIdentity = cache(async (slug: string) => {
   if (!identityResult.data) {
     return null;
   }
-
-  const areasResult = await repository.listAreas(actor);
   if (!areasResult.ok) {
     throw new Error("Unable to load areas right now.");
   }
@@ -348,28 +349,30 @@ export default async function ProjectDetailPage({
     if (value) tabSearchParams.set(key, value);
   }
 
-  const selectedTaskResult = selectedTaskId ? await getTaskDrawerDetail(selectedTaskId) : null;
+  // Drawer reads and favourite lookups are independent (planning self-gates
+  // on task existence): one parallel group instead of eight sequential
+  // awaits. The found-only planning prop is preserved exactly below.
+  const [selectedTaskResult, drawerPlanning, subtasksResult, selectedTaskActivityPage, selectedTaskComments, selectedTaskAttachments, projectIsFavourite, selectedTaskIsFavourite] =
+    await Promise.all([
+      selectedTaskId ? getTaskDrawerDetail(selectedTaskId) : Promise.resolve(null),
+      selectedTaskId ? getTaskDrawerPlanning(selectedTaskId) : Promise.resolve(null),
+      selectedTaskId ? listTaskSubtasks(selectedTaskId) : Promise.resolve(null),
+      selectedTaskId
+        ? getTaskActivity(selectedTaskId, { limit: 8 })
+        : Promise.resolve({ items: [], hasMore: false }),
+      selectedTaskId
+        ? getTaskCommentThread(selectedTaskId)
+        : Promise.resolve({ comments: [], mentionCandidates: [], errorMessage: null }),
+      selectedTaskId
+        ? listTaskAttachments(selectedTaskId)
+        : Promise.resolve({ data: [], errorMessage: null }),
+      isFavorite("project", project.id),
+      selectedTaskId ? isFavorite("task", selectedTaskId) : Promise.resolve(false),
+    ]);
   const selectedTask = selectedTaskResult?.kind === "found" ? selectedTaskResult.task : null;
-  const selectedTaskPlanning = selectedTask
-    ? await getTaskDrawerPlanning(selectedTask.id)
-    : null;
-  const selectedTaskSubtasks = selectedTaskId
-    ? (await listTaskSubtasks(selectedTaskId)).data ?? []
-    : [];
-  const selectedTaskActivityPage = selectedTaskId
-    ? await getTaskActivity(selectedTaskId, { limit: 8 })
-    : { items: [], hasMore: false };
+  const selectedTaskPlanning = selectedTask ? drawerPlanning : null;
+  const selectedTaskSubtasks = subtasksResult?.data ?? [];
   const selectedTaskActivity = selectedTaskActivityPage.items;
-  const selectedTaskComments = selectedTaskId
-    ? await getTaskCommentThread(selectedTaskId)
-    : { comments: [], mentionCandidates: [], errorMessage: null };
-  const selectedTaskAttachments = selectedTaskId
-    ? await listTaskAttachments(selectedTaskId)
-    : { data: [], errorMessage: null };
-  const projectIsFavourite = await isFavorite("project", project.id);
-  const selectedTaskIsFavourite = selectedTaskId
-    ? await isFavorite("task", selectedTaskId)
-    : false;
 
   const filteredTasks = applyTaskListQuery(
     activeTasks.filter((task) => {

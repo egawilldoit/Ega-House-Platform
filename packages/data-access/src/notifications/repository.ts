@@ -26,6 +26,17 @@ import { sanitizeSupabaseError } from "../supabase/errors";
 const REMINDER_LEASE_MS = 5 * 60 * 1000;
 const DELIVERY_LEASE_MS = 5 * 60 * 1000;
 
+const NOTIFICATION_COLUMNS =
+  "id, owner_user_id, type, title, body, target_type, target_id, idempotency_key, read_at, opened_at, created_at, updated_at";
+const DEVICE_COLUMNS =
+  "id, owner_user_id, installation_id, platform, provider, provider_token, is_active, last_seen_at, invalidated_at, created_at, updated_at";
+const DELIVERY_COLUMNS =
+  "id, notification_id, owner_user_id, channel, device_id, provider, status, provider_message_id, attempt_count, next_attempt_at, last_error_code, last_error_reason, provider_accepted_at, failed_at, created_at, updated_at";
+const PREFERENCE_COLUMNS =
+  "id, owner_user_id, notification_type, push_enabled, email_enabled, created_at";
+const SETTINGS_COLUMNS =
+  "owner_user_id, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at";
+
 function isMissingNotificationSettingsTable(error: unknown): boolean {
   const candidate = error as { code?: unknown; message?: unknown } | null;
   const code = typeof candidate?.code === "string" ? candidate.code : "";
@@ -169,7 +180,7 @@ export class SupabaseNotificationRepository implements NotificationRepository {
     const insert = await this.supabase
       .from("notifications")
       .insert(payload as never)
-      .select("*")
+      .select(NOTIFICATION_COLUMNS)
       .maybeSingle();
 
     if (!insert.error && insert.data) {
@@ -183,7 +194,7 @@ export class SupabaseNotificationRepository implements NotificationRepository {
     if (insert.error && insert.error.code === "23505") {
       const existing = await this.supabase
         .from("notifications")
-        .select("*")
+        .select(NOTIFICATION_COLUMNS)
         .eq("owner_user_id", actor.userId)
         .eq("idempotency_key", input.idempotencyKey)
         .maybeSingle();
@@ -206,7 +217,7 @@ export class SupabaseNotificationRepository implements NotificationRepository {
   ): Promise<RepositoryResult<NotificationRecord | null>> {
     const result = await this.supabase
       .from("notifications")
-      .select("*")
+      .select(NOTIFICATION_COLUMNS)
       .eq("id", notificationId)
       .eq("owner_user_id", actor.userId)
       .maybeSingle();
@@ -222,7 +233,7 @@ export class SupabaseNotificationRepository implements NotificationRepository {
     const limit = query.limit ?? 25;
     let req = this.supabase
       .from("notifications")
-      .select("*")
+      .select(NOTIFICATION_COLUMNS)
       .eq("owner_user_id", actor.userId)
       .order("created_at", { ascending: false })
       .limit(limit + 1);
@@ -266,7 +277,7 @@ export class SupabaseNotificationRepository implements NotificationRepository {
       .update({ read_at: nowIso, updated_at: nowIso } as never)
       .eq("id", notificationId)
       .eq("owner_user_id", actor.userId)
-      .select("*")
+      .select(NOTIFICATION_COLUMNS)
       .maybeSingle();
     if (result.error) return failure(result.error);
     if (!result.data) return { ok: true, value: null };
@@ -294,7 +305,7 @@ export class SupabaseNotificationRepository implements NotificationRepository {
       .update(patch as never)
       .eq("id", notificationId)
       .eq("owner_user_id", actor.userId)
-      .select("*")
+      .select(NOTIFICATION_COLUMNS)
       .maybeSingle();
     if (result.error) return failure(result.error);
     if (!result.data) return { ok: true, value: null };
@@ -348,7 +359,7 @@ export class SupabaseNotificationDeviceRepository implements NotificationDeviceR
   ): Promise<RepositoryResult<NotificationDeviceRecord | null>> {
     const result = await this.supabase
       .from("notification_devices")
-      .select("*")
+      .select(DEVICE_COLUMNS)
       .eq("installation_id", installationId)
       .eq("owner_user_id", actor.userId)
       .maybeSingle();
@@ -367,7 +378,7 @@ export class SupabaseNotificationDeviceRepository implements NotificationDeviceR
       .update({ is_active: false, invalidated_at: nowIso, updated_at: nowIso } as never)
       .eq("installation_id", installationId)
       .eq("owner_user_id", actor.userId)
-      .select("*")
+      .select(DEVICE_COLUMNS)
       .maybeSingle();
     if (result.error) return failure(result.error);
     if (!result.data) return { ok: true, value: null };
@@ -377,7 +388,7 @@ export class SupabaseNotificationDeviceRepository implements NotificationDeviceR
   async listActiveDevices(actor: AuthenticatedActor): Promise<RepositoryResult<NotificationDeviceRecord[]>> {
     const result = await this.supabase
       .from("notification_devices")
-      .select("*")
+      .select(DEVICE_COLUMNS)
       .eq("owner_user_id", actor.userId)
       .eq("is_active", true)
       .order("last_seen_at", { ascending: false });
@@ -427,7 +438,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
       if (d.lastErrorCode !== undefined) row.last_error_code = d.lastErrorCode;
       if (d.lastErrorReason !== undefined) row.last_error_reason = d.lastErrorReason;
 
-      const insert = await this.supabase.from("notification_deliveries").insert(row as never).select("*").maybeSingle();
+      const insert = await this.supabase.from("notification_deliveries").insert(row as never).select(DELIVERY_COLUMNS).maybeSingle();
       if (!insert.error && insert.data) {
         created.push(mapDelivery(asRow(insert.data)));
         continue;
@@ -436,7 +447,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
         // Already exists — fetch that specific delivery.
         let q = this.supabase
           .from("notification_deliveries")
-          .select("*")
+          .select(DELIVERY_COLUMNS)
           .eq("notification_id", input.notificationId)
           .eq("owner_user_id", actor.userId)
           .eq("channel", d.channel);
@@ -458,7 +469,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
     // Queued and retry_scheduled
     const queued = await this.supabase
       .from("notification_deliveries")
-      .select("*")
+      .select(DELIVERY_COLUMNS)
       .in("status", ["queued", "retry_scheduled"])
       .or(`next_attempt_at.is.null,next_attempt_at.lte.${query.nowIso}`)
       .order("created_at", { ascending: true })
@@ -480,7 +491,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
     // Also include stale sending (lease expired)
     const staleSending = await this.supabase
       .from("notification_deliveries")
-      .select("*")
+      .select(DELIVERY_COLUMNS)
       .eq("status", "sending")
       .lt("updated_at", leaseCutoff)
       .order("updated_at", { ascending: true })
@@ -509,7 +520,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
   ): Promise<RepositoryResult<NotificationDeliveryRecord[]>> {
     const result = await this.supabase
       .from("notification_deliveries")
-      .select("*")
+      .select(DELIVERY_COLUMNS)
       .eq("notification_id", notificationId)
       .eq("owner_user_id", actor.userId);
     if (result.error) return failure(result.error);
@@ -536,7 +547,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
       .from("notification_deliveries")
       .update(dbPatch as never)
       .eq("id", deliveryId)
-      .select("*")
+      .select(DELIVERY_COLUMNS)
       .maybeSingle();
     if (result.error) return failure(result.error);
     if (!result.data) return { ok: true, value: null };
@@ -552,7 +563,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
       .update({ status: "sending", updated_at: nowIso } as never)
       .eq("id", deliveryId)
       .in("status", ["queued", "retry_scheduled"])
-      .select("*")
+      .select(DELIVERY_COLUMNS)
       .maybeSingle();
     if (result.error) return failure(result.error);
     if (result.data) return { ok: true, value: mapDelivery(asRow(result.data)) };
@@ -564,7 +575,7 @@ export class SupabaseNotificationDeliveryRepository implements NotificationDeliv
       .eq("id", deliveryId)
       .eq("status", "sending")
       .lt("updated_at", leaseCutoff)
-      .select("*")
+      .select(DELIVERY_COLUMNS)
       .maybeSingle();
     if (result.error) return failure(result.error);
     if (!result.data) return { ok: true, value: null };
@@ -578,7 +589,7 @@ export class SupabaseNotificationPreferenceRepository implements NotificationPre
   async listPreferences(actor: AuthenticatedActor): Promise<RepositoryResult<NotificationPreferenceRecord[]>> {
     const result = await this.supabase
       .from("notification_preferences")
-      .select("*")
+      .select(PREFERENCE_COLUMNS)
       .eq("owner_user_id", actor.userId);
     if (result.error) return failure(result.error);
     return { ok: true, value: asRows(result.data).map(mapPreference) };
@@ -590,7 +601,7 @@ export class SupabaseNotificationPreferenceRepository implements NotificationPre
   ): Promise<RepositoryResult<NotificationPreferenceRecord>> {
     const existing = await this.supabase
       .from("notification_preferences")
-      .select("*")
+      .select(PREFERENCE_COLUMNS)
       .eq("owner_user_id", actor.userId)
       .eq("notification_type", input.notificationType)
       .maybeSingle();
@@ -606,7 +617,7 @@ export class SupabaseNotificationPreferenceRepository implements NotificationPre
         .from("notification_preferences")
         .update(patch as never)
         .eq("id", String((existing.data as Row).id))
-        .select("*")
+        .select(PREFERENCE_COLUMNS)
         .maybeSingle();
       if (upd.error) return failure(upd.error);
       if (!upd.data) return failure({ message: "Preference update returned no data" });
@@ -622,7 +633,7 @@ export class SupabaseNotificationPreferenceRepository implements NotificationPre
     const inserted = await this.supabase
       .from("notification_preferences")
       .insert(insertPayload as never)
-      .select("*")
+      .select(PREFERENCE_COLUMNS)
       .maybeSingle();
     if (inserted.error) return failure(inserted.error);
     if (!inserted.data) return failure({ message: "Preference insert returned no data" });
@@ -638,7 +649,7 @@ export class SupabaseNotificationSettingsRepository implements NotificationSetti
   ): Promise<RepositoryResult<NotificationSettingsRecord | null>> {
     const result = await this.supabase
       .from("notification_settings")
-      .select("*")
+      .select(SETTINGS_COLUMNS)
       .eq("owner_user_id", actor.userId)
       .maybeSingle();
     if (result.error) {
@@ -698,7 +709,7 @@ export class SupabaseNotificationSettingsRepository implements NotificationSetti
       .from("notification_settings")
       .update(dbPatch as never)
       .eq("owner_user_id", actor.userId)
-      .select("*")
+      .select(SETTINGS_COLUMNS)
       .maybeSingle();
     if (update.error) return settingsFailure(update.error);
     if (update.data) return { ok: true, value: mapSettings(asRow(update.data)) };
@@ -716,7 +727,7 @@ export class SupabaseNotificationSettingsRepository implements NotificationSetti
     const insert = await this.supabase
       .from("notification_settings")
       .insert(insertRow as never)
-      .select("*")
+      .select(SETTINGS_COLUMNS)
       .maybeSingle();
     if (!insert.error && insert.data) {
       return { ok: true, value: mapSettings(asRow(insert.data)) };
@@ -726,7 +737,7 @@ export class SupabaseNotificationSettingsRepository implements NotificationSetti
         .from("notification_settings")
         .update(dbPatch as never)
         .eq("owner_user_id", actor.userId)
-        .select("*")
+        .select(SETTINGS_COLUMNS)
         .maybeSingle();
       if (retry.error) return settingsFailure(retry.error);
       if (!retry.data) return failure({ message: "Settings patch retry returned no row" });

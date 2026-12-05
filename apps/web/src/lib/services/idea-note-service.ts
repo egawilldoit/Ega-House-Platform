@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { getVerifiedUserId } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import type { Tables, TablesUpdate } from "@/lib/supabase/database.types";
 import {
@@ -132,9 +133,7 @@ async function getAuthenticatedUserId(supabase: SupabaseServerClient): Promise<s
     return null;
   }
   try {
-    const { data, error } = await (supabase as unknown as { auth: { getUser: () => Promise<{ data: { user?: { id?: string } } | null; error: unknown }> } }).auth.getUser();
-    if (error) return null;
-    return (data as unknown as { user?: { id?: string } } | null)?.user?.id ?? null;
+    return await getVerifiedUserId({ supabase });
   } catch {
     return null;
   }

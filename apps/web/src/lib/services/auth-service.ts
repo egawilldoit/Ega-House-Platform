@@ -46,12 +46,28 @@ export function toAuthenticatedIdentity(user: User): AuthenticatedIdentity {
  */
 const getRequestUser = cache(async (): Promise<User | null> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data, error } = await supabase.auth.getUser();
 
-  return user;
+  return error ? null : data.user;
 });
+
+/**
+ * Verified user for one specific (already-resolved) client instance.
+ *
+ * Keyed by client identity: `createClient()` is itself request-memoized, so
+ * every service that resolved the default client in this request shares this
+ * entry and pays one `auth.getUser()` round trip total. An injected client
+ * (tests, explicit callers) resolves against that client exactly as before.
+ * A verification error fails closed to `null`, matching every caller that
+ * previously treated `error` as unauthenticated.
+ */
+const getUserForClient = cache(
+  async (supabase: SupabaseServerClient): Promise<User | null> => {
+    const { data, error } = await supabase.auth.getUser();
+
+    return error ? null : data.user;
+  },
+);
 
 export async function getCurrentUser(options?: AuthServiceOptions): Promise<User | null> {
   // Callers/tests that inject a client keep resolving against that client; the
@@ -60,11 +76,16 @@ export async function getCurrentUser(options?: AuthServiceOptions): Promise<User
     return getRequestUser();
   }
 
-  const {
-    data: { user },
-  } = await options.supabase.auth.getUser();
+  return getUserForClient(options.supabase);
+}
 
-  return user;
+/** Verified user id for the current request, or `null` when unauthenticated. */
+export async function getVerifiedUserId(
+  options?: AuthServiceOptions,
+): Promise<string | null> {
+  const user = await getCurrentUser(options);
+
+  return user?.id ?? null;
 }
 
 export async function getCurrentIdentity(

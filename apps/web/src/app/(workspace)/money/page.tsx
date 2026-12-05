@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import {
   createAuthenticatedActor,
@@ -14,9 +15,6 @@ import {
   listMoneyRolloverBridges,
   listMovements,
   type MoneyMovementTotals,
-  type MoneyPeriodSpending,
-  type MoneyRolloverBridgeRecord,
-  type MoneyRolloverPreview,
   type MoneyState,
   type MoneyWorkbook,
 } from "@ega/application";
@@ -91,6 +89,165 @@ type Props = {
   }>;
 };
 
+type MoneyClient = Awaited<ReturnType<typeof createClient>>;
+type MoneyActor = ReturnType<typeof createAuthenticatedActor>;
+
+/**
+ * Plan-tab budget/caps panels. Streamed behind <Suspense> in the page so the
+ * heading and period section render without waiting for these reads; the
+ * reads themselves (and their per-read fallbacks) are unchanged from the
+ * previous in-page awaits, now running as one parallel group instead of the
+ * old sequential preferences-then-summary tail.
+ */
+async function PlanBudgetPanels({
+  actor,
+  client,
+  period,
+  timezone,
+  localToday,
+  timeContextFailed,
+}: {
+  actor: MoneyActor;
+  client: MoneyClient;
+  period: MoneyState["period"];
+  timezone: string;
+  localToday: string;
+  timeContextFailed: boolean;
+}) {
+  const [budgetResult, spendingResult, coffeeUsageResult, prefsState, summaryResult] =
+    await Promise.all([
+      period
+        ? getMoneyBudgetPlan(
+            actor,
+            {
+              budgets: new SupabaseMoneyBudgetRepository(client),
+              periods: new SupabaseMoneyPeriodRepository(client),
+            },
+            { periodStartDate: period.startDate, periodEndDate: period.endDate },
+          ).catch(() => null)
+        : Promise.resolve(null),
+      period
+        ? getMoneyPeriodSpending(
+            actor,
+            new SupabaseExpenseRepository(client),
+            {
+              periodStartDate: period.startDate,
+              periodEndDate: period.endDate,
+              timezone: period.timezone,
+            },
+          ).catch(() => null)
+        : Promise.resolve(null),
+      period
+        ? getMoneyCoffeeVisitUsage(
+            actor,
+            new SupabaseMoneyCoffeeRepository(client),
+            { from: period.startDate, to: period.endDate },
+          ).catch(() => null)
+        : Promise.resolve(null),
+      getWebUserPreferencesState().catch(() => null),
+      // A time-context outage makes the summary cutoff ambiguous; report the
+      // summary as unavailable rather than presenting a default-timezone total.
+      timeContextFailed
+        ? Promise.resolve(null)
+        : getExpenseSummary(
+            actor,
+            new SupabaseExpenseRepository(client),
+            { localDate: localToday, timezone },
+          ).catch(() => null),
+    ]);
+  const caps = prefsState?.preferences.categoryCaps ?? {};
+  const summary = summaryResult?.ok ? summaryResult.data : null;
+  const periodSpending = spendingResult?.ok ? spendingResult.data : null;
+
+  return (
+    <>
+      <MoneyBudgetPlanPanel
+        period={period}
+        budget={budgetResult}
+        spending={periodSpending}
+        coffeeUsage={coffeeUsageResult}
+        action={saveBudgetPlanAction}
+      />
+      <MoneyCapsPanel summary={summary} caps={caps} action={saveCategoryCapsAction} />
+      <details className="mt-6 rounded border border-ega-border p-3">
+        <summary className="cursor-pointer text-[length:var(--text-body)] font-semibold">
+          Spending summaries
+        </summary>
+        <MoneyRecordedSpendingPanel summary={summary} />
+      </details>
+    </>
+  );
+}
+
+/**
+ * Plan-tab rollover/variance panels. Streamed behind <Suspense> like the
+ * budget panels; bridge and preview reads keep their previous gates and
+ * per-read fallbacks.
+ */
+async function PlanRolloverPanels({
+  actor,
+  client,
+  period,
+  persistedTimezone,
+  now,
+}: {
+  actor: MoneyActor;
+  client: MoneyClient;
+  period: NonNullable<MoneyState["period"]>;
+  persistedTimezone: string | null;
+  now: Date;
+}) {
+  const [bridges, preview] = await Promise.all([
+    listMoneyRolloverBridges(
+      actor, new SupabaseMoneyRolloverRepository(client), period.id,
+    ).catch(() => null),
+    period.lifecycle === "ended" || period.lifecycle === "superseded" ||
+    period.lifecycle === "tracking"
+      ? getMoneyRolloverPreviewForPeriod(
+          actor,
+          {
+            repository: new SupabaseMoneyRolloverRepository(client),
+            obligations: new SupabaseObligationRepository(client),
+          },
+          period.id,
+          { now, timezone: persistedTimezone },
+        ).catch(() => null)
+      : null,
+  ]);
+  const rolloverPreview = preview?.ok ? preview.data : null;
+  const rolloverPreviewError = preview && !preview.ok ? preview.errorMessage : null;
+  const rolloverBridges = bridges?.ok ? bridges.data.bridges : null;
+  const rolloverBridgesTruncated = bridges?.ok ? bridges.data.truncated : false;
+  const rolloverBridgesError = bridges?.ok
+    ? null
+    : "Historical correction variances could not be loaded right now.";
+  const lifecycle = period.lifecycle;
+
+  return (
+    <>
+      <MoneyRolloverVariancePanel
+        bridges={rolloverBridges}
+        truncated={rolloverBridgesTruncated}
+        unavailableReason={rolloverBridgesError}
+      />
+      {(lifecycle === "tracking" ||
+        lifecycle === "superseded" ||
+        lifecycle === "ended") ? (
+        <MoneyRolloverPanel
+          preview={rolloverPreview}
+          previewUnavailableReason={rolloverPreviewError}
+          action={rolloverMoneyPeriodAction}
+        />
+      ) : (
+        <p className="mt-3 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+          This period is {lifecycle?.replaceAll("_", " ")}. Continue from its successor;
+          historical corrections remain visible above.
+        </p>
+      )}
+    </>
+  );
+}
+
 export default async function MoneyPage({ searchParams }: Props) {
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/money");
@@ -110,25 +267,19 @@ export default async function MoneyPage({ searchParams }: Props) {
   const actor = createAuthenticatedActor(user.id);
   let moneyState: MoneyState | null = null;
   let periodSelection: Pick<MoneyState, "period" | "history"> | null = null;
-  let budgetResult: Awaited<ReturnType<typeof getMoneyBudgetPlan>> | null = null;
-  let periodSpending: MoneyPeriodSpending | null = null;
-  let coffeeUsageResult: Awaited<ReturnType<typeof getMoneyCoffeeVisitUsage>> | null = null;
   let movements: MoneyLedgerRow[] | null = null;
   let movementTotals: MoneyMovementTotals | null = null;
   let totalsUnavailable = false;
   let movementsHasMore = false;
   let reserveResult: Awaited<ReturnType<typeof getCurrentMoneyReserves>> | null = null;
   let workbook: MoneyWorkbook | null = null;
-  let rolloverPreview: MoneyRolloverPreview | null = null;
-  let rolloverPreviewError: string | null = null;
-  let rolloverBridges: readonly MoneyRolloverBridgeRecord[] | null = null;
-  let rolloverBridgesTruncated = false;
-  let rolloverBridgesError: string | null = null;
   let timezone: string = MONEY_DEFAULT_TIMEZONE;
+  let persistedTimezone: string | null = null;
   let timeContextFailed = false;
   const now = new Date();
   try {
     const time = await getWebTimeContext();
+    persistedTimezone = time.persistedTimezone;
     timezone = time.persistedTimezone ?? MONEY_DEFAULT_TIMEZONE;
     const periods = new SupabaseMoneyPeriodRepository(client);
     if (tab === "ledger") {
@@ -199,64 +350,10 @@ export default async function MoneyPage({ searchParams }: Props) {
       reserveResult = reserve;
       workbook = trends;
     }
-    if (tab === "plan" && moneyState?.period) {
-      const period = moneyState.period;
-      // Budget consumption follows the period; advisory caps follow the month.
-      const [budget, spending, coffee, bridges, preview] = await Promise.all([
-        getMoneyBudgetPlan(
-          actor,
-          {
-            budgets: new SupabaseMoneyBudgetRepository(client),
-            periods: new SupabaseMoneyPeriodRepository(client),
-          },
-          { periodStartDate: period.startDate, periodEndDate: period.endDate },
-        ).catch(() => null),
-        getMoneyPeriodSpending(
-          actor,
-          new SupabaseExpenseRepository(client),
-          {
-            periodStartDate: period.startDate,
-            periodEndDate: period.endDate,
-            timezone: period.timezone,
-          },
-        ).catch(() => null),
-        getMoneyCoffeeVisitUsage(
-          actor,
-          new SupabaseMoneyCoffeeRepository(client),
-          { from: period.startDate, to: period.endDate },
-        ).catch(() => null),
-        listMoneyRolloverBridges(
-          actor, new SupabaseMoneyRolloverRepository(client), period.id,
-        ).catch(() => null),
-        period.lifecycle === "ended" || period.lifecycle === "superseded" ||
-        period.lifecycle === "tracking"
-          ? getMoneyRolloverPreviewForPeriod(
-              actor,
-              {
-                repository: new SupabaseMoneyRolloverRepository(client),
-                obligations: new SupabaseObligationRepository(client),
-              },
-              period.id,
-              { now, timezone: time.persistedTimezone },
-            ).catch(() => null)
-          : null,
-      ]);
-      budgetResult = budget;
-      periodSpending = spending?.ok ? spending.data : null;
-      coffeeUsageResult = coffee;
-      rolloverPreview = preview?.ok ? preview.data : null;
-      rolloverPreviewError = preview && !preview.ok ? preview.errorMessage : null;
-      rolloverBridges = bridges?.ok ? bridges.data.bridges : null;
-      rolloverBridgesTruncated = bridges?.ok ? bridges.data.truncated : false;
-      rolloverBridgesError = bridges?.ok
-        ? null
-        : "Historical correction variances could not be loaded right now.";
-    }
+    // Plan-tab budget/rollover reads live in the streamed PlanBudgetPanels /
+    // PlanRolloverPanels sections below; they no longer block this await.
   } catch {
     moneyState = null;
-    budgetResult = null;
-    periodSpending = null;
-    coffeeUsageResult = null;
     movements = null;
     movementTotals = null;
     totalsUnavailable = true;
@@ -265,21 +362,7 @@ export default async function MoneyPage({ searchParams }: Props) {
     timeContextFailed = true;
   }
 
-  // Monthly caps are advisory progress targets in owner preferences.
-  const prefsState = tab === "plan" ? await getWebUserPreferencesState().catch(() => null) : null;
-  const caps = prefsState?.preferences.categoryCaps ?? {};
-  // A time-context outage makes the summary cutoff ambiguous; report the
-  // summary as unavailable rather than presenting a default-timezone total.
   const localToday = getLocalDateInTimezone(now, timezone);
-  const summaryResult = tab !== "plan" || timeContextFailed
-    ? null
-    : await getExpenseSummary(
-        createAuthenticatedActor(user.id),
-        new SupabaseExpenseRepository(client),
-        { localDate: localToday, timezone },
-      ).catch(() => null);
-  const summary = summaryResult?.ok ? summaryResult.data : null;
-  const lifecycle = moneyState?.period?.lifecycle ?? null;
   const trackingPeriod =
     periodSelection?.history.find((entry) => entry.lifecycle === "tracking") ??
     (periodSelection?.period?.lifecycle === "tracking" ? periodSelection.period : null);
@@ -406,20 +489,16 @@ export default async function MoneyPage({ searchParams }: Props) {
             <h2 id="money-budget-heading" className="text-[length:var(--text-section)] font-semibold">
               Budget and advisory caps
             </h2>
-            <MoneyBudgetPlanPanel
-              period={moneyState?.period ?? null}
-              budget={budgetResult}
-              spending={periodSpending}
-              coffeeUsage={coffeeUsageResult}
-              action={saveBudgetPlanAction}
-            />
-            <MoneyCapsPanel summary={summary} caps={caps} action={saveCategoryCapsAction} />
-            <details className="mt-6 rounded border border-ega-border p-3">
-              <summary className="cursor-pointer text-[length:var(--text-body)] font-semibold">
-                Spending summaries
-              </summary>
-              <MoneyRecordedSpendingPanel summary={summary} />
-            </details>
+            <Suspense fallback={null}>
+              <PlanBudgetPanels
+                actor={actor}
+                client={client}
+                period={moneyState?.period ?? null}
+                timezone={timezone}
+                localToday={localToday}
+                timeContextFailed={timeContextFailed}
+              />
+            </Suspense>
           </section>
 
           <section id="money-period" aria-labelledby="money-period-area-heading" className="mt-6">
@@ -481,25 +560,15 @@ export default async function MoneyPage({ searchParams }: Props) {
           <h2 id="money-rollover-area-heading" className="text-[length:var(--text-section)] font-semibold">
             Finalize, roll over and audit
           </h2>
-          <MoneyRolloverVariancePanel
-            bridges={rolloverBridges}
-            truncated={rolloverBridgesTruncated}
-            unavailableReason={rolloverBridgesError}
-          />
-          {(lifecycle === "tracking" ||
-            lifecycle === "superseded" ||
-            lifecycle === "ended") ? (
-            <MoneyRolloverPanel
-              preview={rolloverPreview}
-              previewUnavailableReason={rolloverPreviewError}
-              action={rolloverMoneyPeriodAction}
+          <Suspense fallback={null}>
+            <PlanRolloverPanels
+              actor={actor}
+              client={client}
+              period={moneyState.period}
+              persistedTimezone={persistedTimezone}
+              now={now}
             />
-          ) : (
-            <p className="mt-3 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-              This period is {lifecycle?.replaceAll("_", " ")}. Continue from its successor;
-              historical corrections remain visible above.
-            </p>
-          )}
+          </Suspense>
         </section>
       ) : null}
 

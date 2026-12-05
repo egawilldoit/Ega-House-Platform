@@ -1,3 +1,4 @@
+import { getVerifiedUserId } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import type { TablesUpdate } from "@/lib/supabase/database.types";
 import {
@@ -365,8 +366,7 @@ export async function archiveTaskSafely(
   }
 
   const nowIso = getNowIso(options);
-  const userResult = await supabase.auth.getUser();
-  const archivedBy = userResult.error ? null : userResult.data.user?.id ?? null;
+  const archivedBy = await getVerifiedUserId({ supabase });
 
   return updateTaskWorkflowFields(
     normalizedTaskId,
@@ -453,8 +453,7 @@ export async function archiveCompletedTasksSafely(
   }
 
   const nowIso = getNowIso(options);
-  const userResult = await supabase.auth.getUser();
-  const archivedBy = userResult.error ? null : userResult.data.user?.id ?? null;
+  const archivedBy = await getVerifiedUserId({ supabase });
   const archiveResult = await supabase
     .from("tasks")
     .update({
