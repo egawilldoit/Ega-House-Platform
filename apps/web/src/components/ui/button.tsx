@@ -41,7 +41,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       className={cn(
         variantClasses[variant],
         sizeClasses[size],
-        "rounded-[var(--radius-sm)] font-medium transition-[background-color,border-color,color] duration-[var(--duration-fast)] disabled:cursor-not-allowed disabled:opacity-40",
+        "rounded-full font-medium transition-[background-color,border-color,color] duration-[var(--duration-fast)] disabled:cursor-not-allowed disabled:opacity-40",
         className,
       )}
       {...props}
