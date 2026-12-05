@@ -111,6 +111,7 @@ type MockState = {
   rpcs: Array<{ fn: string; args: unknown }>;
   /** Test-only hook: simulate a concurrent write between read and update. */
   beforeSessionRead?: (() => void) | null;
+  beforeTaskUpdate?: (() => void) | null;
 };
 
 function applyFilters<T extends Record<string, unknown>>(
@@ -143,6 +144,10 @@ function executeRows(
   mutation: Record<string, unknown> | null,
 ) {
   if (table === "tasks") {
+    if (mutation) {
+      state.beforeTaskUpdate?.();
+      state.beforeTaskUpdate = null;
+    }
     const rows = applyFilters(state.tasks as unknown as Array<Record<string, unknown>>, filters);
     if (mutation) {
       for (const row of rows) {
@@ -378,6 +383,28 @@ test("cancel and archive reports a conflict when completion wins the race", asyn
   assert.equal(state.tasks[0].status, "done");
   assert.equal(state.tasks[0].archived_at, null);
   assert.equal(state.rpcs.length, 0);
+});
+
+test("restoring canceled work cannot overwrite concurrent completion", async () => {
+  const { supabase, state } = createMockSupabase([
+    task("task-1", "canceled", "2026-04-25T12:00:00.000Z"),
+  ]);
+  state.beforeTaskUpdate = () => {
+    state.tasks[0].status = "done";
+    state.tasks[0].updated_at = "2026-04-25T13:05:00.000Z";
+  };
+
+  const result = await unarchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(
+    result.errorMessage,
+    "This task changed since you opened it. Restore was not applied. Reload and try again.",
+  );
+  assert.equal(state.tasks[0].status, "done");
+  assert.equal(state.tasks[0].archived_at, "2026-04-25T12:00:00.000Z");
 });
 
 test("restoring a canceled task returns it to active work", async () => {

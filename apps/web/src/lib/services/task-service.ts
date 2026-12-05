@@ -2155,7 +2155,7 @@ export async function updateTaskArchiveState(
 
   const { data: task, error: taskError } = await supabase
     .from("tasks")
-    .select("id, owner_user_id, archived_at, status")
+    .select("id, owner_user_id, archived_at, status, updated_at")
     .eq("id", normalizedTaskId)
     .maybeSingle();
 
@@ -2196,8 +2196,9 @@ export async function updateTaskArchiveState(
   // to the active queue, which is neither a restore nor a cancel.
   const restoringCanceled =
     !archived && task.status === "canceled";
+  const expectedUpdatedAt = String(task.updated_at ?? "").trim();
 
-  const { error } = await supabase
+  let updateQuery = supabase
     .from("tasks")
     .update({
       archived_at: archived ? updatedAtIso : null,
@@ -2209,9 +2210,25 @@ export async function updateTaskArchiveState(
       updated_at: updatedAtIso,
     })
     .eq("id", normalizedTaskId);
+  // The read eligibility check is only a snapshot: pin the status reset to the
+  // version that was checked so a concurrent completion is never overwritten.
+  if (restoringCanceled && expectedUpdatedAt) {
+    updateQuery = updateQuery.eq("updated_at", expectedUpdatedAt);
+  }
+  const { data: updated, error } = await updateQuery
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     return { errorMessage: "Unable to update task archive right now." };
+  }
+
+  if (!updated) {
+    return {
+      errorMessage: restoringCanceled
+        ? "This task changed since you opened it. Restore was not applied. Reload and try again."
+        : "Unable to update task archive right now.",
+    };
   }
 
   await enqueueCalendarSyncJob(
