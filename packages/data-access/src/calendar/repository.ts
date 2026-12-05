@@ -168,6 +168,9 @@ const RUN_COLUMNS =
 const MAPPING_COLUMNS =
   "id, owner_user_id, task_id, destination_key, google_account_subject, google_account_email, calendar_id, event_id, generation, status, metadata_verified, payload_hash, last_synced_at, updated_at";
 
+const CONNECTION_COLUMNS =
+  "owner_user_id, google_account_subject, google_account_email, calendar_id, access_token_encrypted, refresh_token_encrypted, token_expires_at, connected_at, disconnected_at, reconnect_required_at, updated_at";
+
 // calendar_sync_commit_scan_page reads snake_case JSON keys from p_items and
 // p_jobs. Keep that dialect at the adapter boundary so application drafts stay
 // camelCase and a missing key can never become a NULL task_id in SQL.
@@ -221,7 +224,7 @@ export class SupabaseCalendarSyncRepository implements CalendarSyncRepository {
   ): Promise<RepositoryResult<CalendarConnectionRecord | null>> {
     let query = this.supabase
       .from("calendar_integration_settings")
-      .select("*")
+      .select(CONNECTION_COLUMNS)
       .eq("provider", "google")
       .order("updated_at", { ascending: false })
       .limit(1);
@@ -240,7 +243,7 @@ export class SupabaseCalendarSyncRepository implements CalendarSyncRepository {
   ): Promise<RepositoryResult<CalendarConnectionRecord | null>> {
     const result = await this.supabase
       .from("calendar_integration_settings")
-      .select("*")
+      .select(CONNECTION_COLUMNS)
       .eq("owner_user_id", ownerUserId)
       .eq("provider", "google")
       .maybeSingle();

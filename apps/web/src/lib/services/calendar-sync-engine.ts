@@ -12,6 +12,7 @@ import {
   SupabaseCalendarSyncRepository,
 } from "@ega/data-access";
 
+import { getCurrentUser } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
@@ -59,9 +60,9 @@ function buildDependencies(
 async function resolveActor(
   supabase: SupabaseServerClient,
 ): Promise<AuthenticatedActor | null> {
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user?.id) return null;
-  return { userId: data.user.id };
+  const user = await getCurrentUser({ supabase });
+  if (!user?.id) return null;
+  return { userId: user.id };
 }
 
 export async function getWebCalendarSyncStatus(origin: string) {

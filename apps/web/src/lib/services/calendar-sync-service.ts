@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getVerifiedUserId } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import { getCalendarIntegrationSecretSnapshotForOwner } from "@/lib/services/calendar-settings-service";
 import {
@@ -139,12 +140,7 @@ async function getAuthenticatedUserId(supabase: SupabaseServerClient) {
     return null;
   }
 
-  const { data, error } = await supabase.auth.getUser();
-  if (error) {
-    return null;
-  }
-
-  return data.user?.id ?? null;
+  return getVerifiedUserId({ supabase });
 }
 
 export async function enqueueCalendarSyncJob(

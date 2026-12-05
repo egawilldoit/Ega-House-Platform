@@ -37,20 +37,36 @@ export function toAuthenticatedIdentity(user: User): AuthenticatedIdentity {
 }
 
 /**
+ * Verified user for one specific (already-resolved) client instance.
+ *
+ * Keyed by client identity: `createClient()` is itself request-memoized, so
+ * every service that resolved the default client in this request shares this
+ * entry and pays one `auth.getUser()` round trip total. An injected client
+ * (tests, explicit callers) resolves against that client exactly as before.
+ * A verification error fails closed to `null`, matching every caller that
+ * previously treated `error` as unauthenticated. This is the single
+ * `auth.getUser()` call site in this module.
+ */
+const getUserForClient = cache(
+  async (supabase: SupabaseServerClient): Promise<User | null> => {
+    const { data, error } = await supabase.auth.getUser();
+
+    return error ? null : data.user;
+  },
+);
+
+/**
  * Verified identity for the current request.
  *
- * `auth.getUser()` is a round trip to Supabase Auth. Without an injected client,
- * every caller in one request now shares a single verification instead of
- * issuing its own. Memoization is request-scoped only, so one user's identity is
- * never reused across requests or users.
+ * Delegates to `getUserForClient` with the request-memoized default client,
+ * so the no-argument path (e.g. the workspace layout/shell) and the explicit
+ * client path (services resolving `createClient()`) share the same cache
+ * entry: one verification per request total, never two. Memoization is
+ * request-scoped only, so one user's identity is never reused across
+ * requests or users.
  */
 const getRequestUser = cache(async (): Promise<User | null> => {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  return user;
+  return getUserForClient(await createClient());
 });
 
 export async function getCurrentUser(options?: AuthServiceOptions): Promise<User | null> {
@@ -60,11 +76,16 @@ export async function getCurrentUser(options?: AuthServiceOptions): Promise<User
     return getRequestUser();
   }
 
-  const {
-    data: { user },
-  } = await options.supabase.auth.getUser();
+  return getUserForClient(options.supabase);
+}
 
-  return user;
+/** Verified user id for the current request, or `null` when unauthenticated. */
+export async function getVerifiedUserId(
+  options?: AuthServiceOptions,
+): Promise<string | null> {
+  const user = await getCurrentUser(options);
+
+  return user?.id ?? null;
 }
 
 export async function getCurrentIdentity(

@@ -1,5 +1,6 @@
 import { wouldCreateTaskDependencyCycle, type TaskDependencyEdge } from "@ega/domain";
 
+import { getVerifiedUserId } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
@@ -35,9 +36,7 @@ async function getAuthenticatedUserId(supabase: SupabaseServerClient) {
   if (!("auth" in supabase) || typeof supabase.auth?.getUser !== "function") {
     return null;
   }
-  const { data, error } = await supabase.auth.getUser();
-  if (error) return null;
-  return data.user?.id ?? null;
+  return getVerifiedUserId({ supabase });
 }
 
 function unavailableTask(id: string): TaskDependencyRef {

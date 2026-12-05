@@ -258,46 +258,42 @@ export default async function TodayPage({
   };
 
   const returnTo = selectedTaskId ? buildTaskDrawerLink("/today", selectedTaskId) : "/today";
-  const selectedTaskResult = selectedTaskId
-    ? await getTaskDrawerDetail(selectedTaskId)
-    : null;
-  const selectedTask = selectedTaskResult?.kind === "found" ? selectedTaskResult.task : null;
-  const selectedTaskPlanning = selectedTask
-    ? await getTaskDrawerPlanning(selectedTask.id)
-    : null;
 
-  let selectedTaskSubtasks: Awaited<ReturnType<typeof listTaskSubtasks>>["data"] = [];
-  let selectedTaskActivityPage: Awaited<ReturnType<typeof getTaskActivity>> = {
-    items: [],
-    hasMore: false,
-    errorMessage: null,
-  };
-  let selectedTaskActivity: Awaited<ReturnType<typeof getTaskActivity>>["items"] = [];
-  let selectedTaskComments: Awaited<ReturnType<typeof getTaskCommentThread>> = {
-    comments: [],
-    mentionCandidates: [],
-    errorMessage: null,
-  };
-  let selectedTaskAttachments: Awaited<ReturnType<typeof listTaskAttachments>> = {
-    data: [],
-    errorMessage: null,
-  };
-
-  if (selectedTaskId) {
-    const [subtasksResult, activityPageResult, commentsResult, attachmentsResult] =
-      await Promise.all([
+  // Drawer reads are independent: planning self-gates on task existence
+  // (returns null for a missing/foreign task, exactly as the previous
+  // found-only call), so detail, planning, subtasks, activity, comments and
+  // attachments all run in one parallel group instead of two sequential
+  // rounds keyed off the detail result.
+  const drawerReads = selectedTaskId
+    ? await Promise.all([
+        getTaskDrawerDetail(selectedTaskId),
+        getTaskDrawerPlanning(selectedTaskId),
         listTaskSubtasks(selectedTaskId),
         getTaskActivity(selectedTaskId, { limit: 8 }),
         getTaskCommentThread(selectedTaskId),
         listTaskAttachments(selectedTaskId),
-      ]);
-
-    selectedTaskSubtasks = subtasksResult.data ?? [];
-    selectedTaskActivityPage = activityPageResult;
-    selectedTaskActivity = activityPageResult.items;
-    selectedTaskComments = commentsResult;
-    selectedTaskAttachments = attachmentsResult;
-  }
+      ])
+    : null;
+  const selectedTaskResult = drawerReads?.[0] ?? null;
+  const selectedTask = selectedTaskResult?.kind === "found" ? selectedTaskResult.task : null;
+  // Preserve the previous found-only planning prop exactly.
+  const selectedTaskPlanning = selectedTask ? drawerReads?.[1] ?? null : null;
+  const selectedTaskSubtasks = drawerReads?.[2].data ?? [];
+  const selectedTaskActivityPage = drawerReads?.[3] ?? {
+    items: [],
+    hasMore: false,
+    errorMessage: null,
+  };
+  const selectedTaskActivity = selectedTaskActivityPage.items;
+  const selectedTaskComments = drawerReads?.[4] ?? {
+    comments: [],
+    mentionCandidates: [],
+    errorMessage: null,
+  };
+  const selectedTaskAttachments = drawerReads?.[5] ?? {
+    data: [],
+    errorMessage: null,
+  };
 
   const activeTimerSessionId = activeTimer?.sessionId ?? null;
   const flexibleTodayActionable = todayData.flexibleTasks.filter(

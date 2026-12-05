@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import {
@@ -261,7 +262,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       <div className="flex w-full min-w-0 flex-col gap-6 pb-8">
         <SettingsTabs active={tab} />
         <Feedback success={success} error={error} />
-        {content}
+        <Suspense fallback={null}>{content}</Suspense>
       </div>
     </>
   );

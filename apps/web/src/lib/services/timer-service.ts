@@ -4,6 +4,7 @@ import {
   loadArchivedAncestorScope,
   SupabaseTodayReadPort,
 } from "@ega/data-access";
+import { getCurrentUser, getVerifiedUserId } from "@/lib/services/auth-service";
 import { createClient } from "@/lib/supabase/server";
 import {
   formatDurationLabel,
@@ -529,10 +530,10 @@ export async function createManualSession(
   const supabase = await resolveSupabaseClient(options.supabase);
 
   // Fail closed: an unverified identity must not insert a session, even when
-  // the request-scoped client would be filtered by RLS.
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  const ownerUserId = authData?.user?.id;
-  if (authError || !ownerUserId) {
+  // the request-scoped client would be filtered by RLS. Verification stays
+  // explicit; the helper only memoizes it within this request.
+  const ownerUserId = await getVerifiedUserId({ supabase });
+  if (!ownerUserId) {
     return {
       errorMessage: "Your session expired. Sign in again to log a session.",
     };
@@ -881,11 +882,11 @@ export async function startTimerForTask(
   const startedAtIso = options?.nowIso ?? new Date().toISOString();
   let datedBlockId: string | undefined;
   if (options?.workBlockId) {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user || !options.timezone) return { errorMessage: "Unable to verify the work block." };
+    const verifiedUser = await getCurrentUser({ supabase });
+    if (!verifiedUser || !options.timezone) return { errorMessage: "Unable to verify the work block." };
     const timezone = options.timezone;
     const date = getCurrentLocalDayWindow(timezone, new Date(startedAtIso)).date;
-    const block = await resolveTimerWorkBlock(createAuthenticatedActor(data.user.id), new SupabaseTodayReadPort(supabase), {
+    const block = await resolveTimerWorkBlock(createAuthenticatedActor(verifiedUser.id), new SupabaseTodayReadPort(supabase), {
       blockId: options.workBlockId, date, timezone,
     });
     if (!block.ok) return { errorMessage: block.errorMessage };
@@ -998,9 +999,8 @@ export async function stopTimerSession(
 
   // Fail closed: an unverified identity must not read or write session state,
   // even if the request-scoped client would be filtered by RLS.
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  const ownerUserId = authData?.user?.id;
-  if (authError || !ownerUserId) {
+  const ownerUserId = await getVerifiedUserId({ supabase });
+  if (!ownerUserId) {
     return {
       errorMessage: "Your session expired. Sign in again to stop the timer.",
       stoppedTaskId: null,
@@ -1285,9 +1285,8 @@ export async function deleteTimerSession(options?: {
 
   // Fail closed: an unverified identity must not delete session state, even if
   // the request-scoped client would be filtered by RLS.
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  const ownerUserId = authData?.user?.id;
-  if (authError || !ownerUserId) {
+  const ownerUserId = await getVerifiedUserId({ supabase });
+  if (!ownerUserId) {
     return { errorMessage: "Your session expired. Sign in again to delete sessions." };
   }
 
@@ -1363,9 +1362,8 @@ export async function saveTimerSessionHandoffNote(
   const supabase = await resolveSupabaseClient(options?.supabase);
 
   // Fail closed: an unverified identity must not attach owner data.
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  const ownerUserId = authData?.user?.id;
-  if (authError || !ownerUserId) {
+  const ownerUserId = await getVerifiedUserId({ supabase });
+  if (!ownerUserId) {
     return { errorMessage: "Your session expired. Sign in again to save the note." };
   }
 
