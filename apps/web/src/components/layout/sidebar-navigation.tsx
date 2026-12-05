@@ -112,6 +112,7 @@ function RouteLink({
   const link = (
     <Link
       href={canonicalUrl.resolve(route.href)}
+      prefetch={true}
       aria-current={active ? "page" : undefined}
       // Names and tooltips stay available when the sidebar collapses to an icon rail.
       aria-label={route.label}

@@ -6,6 +6,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useOptimistic,
   useRef,
   useState,
   useTransition,
@@ -197,9 +198,13 @@ export function TaskList({
   // list URL so a completed task only disappears from the query it was
   // completed in; the Undo toast owns the inverse.
   const [hiddenByList, setHiddenByList] = useState<Record<string, string[]>>({});
+  const [pendingRemovedIds, addPendingRemoved] = useOptimistic<string[], string>(
+    [],
+    (current, id) => (current.includes(id) ? current : [...current, id]),
+  );
   const [isPending, startTransition] = useTransition();
 
-  const hiddenTaskIds = hiddenByList[returnTo] ?? [];
+  const hiddenTaskIds = [...(hiddenByList[returnTo] ?? []), ...pendingRemovedIds];
   const projectsById = new Map(projects?.map((project) => [project.id, project]));
   const areasById = new Map(areas?.map((area) => [area.id, area]));
   const groups = new Map<string, { label: string; color: string | null; tasks: ListTask[] }>();
@@ -256,6 +261,7 @@ export function TaskList({
 
   const hideTask = useCallback(
     (taskId: string) => {
+      addPendingRemoved(taskId);
       setHiddenByList((current) => {
         const ids = current[returnTo] ?? [];
         return {
@@ -264,7 +270,7 @@ export function TaskList({
         };
       });
     },
-    [returnTo],
+    [returnTo, addPendingRemoved],
   );
 
   /**
@@ -371,8 +377,11 @@ export function TaskList({
   const runCancelSelected = useCallback(() => {
     const action = bulkActions.cancelAndArchiveAction;
     if (!action) return;
-    runBulk(() => action({ taskIds: selectedVisibleIds, returnTo }));
-  }, [bulkActions.cancelAndArchiveAction, returnTo, runBulk, selectedVisibleIds]);
+    runBulk(() => {
+      selectedVisibleIds.forEach(hideTask);
+      return action({ taskIds: selectedVisibleIds, returnTo });
+    });
+  }, [bulkActions.cancelAndArchiveAction, hideTask, returnTo, runBulk, selectedVisibleIds]);
 
   /**
    * One authorized field write for a single row, shared by the status menu and
@@ -802,7 +811,7 @@ export function TaskList({
               data-selected={selected || undefined}
               tabIndex={0}
               style={{
-                "--motion-delay": `${Math.min((groupIndex * 3 + taskIndex) * 24, 180)}ms`,
+                "--motion-delay": `${Math.min((groupIndex * 3 + taskIndex) * 24, 100)}ms`,
               } as CSSProperties}
               className="group motion-rise flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
               onClick={(event) => {
@@ -1020,7 +1029,26 @@ export function TaskList({
                 />
 
                 {view === "active" && !completed && !inherited && cancelAndArchiveAction ? (
-                  <form action={cancelAndArchiveAction} className="shrink-0">
+                  <form
+                    action={cancelAndArchiveAction}
+                    className="shrink-0"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const formData = new FormData(form);
+                      setMessage(null);
+                      startTransition(async () => {
+                        hideTask(task.id);
+                        try {
+                          await cancelAndArchiveAction(formData);
+                        } catch (error) {
+                          if (isNextRedirectError(error)) return;
+                          showTask(task.id);
+                          setMessage("Could not cancel and archive this task.");
+                        }
+                      });
+                    }}
+                  >
                     <input type="hidden" name="taskId" value={task.id} />
                     <input type="hidden" name="returnTo" value={returnTo} />
                     <button
@@ -1081,4 +1109,10 @@ export function TaskList({
       </ul>
     </div>
   );
+}
+
+function isNextRedirectError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const digest = "digest" in error ? error.digest : undefined;
+  return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
 }

@@ -246,6 +246,9 @@
 
   [data-task-row] {
     transition: background-color 120ms ease;
+    /* Keep 296-row Archived lists smooth; retain keyboard focus and a stable row size. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 52px;
   }
 
   [data-task-row]:hover {
