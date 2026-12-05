@@ -113,4 +113,3 @@ export function applyServerSnapshot(
     message: result.message,
   };
 }
-
