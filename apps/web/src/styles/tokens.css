@@ -99,12 +99,6 @@
   --ega-accent-soft: #eef1ff;
   --ega-accent-ring: rgba(47, 75, 255, 0.16);
 
-  /* Legacy alias shims — neutralised intentionally. Live usages must migrate. */
-  --ega-gold: var(--ega-ink);
-  --ega-gold-soft: var(--ega-accent-soft);
-  --ega-gold-strong: #000000;
-  --ega-gold-ring: var(--ega-accent-ring);
-
   /* ── Focus ───────────────────────────────────────────── */
   --ega-focus-ring: 0 0 0 3px rgba(47, 75, 255, 0.16);
   --ega-focus-ring-strong: 0 0 0 3px rgba(47, 75, 255, 0.28);
@@ -210,9 +204,6 @@
   --data-table-cell-padding: 12px;
   --nav-item-min-height: 32px;
 
-  /* ── Legacy shims (kept until last live consumer migrates) ── */
-  --workspace-sidebar-width: var(--sidebar-width);
-  --workspace-topbar-height: var(--topbar-height);
 }
 
 /* The authenticated workspace opts into a concrete colour scheme. Without
@@ -322,7 +313,6 @@ html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {
   --ega-accent: #5c73ff;
   --ega-accent-soft: rgba(92, 115, 255, 0.16);
   --ega-accent-ring: rgba(92, 115, 255, 0.24);
-  --ega-gold-strong: #ffffff;
 
   --ega-focus-ring: 0 0 0 3px rgba(92, 115, 255, 0.24);
   --ega-focus-ring-strong: 0 0 0 3px rgba(92, 115, 255, 0.4);

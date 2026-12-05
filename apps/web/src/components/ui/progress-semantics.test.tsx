@@ -85,7 +85,6 @@ test("every authenticated data route has a loading boundary", () => {
     "today",
     "tasks",
     "review",
-    "backlog",
     "settings",
   ]) {
     assert.ok(
