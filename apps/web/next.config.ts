@@ -3,12 +3,19 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   transpilePackages: ["@ega/application", "@ega/contracts", "@ega/data-access", "@ega/domain"],
   experimental: {
-    optimizePackageImports: ["lucide-react"],
+    optimizePackageImports: [
+      "lucide-react",
+      "motion",
+      "@radix-ui/react-dialog",
+      "@radix-ui/react-popover",
+      "@radix-ui/react-dropdown-menu",
+      "@radix-ui/react-context-menu",
+    ],
   },
   async redirects() {
     return [
       { source: "/dashboard", destination: "/today", permanent: false },
-      { source: "/ideas", destination: "/backlog", permanent: false },
+      { source: "/ideas", destination: "/tasks?tab=inbox", permanent: false },
       { source: "/backlog", destination: "/tasks?tab=inbox", permanent: false },
       { source: "/apps", destination: "/today", permanent: false },
       { source: "/apps/:workspace", destination: "/today", permanent: false },

@@ -16,7 +16,6 @@ const WORKSPACE_ROUTES = [
   "app/(workspace)/tasks/projects/[slug]/delete",
   "app/(workspace)/review",
   "app/(workspace)/review/[reviewId]",
-  "app/(workspace)/backlog",
   "app/(workspace)/settings",
 ];
 

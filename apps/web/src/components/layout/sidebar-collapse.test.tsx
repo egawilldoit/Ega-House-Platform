@@ -18,17 +18,9 @@ vi.mock("lucide-react", () => ({
   Search: () => <svg aria-hidden="true" />,
 }));
 
-vi.mock("@/components/inbox/inbox-capture-trigger", () => ({
-  InboxCaptureTrigger: () => <button type="button">Capture</button>,
-}));
-
 vi.mock("./sidebar-create-button", () => ({
   SidebarCreateButton: () => <button type="button">Create</button>,
   SidebarCreateTaskButton: () => <button type="button">Create</button>,
-}));
-
-vi.mock("./sidebar-create-task", () => ({
-  SidebarCreateTaskButton: () => <button type="button">Create task</button>,
 }));
 
 vi.mock("./sidebar-navigation", () => ({

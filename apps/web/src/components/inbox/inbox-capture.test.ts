@@ -8,7 +8,6 @@ function read(...segments: string[]) {
 }
 
 const captureSource = read("components", "inbox", "inbox-capture-sheet.tsx");
-const triggerSource = read("components", "inbox", "inbox-capture-trigger.tsx");
 const shortcutSource = read("components", "layout", "workspace-keyboard-shortcuts.tsx");
 const keyboardDefs = read("lib", "keyboard-shortcuts.ts");
 const sidebarSource = read("components", "layout", "sidebar.tsx");
@@ -139,8 +138,7 @@ test("inbox capture success updates state without full-page refresh", () => {
   assert.doesNotMatch(captureSource, /window\.location\.reload/);
 });
 
-test("inbox capture panel and trigger expose stable test ids", () => {
-  assert.match(triggerSource, /data-testid="inbox-quick-capture-trigger"/);
+test("inbox capture panel exposes stable test ids", () => {
   assert.match(captureSource, /data-testid="inbox-capture-title-input"/);
   assert.match(captureSource, /data-testid="inbox-capture-submit"/);
 });

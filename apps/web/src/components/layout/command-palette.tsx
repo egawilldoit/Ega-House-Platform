@@ -56,7 +56,7 @@ function Highlighted({ label, query }: { label: string; query: string }) {
         segment.match ? (
           <mark
             key={`${index}-${segment.text}`}
-            className="rounded-[2px] bg-[var(--ega-gold-soft)] text-[color:var(--ega-text)]"
+            className="rounded-[2px] bg-[var(--ega-accent-soft)] text-[color:var(--ega-text)]"
           >
             {segment.text}
           </mark>
@@ -393,7 +393,7 @@ export function CommandPalette({ ownerId = null }: { ownerId?: string | null }) 
                 onClick={() => setMode(entry.id)}
                 className={`rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium uppercase tracking-[0.08em] ${
                   mode === entry.id
-                    ? "bg-[var(--ega-gold-soft)] text-[color:var(--ega-text)]"
+                    ? "bg-[var(--ega-accent-soft)] text-[color:var(--ega-text)]"
                     : "text-[color:var(--ega-text-secondary)] hover:bg-[var(--ega-surface-hover)]"
                 }`}
               >
@@ -467,7 +467,7 @@ export function CommandPalette({ ownerId = null }: { ownerId?: string | null }) 
                       onClick={() => goToItem(item)}
                       onMouseEnter={() => setRequestedActiveIndex(flatIndex)}
                       className={`flex w-full items-center justify-between gap-3 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm ${
-                        isActive ? "bg-[var(--ega-gold-soft)] text-[var(--ega-text)]" : "text-[var(--ega-text)]"
+                        isActive ? "bg-[var(--ega-accent-soft)] text-[var(--ega-text)]" : "text-[var(--ega-text)]"
                       }`}
                     >
                       <span className="min-w-0 truncate">
