@@ -18,7 +18,7 @@ import {
   updateTaskInlineAction,
 } from "@/app/(workspace)/tasks/actions";
 import { switchTimerAction } from "@/app/(workspace)/timer/actions";
-import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
+import { TaskDrawerHostLazy } from "@/components/tasks/drawer/task-drawer-host-lazy";
 
 import { OwnerScopedRealtimeRefresh } from "@/components/realtime/owner-scoped-realtime-refresh";
 import { getCurrentWorkBlock, TodayScheduleRail, TodayWorkBlockHeader } from "@/components/today/today-schedule-rail";
@@ -378,7 +378,7 @@ export default async function TodayPage({
       <TimerSyncStatus surface="today" ownerUserId={user?.id ?? null} />
 
       {selectedTaskId ? (
-        <TaskDrawerHost
+        <TaskDrawerHostLazy
           task={selectedTask}
           sessionOptions={sessionOptions}
           assignedSession={selectedTask ? workBlocksById.get(assignments.get(selectedTask.id) ?? "") : undefined}

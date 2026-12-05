@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
+import { useSecondTick } from "@/lib/hooks/use-second-tick";
 import type {
   ActiveTimerSessionSnapshot,
   ActiveTimerSyncPhase,
@@ -25,24 +24,8 @@ export type TimerPopoutViewProps = {
 };
 
 export function PopoutElapsed({ startedAt }: { startedAt: string }) {
-  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
-    getElapsedDurationSeconds(startedAt),
-  );
-  const [renderedStartedAt, setRenderedStartedAt] = useState(startedAt);
-
-  if (renderedStartedAt !== startedAt) {
-    setRenderedStartedAt(startedAt);
-    setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-  }
-
-  useEffect(() => {
-    const update = () => {
-      setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-    };
-    update();
-    const intervalId = window.setInterval(update, 1000);
-    return () => window.clearInterval(intervalId);
-  }, [startedAt]);
+  useSecondTick(true);
+  const elapsedSeconds = getElapsedDurationSeconds(startedAt);
 
   return (
     <p className="ega-timer-popout__clock">

@@ -2,7 +2,7 @@
 
 import { TaskSessionSelector, type TaskSessionOption } from "@/components/tasks/task-session-selector";
 
-import { useCallback, useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { TaskDrawerDetail } from "@/lib/services/task-service";
 import { isTaskCompletedStatus } from "@/lib/task-domain";
@@ -234,7 +234,7 @@ export function TaskDrawerHost({
         </p>
         <button
           type="button"
-          onClick={() => router.refresh()}
+          onClick={() => startTransition(() => router.refresh())}
           className="mt-3 inline-flex h-8 items-center rounded-[var(--radius-sm)] border border-[var(--ega-border)] px-3 text-xs text-[color:var(--ega-text)] hover:bg-[var(--ega-surface-hover)]"
         >
           Try again

@@ -49,10 +49,9 @@ vi.mock("@/lib/supabase/realtime", () => ({
 
 import { ActiveTimerProvider, useActiveTimer } from "@/components/timer/floating-timer/active-timer-provider";
 import { FloatingTimerChip } from "@/components/timer/floating-timer/floating-timer-chip";
-import {
-  QuickNotesLauncher,
-  QuickNotesPanel,
-} from "./quick-notes-launcher";
+import { QuickNotesLauncher } from "./quick-notes-launcher";
+// Direct impl import: launcher's QuickNotesPanel is a next/dynamic gate.
+import { QuickNotesPanel } from "./quick-notes-panel";
 import type { ActiveTimerSessionSnapshot } from "@/lib/timer/active-timer-contract";
 
 const session: ActiveTimerSessionSnapshot = {

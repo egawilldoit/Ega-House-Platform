@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Pencil, X } from "lucide-react";
 
@@ -36,7 +35,6 @@ export function MoneyRowActions({
   expense,
   canChangeBookingDate = true,
 }: MoneyRowActionsProps) {
-  const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const label = expense.merchant ?? expense.note ?? "Expense";
 
@@ -89,10 +87,7 @@ export function MoneyRowActions({
                   canChangeOccurredAt={canChangeBookingDate}
                   submitUpdate={updateExpenseAction}
                   fetchLatest={getExpenseAction}
-                  onUpdated={() => {
-                    setEditOpen(false);
-                    router.refresh();
-                  }}
+                  onUpdated={() => setEditOpen(false)}
                 />
               ) : null}
             </div>
@@ -105,7 +100,6 @@ export function MoneyRowActions({
         expenseId={expense.id}
         expenseLabel={label}
         deleteExpense={deleteExpenseAction}
-        onDeleted={() => router.refresh()}
         triggerLabel="Delete"
         dataTestId={`money-delete-${expense.id}`}
       />

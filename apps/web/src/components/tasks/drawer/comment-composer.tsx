@@ -9,7 +9,6 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import type { TaskCommentMentionCandidateDto } from "@ega/contracts";
 import { TASK_COMMENT_BODY_MAX } from "@ega/domain";
 import { Kbd } from "@/components/ui/kbd";
@@ -70,7 +69,6 @@ export function CommentComposer({
   mentionCandidates,
   createAction,
 }: CommentComposerProps) {
-  const router = useRouter();
   const [body, setBody] = useState("");
   const reactId = useId();
   const [requestId, setRequestId] = useState(
@@ -99,8 +97,8 @@ export function CommentComposer({
     setMention(null);
     clearTaskCommentDraft(window.localStorage, ownerId, taskId);
     setRequestId(newRequestId());
-    router.refresh();
-  }, [state, ownerId, taskId, router]);
+    // Create-comment action revalidates this route; no second refresh.
+  }, [state, ownerId, taskId]);
 
   useEffect(() => {
     const textarea = textareaRef.current;

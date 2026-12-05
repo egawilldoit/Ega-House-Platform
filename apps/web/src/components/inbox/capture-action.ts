@@ -37,6 +37,11 @@ export async function captureInboxIdea(input: {
     return { ok: false, error: "Unable to capture idea right now." };
   }
 
+  // The inbox surfaces that project this write. Legacy paths stay for
+  // compatibility; /tasks + /today are where captured ideas actually render,
+  // mirroring inbox-actions' revalidateTaskSurfaces.
+  revalidatePath("/tasks");
+  revalidatePath("/today");
   revalidatePath("/backlog");
   revalidatePath("/ideas");
   revalidatePath("/dashboard");

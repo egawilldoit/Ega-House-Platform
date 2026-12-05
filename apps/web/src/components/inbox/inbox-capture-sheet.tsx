@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -73,7 +72,6 @@ export function InboxCapturePanel({
   projectId: controlledProjectId,
   onProjectIdChange,
 }: InboxCapturePanelProps) {
-  const router = useRouter();
   const [localTitle, setLocalTitle] = useState(() => {
     if (controlledTitle !== undefined) return controlledTitle;
     return loadDraft(ownerId)?.title ?? "";
@@ -227,7 +225,8 @@ export function InboxCapturePanel({
         setProjectId("");
         clearDraftStorage(ownerId);
         idempotencyKeyRef.current = createIdempotencyKey();
-        router.refresh();
+        // captureInboxIdea revalidates /tasks + /today; the current surface
+        // refreshes from the action response without a second client refresh.
         window.setTimeout(() => {
           onSuccess?.();
           setSuccess(null);
@@ -239,7 +238,7 @@ export function InboxCapturePanel({
         setPending(false);
       }
     },
-    [title, body, projectId, router, onSuccess, setProjectId, setTitle, ownerId],
+    [title, body, projectId, onSuccess, setProjectId, setTitle, ownerId],
   );
 
   return (

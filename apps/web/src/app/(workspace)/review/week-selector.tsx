@@ -58,12 +58,14 @@ export function WeekSelector({
 
           <div className="flex items-center gap-2">
             <Link
+              prefetch={true}
               href={`/review?weekOf=${previousWeekOf}`}
               className="btn-instrument btn-instrument-muted flex h-8 items-center gap-1 px-3 text-[length:var(--text-meta-lg)]"
             >
               <span aria-hidden="true">←</span> Prev
             </Link>
             <Link
+              prefetch={true}
               href={`/review?weekOf=${nextWeekOf}`}
               className="btn-instrument btn-instrument-muted flex h-8 items-center gap-1 px-3 text-[length:var(--text-meta-lg)]"
             >

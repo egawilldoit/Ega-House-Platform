@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +22,6 @@ export function MoneyMovementActions({
   movement: MoneyMovementDto;
   canChangeBookingDate?: boolean;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [baseVersion, setBaseVersion] = useState(movement.version);
   const [amountInput, setAmountInput] = useState(formatMinorToMadInput(movement.amountMinor));
@@ -60,7 +58,7 @@ export function MoneyMovementActions({
         countsInDaily: !movement.countsInDaily,
       });
       if (result.ok) {
-        router.refresh();
+        // Update action revalidates /money.
       } else {
         setError(result.error);
       }
@@ -118,7 +116,7 @@ export function MoneyMovementActions({
       });
       if (result.ok) {
         setOpen(false);
-        router.refresh();
+        // Update action revalidates /money.
       } else {
         setError(result.error);
       }

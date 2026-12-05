@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import {
   TASK_PRIORITY_KEY_MAP,
@@ -53,7 +52,6 @@ export function TaskDrawerShortcuts({
   ownerId,
   onMessage,
 }: TaskDrawerShortcutsProps) {
-  const router = useRouter();
   const [enabled] = useState(() =>
     typeof window === "undefined"
       ? true
@@ -83,7 +81,7 @@ export function TaskDrawerShortcuts({
           formData,
         );
         onMessage?.(result.errorMessage ?? `${label} set to ${formatTaskToken(value)}.`);
-        if (!result.errorMessage) router.refresh();
+        // Field-draft action revalidates this route on success.
       } catch {
         onMessage?.("Unable to save right now. Try again.");
       } finally {
@@ -128,7 +126,7 @@ export function TaskDrawerShortcuts({
       window.removeEventListener("keydown", handleKeyDown);
       clearSequence();
     };
-  }, [action, enabled, onMessage, router, task.blocked_reason, task.id, task.priority, task.status]);
+  }, [action, enabled, onMessage, task.blocked_reason, task.id, task.priority, task.status]);
 
   return (
     <Popover>

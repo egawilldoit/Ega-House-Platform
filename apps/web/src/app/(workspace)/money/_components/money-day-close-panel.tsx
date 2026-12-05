@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 import type {
   MoneyDayCloseDto,
@@ -104,7 +103,6 @@ export function MoneyDayClosePanel({
   unverifiedDayCount,
   action,
 }: Props) {
-  const router = useRouter();
   const [operationId, setOperationId] = useState(() => createCloseOperationId());
   const [rows, setRows] = useState<FinalPurchaseRow[]>([]);
   const [nextRowKey, setNextRowKey] = useState(1);
@@ -170,7 +168,7 @@ export function MoneyDayClosePanel({
       setRows([]);
       setNote("");
       setOperationId(createCloseOperationId());
-      router.refresh();
+      // Day-close action revalidated /money.
     } finally {
       setPending(false);
     }

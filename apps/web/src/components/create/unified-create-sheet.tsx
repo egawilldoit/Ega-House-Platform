@@ -1,13 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { loadCreateOptionsAction } from "@/app/(workspace)/create-options-actions";
 import type { CreateCalendarDefaults } from "@/lib/services/create-options-service";
 import { Button } from "@/components/ui/button";
-import { QuickTaskSheetPanel } from "@/components/tasks/quick-task-sheet";
+
+/**
+ * The full task-capture panel (600+ lines) is split out of the always-mounted
+ * shell controller: its chunk downloads only when the unified sheet opens in
+ * Task mode (Cmd+N / sidebar create). Backlog mode never renders it.
+ */
+const QuickTaskSheetPanel = dynamic(
+  () =>
+    import("@/components/tasks/quick-task-sheet").then(
+      (mod) => mod.QuickTaskSheetPanel,
+    ),
+  { ssr: false },
+);
 import { InboxCapturePanel } from "@/components/inbox/inbox-capture-sheet";
 import { QUICK_TASK_EVENT, INBOX_CAPTURE_EVENT } from "@/lib/workspace-events";
 import { isTaskStatus } from "@/lib/task-domain";

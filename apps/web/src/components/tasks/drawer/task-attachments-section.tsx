@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { startTransition, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -169,11 +169,15 @@ export function TaskAttachmentsSection({
           errorMessage: finalized.errorMessage,
           retryable: finalized.retryable,
         });
-        if (!finalized.retryable) router.refresh();
+        // Attachment actions do not revalidate, so this refresh is the sync
+        // mechanism — kept, but run as a transition to avoid blocking input.
+        if (!finalized.retryable) {
+          startTransition(() => router.refresh());
+        }
         return;
       }
       removeEntry(entry.key);
-      router.refresh();
+      startTransition(() => router.refresh());
     } catch {
       patchEntry(entry.key, {
         phase: "error",
@@ -235,7 +239,7 @@ export function TaskAttachmentsSection({
     const file = filesRef.current.get(entry.key);
     if (!file) {
       removeEntry(entry.key);
-      router.refresh();
+      startTransition(() => router.refresh());
       return;
     }
     await runUpload(entry, file);
@@ -251,7 +255,7 @@ export function TaskAttachmentsSection({
         return;
       }
       if (previewTarget?.id === attachment.id) setPreviewTarget(null);
-      router.refresh();
+      startTransition(() => router.refresh());
     } finally {
       setDeletingId(null);
     }
@@ -316,7 +320,7 @@ export function TaskAttachmentsSection({
           <span className="min-w-0 flex-1">{loadError}</span>
           <button
             type="button"
-            onClick={() => router.refresh()}
+            onClick={() => startTransition(() => router.refresh())}
             className="inline-flex items-center gap-1 text-xs underline"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" /> Retry

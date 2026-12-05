@@ -52,8 +52,9 @@ export function TasksWorkbench({
     function syncModeFromLocation() {
       const tab = new URLSearchParams(window.location.search).get("tab")?.toLowerCase();
       const nextMode: TasksModeKey = tab === "inbox" || tab === "backlog" ? "backlog" : "tasks";
+      // App Router already fetches the popped route's RSC payload; an extra
+      // router.refresh() here only refetched the same surface twice.
       startTransition(() => setOptimisticMode(nextMode));
-      router.refresh();
     }
 
     window.addEventListener("popstate", syncModeFromLocation);

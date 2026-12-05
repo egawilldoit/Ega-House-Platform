@@ -513,9 +513,9 @@ describe("TaskDrawer auto-save", () => {
     expect(submitted.get("value")).toBe("done");
     expect(submitted.get("taskId")).toBe("t1");
     expect(String(submitted.get("returnTo"))).toContain("task=t1");
-    // The accepted write asks for a fresh server render; the server stays
-    // authoritative for every field the drawer shows.
-    expect(refresh).toHaveBeenCalled();
+    // The field-draft action revalidates this route itself, streaming the
+    // saved row back — the drawer must not double-fetch with router.refresh().
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("persists every scalar field through the canonical single-field patch", async () => {

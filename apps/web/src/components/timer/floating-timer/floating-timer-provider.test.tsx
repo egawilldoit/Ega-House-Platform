@@ -199,7 +199,9 @@ describe("floating timer provider and chip", () => {
     await settle();
 
     expect(mocks.stopActiveTimerSessionAction).toHaveBeenCalledWith("session-1");
-    expect(mocks.routerRefresh).toHaveBeenCalledTimes(1);
+    // The stop action revalidates the timer surfaces itself; the provider no
+    // longer issues a redundant second router.refresh() after it.
+    expect(mocks.routerRefresh).not.toHaveBeenCalled();
     expect(document.querySelector('[data-testid="floating-timer-chip"]')).toBeNull();
   });
 

@@ -1,10 +1,18 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { StickyNote, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import { StickyNote } from "lucide-react";
 
 import { useActiveTimer } from "@/components/timer/floating-timer/active-timer-provider";
-import { QuickNotesEditor } from "./quick-notes-editor";
+
+/**
+ * The editor panel is code-split: this wrapper stays mounted in the shell
+ * (cheap), but the panel chunk only downloads after the first open.
+ */
+const QuickNotesPanelLazy = dynamic(
+  () => import("./quick-notes-panel").then((mod) => mod.QuickNotesPanel),
+  { ssr: false },
+);
 
 /**
  * Top-bar entry point for Quick Notes. Mounted once via the workspace shell's
@@ -35,75 +43,16 @@ export function QuickNotesLauncher() {
   );
 }
 
-/** In-app editor surface; the fallback when Document PiP is unavailable. */
+/**
+ * Shell-mounted panel gate. Renders the lazily loaded editor only while the
+ * panel is open, so closed sessions never download its chunk.
+ */
 export function QuickNotesPanel() {
   const { quickNotes } = useActiveTimer();
-  const panelRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (!quickNotes.panelOpen) {
-      return;
-    }
-    panelRef.current
-      ?.querySelector<HTMLTextAreaElement>(
-        'textarea[aria-label="Quick notes scratchpad"]',
-      )
-      ?.focus();
-  }, [quickNotes.panelOpen]);
 
   if (!quickNotes.panelOpen) {
     return null;
   }
 
-  return (
-    <section
-      ref={panelRef}
-      className="ega-quick-notes-panel"
-      aria-label="Quick notes"
-      data-testid="quick-notes-panel"
-    >
-      <div className="ega-quick-notes-panel__header">
-        <h2 className="ega-quick-notes-panel__title">Quick notes</h2>
-        <button
-          type="button"
-          className="ega-quick-notes-panel__close"
-          onClick={quickNotes.closePanel}
-          aria-label="Close Quick notes panel"
-        >
-          <X aria-hidden="true" />
-        </button>
-      </div>
-
-      <QuickNotesEditor
-        variant="panel"
-        text={quickNotes.text}
-        status={quickNotes.status}
-        error={quickNotes.error}
-        confirmNewNote={quickNotes.confirmNewNote}
-        popoutSupported={quickNotes.popoutSupported}
-        popoutOpen={quickNotes.popoutOpen}
-        onChange={quickNotes.setText}
-        onSave={quickNotes.save}
-        onNewNote={quickNotes.requestNewNote}
-        onConfirmNewNote={quickNotes.confirmNewNoteAction}
-        onCancelNewNote={quickNotes.cancelNewNote}
-        onPopOut={quickNotes.popOut}
-        onClose={quickNotes.closePanel}
-        closeLabel="Close Quick notes panel"
-      />
-
-      {quickNotes.popoutError ? (
-        <div className="ega-quick-notes__error" role="alert">
-          <span>{quickNotes.popoutError}</span>
-          <button
-            type="button"
-            className="ega-quick-notes__dismiss"
-            onClick={quickNotes.dismissPopoutError}
-          >
-            Dismiss
-          </button>
-        </div>
-      ) : null}
-    </section>
-  );
+  return <QuickNotesPanelLazy />;
 }

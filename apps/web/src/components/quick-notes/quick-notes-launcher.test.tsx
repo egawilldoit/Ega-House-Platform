@@ -11,10 +11,10 @@ vi.mock("@/components/timer/floating-timer/active-timer-provider", () => ({
   useActiveTimer: mocks.useActiveTimer,
 }));
 
-import {
-  QuickNotesLauncher,
-  QuickNotesPanel,
-} from "./quick-notes-launcher";
+import { QuickNotesLauncher } from "./quick-notes-launcher";
+// Panel implementation imported directly: the launcher export is a
+// next/dynamic gate (async chunk) — production behavior, not under test here.
+import { QuickNotesPanel } from "./quick-notes-panel";
 
 function makeQuickNotes(overrides: Record<string, unknown> = {}) {
   return {

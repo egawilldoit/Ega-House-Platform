@@ -139,7 +139,8 @@ describe("MoneyPeriodPanel superseded opening initialization", () => {
     expect(formData.get("openingCutoffDate")).toBe(PERIOD.startDate);
     expect(formData.get("activeDate")).toBeNull();
     expect(formData.get("settings")).toBeNull();
-    expect(refresh).toHaveBeenCalledTimes(1);
+    // The update action revalidates /money itself; no second client refresh.
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("does not offer initialization when the superseded opening is already known", async () => {

@@ -1300,6 +1300,20 @@ select.ega-glass-input {
   background: var(--ega-surface-hover);
 }
 
+/* Dense tables (projects directory, timer session history): skip rendering
+   off-screen rows. `auto` remembers each row's real height after first paint
+   so the estimate only seeds the very first layout. */
+.data-table tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+/* Money expense ledger rows (two-line date/detail cells run taller). */
+.money-history-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+
 .data-table .numeric {
   font-variant-numeric: tabular-nums;
 }
@@ -1571,6 +1585,13 @@ html[data-reduce-motion="true"] .workspace-drawer-panel-enter {
 
 .row:last-child {
   border-bottom: 0;
+}
+
+/* Long shared row lists (review history/activity streams, goals, inbox):
+   off-screen rows cost nothing to paint; `auto` sizing keeps scroll stable. */
+.rows > .row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 .row:hover {

@@ -2,7 +2,6 @@
 
 import {
   createContext,
-  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -12,7 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { createRoot, type Root } from "react-dom/client";
 
 import {
@@ -216,7 +215,6 @@ export function ActiveTimerProvider({
   initialResult,
   children,
 }: ActiveTimerProviderProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const [state, setState] = useState<ProviderState>(() =>
     toInitialState(initialResult),
@@ -484,9 +482,9 @@ export function ActiveTimerProvider({
         inFlightRef.current = false;
         clearPendingTimeout();
 
-        startTransition(() => {
-          router.refresh();
-        });
+        // No router.refresh(): the stop action revalidates the timer surfaces
+        // (/timer, /tasks, /today), so server components update from the
+        // action response; the forced canonical read below syncs this provider.
         // Reconcile once in case another device started a newer session while
         // this exact one was being stopped.
         void refresh({ force: true });
@@ -505,7 +503,7 @@ export function ActiveTimerProvider({
         }
       }
     },
-    [clearPendingTimeout, refresh, router],
+    [clearPendingTimeout, refresh],
   );
 
   const closeQuickNotesPanel = quickNotesController.closePanel;
