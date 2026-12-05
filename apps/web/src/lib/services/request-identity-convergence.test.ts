@@ -55,6 +55,29 @@ describe("request-scoped identity convergence", () => {
     }
   });
 
+  it("shares one cache entry between the no-argument and explicit-client paths", () => {
+    const auth = read("src/lib/services/auth-service.ts");
+
+    // `getRequestUser` must delegate through the client-keyed cache using the
+    // request-memoized default client, so a layout `getCurrentUser()` call
+    // and a service `getVerifiedUserId({ supabase })` call in the same
+    // request hit the same entry instead of verifying twice.
+    expect(auth).toMatch(
+      /const getRequestUser = cache\(async \(\): Promise<User \| null> => \{\s*return getUserForClient\(await createClient\(\)\);/,
+    );
+
+    // Exactly one `.auth.getUser()` code call site in the module, and it
+    // lives inside `getUserForClient`.
+    const codeCallSites = auth.match(/\.auth\.getUser\(\)/g) ?? [];
+    expect(codeCallSites).toHaveLength(1);
+    const clientKeyedStart = auth.indexOf("const getUserForClient = cache(");
+    const requestStart = auth.indexOf("const getRequestUser = cache(");
+    expect(clientKeyedStart).toBeGreaterThan(-1);
+    expect(requestStart).toBeGreaterThan(clientKeyedStart);
+    expect(auth.slice(clientKeyedStart, requestStart)).toMatch(/\.auth\.getUser\(\)/);
+    expect(auth.slice(requestStart)).not.toMatch(/\.auth\.getUser\(\)/);
+  });
+
   it("keeps the verified-user helper fail-closed and client-keyed", () => {
     const auth = read("src/lib/services/auth-service.ts");
 

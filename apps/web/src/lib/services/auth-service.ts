@@ -37,21 +37,6 @@ export function toAuthenticatedIdentity(user: User): AuthenticatedIdentity {
 }
 
 /**
- * Verified identity for the current request.
- *
- * `auth.getUser()` is a round trip to Supabase Auth. Without an injected client,
- * every caller in one request now shares a single verification instead of
- * issuing its own. Memoization is request-scoped only, so one user's identity is
- * never reused across requests or users.
- */
-const getRequestUser = cache(async (): Promise<User | null> => {
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-
-  return error ? null : data.user;
-});
-
-/**
  * Verified user for one specific (already-resolved) client instance.
  *
  * Keyed by client identity: `createClient()` is itself request-memoized, so
@@ -59,7 +44,8 @@ const getRequestUser = cache(async (): Promise<User | null> => {
  * entry and pays one `auth.getUser()` round trip total. An injected client
  * (tests, explicit callers) resolves against that client exactly as before.
  * A verification error fails closed to `null`, matching every caller that
- * previously treated `error` as unauthenticated.
+ * previously treated `error` as unauthenticated. This is the single
+ * `auth.getUser()` call site in this module.
  */
 const getUserForClient = cache(
   async (supabase: SupabaseServerClient): Promise<User | null> => {
@@ -68,6 +54,20 @@ const getUserForClient = cache(
     return error ? null : data.user;
   },
 );
+
+/**
+ * Verified identity for the current request.
+ *
+ * Delegates to `getUserForClient` with the request-memoized default client,
+ * so the no-argument path (e.g. the workspace layout/shell) and the explicit
+ * client path (services resolving `createClient()`) share the same cache
+ * entry: one verification per request total, never two. Memoization is
+ * request-scoped only, so one user's identity is never reused across
+ * requests or users.
+ */
+const getRequestUser = cache(async (): Promise<User | null> => {
+  return getUserForClient(await createClient());
+});
 
 export async function getCurrentUser(options?: AuthServiceOptions): Promise<User | null> {
   // Callers/tests that inject a client keep resolving against that client; the
