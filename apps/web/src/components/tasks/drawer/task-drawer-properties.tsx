@@ -1,7 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-
 import { formatTaskToken } from "@/lib/task-domain";
 import { formatDisplayDuration } from "@/lib/presentation-format";
 import type { TaskDrawerDetail } from "@/lib/services/task-service";
@@ -171,7 +169,6 @@ export function TaskDrawerProperties({
   returnTo,
   onDirtyChange,
 }: TaskDrawerPropertiesProps) {
-  const router = useRouter();
   const autoSave = useTaskAutoSave({
     taskId: task.id,
     values: {
@@ -187,7 +184,8 @@ export function TaskDrawerProperties({
     },
     action,
     returnTo,
-    onSaved: () => router.refresh(),
+    // No onSaved router.refresh(): the field-draft action revalidates this
+    // route (returnTo) after a successful write, streaming the saved row back.
   });
 
   return (

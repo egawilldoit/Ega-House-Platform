@@ -42,6 +42,7 @@ export function SettingsTabs({ active }: { active: SettingsTabKey }) {
       {SETTINGS_TABS.map((tab) => (
         <Link
           key={tab.key}
+          prefetch={true}
           href={`/settings?tab=${tab.key}`}
           className="settings-nav-link"
           aria-current={tab.key === active ? "page" : undefined}

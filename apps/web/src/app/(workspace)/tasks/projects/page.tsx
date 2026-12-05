@@ -406,6 +406,7 @@ export default async function TasksProjectsPage({ searchParams }: TasksProjectsP
                 <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Project views">
                   {PROJECT_VIEWS.map((view) => (
                     <FilterPill
+                      prefetch={true}
                       key={view.value}
                       label={view.label}
                       href={getProjectViewHref(view.value, activeArea)}
@@ -416,6 +417,7 @@ export default async function TasksProjectsPage({ searchParams }: TasksProjectsP
                 </div>
                 <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Project areas">
                   <FilterPill
+                    prefetch={true}
                     label="All areas"
                     href={buildProjectsHref(activeView, ALL_PROJECT_AREAS)}
                     active={activeArea.kind === "all"}
@@ -427,6 +429,7 @@ export default async function TasksProjectsPage({ searchParams }: TasksProjectsP
 
                     return (
                       <FilterPill
+                        prefetch={true}
                         key={area.id}
                         label={area.name}
                         href={buildProjectsHref(activeView, {
@@ -439,6 +442,7 @@ export default async function TasksProjectsPage({ searchParams }: TasksProjectsP
                     );
                   })}
                   <FilterPill
+                    prefetch={true}
                     label="Unassigned"
                     href={buildProjectsHref(activeView, { kind: "unassigned" })}
                     active={activeArea.kind === "unassigned"}

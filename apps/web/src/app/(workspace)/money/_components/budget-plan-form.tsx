@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 import {
   EXPENSE_CATEGORY_LABELS,
@@ -77,7 +76,6 @@ export function BudgetPlanForm({
   loadFailed = false,
   action,
 }: BudgetPlanFormProps) {
-  const router = useRouter();
   const [allocations, setAllocations] = useState(() =>
     plan ? allocationValues(plan.allocations) : emptyAllocationValues(),
   );
@@ -167,7 +165,7 @@ export function BudgetPlanForm({
       // version must not look like an external edit.
       setSourceVersion(result.plan.version);
       setSaved(true);
-      router.refresh();
+      // Save action revalidated /money.
     } catch {
       setError("The period plan could not be saved right now. Your entries are still here.");
     } finally {

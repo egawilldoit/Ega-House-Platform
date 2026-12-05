@@ -30,7 +30,7 @@ import { FilterPill } from "@/components/ui/filter-pill";
 import { buildTaskListUrl } from "@/lib/task-list";
 import { formatDisplayCount } from "@/lib/presentation-format";
 import type { TasksPageModel, TasksWorkbenchTab } from "../_lib/tasks-page-model";
-import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
+import { TaskDrawerHostLazy } from "@/components/tasks/drawer/task-drawer-host-lazy";
 import { TaskFilterBar } from "./task-filter-bar";
 import { TaskList } from "./task-list";
 import { TaskInboxPanel } from "./task-inbox-panel";
@@ -53,8 +53,8 @@ export function TasksPageView({
   favouriteAction?: (formData: FormData) => void | Promise<void>;
   calendarOAuthNotice?: { tone: "success" | "error"; message: string } | null;
   activeTabOverride?: TasksWorkbenchTab;
-  subtaskActions: ComponentProps<typeof TaskDrawerHost>["subtaskActions"];
-  commentActions: ComponentProps<typeof TaskDrawerHost>["commentActions"];
+  subtaskActions: ComponentProps<typeof TaskDrawerHostLazy>["subtaskActions"];
+  commentActions: ComponentProps<typeof TaskDrawerHostLazy>["commentActions"];
 }) {
   const {
     parsed,
@@ -320,7 +320,7 @@ export function TasksPageView({
       </Card>
 
       {selectedTaskId ? (
-        <TaskDrawerHost
+        <TaskDrawerHostLazy
           task={selectedTask}
           sessionOptions={sessionOptions}
           assignedSession={taskSessions[selectedTaskId]}

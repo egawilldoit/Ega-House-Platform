@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { CornerDownLeft, Search, X } from "lucide-react";
@@ -68,7 +68,18 @@ function Highlighted({ label, query }: { label: string; query: string }) {
   );
 }
 
-export function CommandPalette({ ownerId = null }: { ownerId?: string | null }) {
+export function CommandPalette({
+  ownerId = null,
+  openOnMount = false,
+}: {
+  ownerId?: string | null;
+  /**
+   * Open once on mount. Used by the lazy shell wrapper: the first Cmd+K /
+   * search-trigger event fires before this chunk exists, so the wrapper
+   * mounts the palette in direct response to that event instead.
+   */
+  openOnMount?: boolean;
+}) {
   const router = useRouter();
   const canonicalUrl = useCanonicalUrl();
   const [open, setOpen] = useState(false);
@@ -85,29 +96,40 @@ export function CommandPalette({ ownerId = null }: { ownerId?: string | null }) 
 
   const closePalette = () => setOpen(false);
 
+  const openPalette = useCallback(() => {
+    setPaletteState(IDLE_PALETTE_STATE);
+    setRequestedActiveIndex(0);
+    setMode("recents");
+    setScope("all");
+    try {
+      const key = recentsStorageKey(ownerId);
+      setRecents(parseStoredRecents(window.localStorage.getItem(key), ownerId));
+    } catch {
+      setRecents([]);
+    }
+    setOpen(true);
+  }, [ownerId]);
+
   useEffect(() => {
     const toggleFromShortcut = () => {
       if (openRef.current) {
         setOpen(false);
         return;
       }
-
-      setPaletteState(IDLE_PALETTE_STATE);
-      setRequestedActiveIndex(0);
-      setMode("recents");
-      setScope("all");
-      try {
-        const key = recentsStorageKey(ownerId);
-        setRecents(parseStoredRecents(window.localStorage.getItem(key), ownerId));
-      } catch {
-        setRecents([]);
-      }
-      setOpen(true);
+      openPalette();
     };
 
     window.addEventListener(COMMAND_PALETTE_EVENT, toggleFromShortcut);
     return () => window.removeEventListener(COMMAND_PALETTE_EVENT, toggleFromShortcut);
-  }, [ownerId]);
+  }, [openPalette]);
+
+  const didOpenOnMountRef = useRef(false);
+  useEffect(() => {
+    if (openOnMount && !didOpenOnMountRef.current) {
+      didOpenOnMountRef.current = true;
+      openPalette();
+    }
+  }, [openOnMount, openPalette]);
 
   const trimmedQuery = query.trim();
   const shouldSearch = mode === "search" && trimmedQuery.length >= WORKSPACE_SEARCH_MIN_QUERY_LENGTH;

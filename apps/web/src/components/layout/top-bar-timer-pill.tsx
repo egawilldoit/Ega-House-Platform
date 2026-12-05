@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { Square } from "lucide-react";
 
 import { useOptionalActiveTimer } from "@/components/timer/floating-timer/active-timer-provider";
+import { useSecondTick } from "@/lib/hooks/use-second-tick";
 import {
   formatDurationClock,
   formatDurationHourMinute,
@@ -21,49 +22,10 @@ const DEFAULT_DOCUMENT_TITLE = "EGA House";
  * keeps second precision locally without a per-second server read.
  */
 function useElapsedSeconds(startedAt: string | null) {
-  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
-    startedAt ? getElapsedDurationSeconds(startedAt) : 0,
-  );
-  const [renderedStartedAt, setRenderedStartedAt] = useState(startedAt);
-
-  if (renderedStartedAt !== startedAt) {
-    // A switch replaces the start instant; reset before paint instead of
-    // showing the previous session's elapsed time for one frame.
-    setRenderedStartedAt(startedAt);
-    setElapsedSeconds(startedAt ? getElapsedDurationSeconds(startedAt) : 0);
-  }
-
-  useEffect(() => {
-    if (!startedAt) {
-      return;
-    }
-
-    let hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
-    const update = () => setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-
-    update();
-    const intervalId = window.setInterval(() => {
-      if (!hidden) {
-        update();
-      }
-    }, 1000);
-
-    const handleVisibility = () => {
-      const nextHidden = document.visibilityState === "hidden";
-      if (hidden && !nextHidden) {
-        update();
-      }
-      hidden = nextHidden;
-    };
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [startedAt]);
-
-  return elapsedSeconds;
+  // Shared 1s store: re-renders derive elapsed from the current start instant,
+  // so a session switch never shows the previous session's time for a frame.
+  useSecondTick(startedAt !== null);
+  return startedAt ? getElapsedDurationSeconds(startedAt) : 0;
 }
 
 /**
@@ -75,33 +37,35 @@ function useElapsedSeconds(startedAt: string | null) {
  * page the owner is actually on rather than a stale entry title.
  */
 function useTimerDocumentTitle(startedAt: string | null) {
+  const baseTitleRef = useRef<string | null>(null);
+  const tickMs = useSecondTick(startedAt !== null);
+
   useEffect(() => {
     if (!startedAt || typeof document === "undefined") {
       return;
     }
 
-    let baseTitle: string | null = null;
-    const apply = () => {
-      const currentTitle = document.title;
-      if (!TIMER_DOCUMENT_TITLE_PATTERN.test(currentTitle)) {
-        baseTitle = currentTitle;
-      }
+    const currentTitle = document.title;
+    if (!TIMER_DOCUMENT_TITLE_PATTERN.test(currentTitle)) {
+      baseTitleRef.current = currentTitle;
+    }
 
-      const nextTitle = `${formatDurationHourMinute(
-        getElapsedDurationSeconds(startedAt),
-      )} · EGA House`;
-      if (currentTitle !== nextTitle) {
-        document.title = nextTitle;
-      }
-    };
+    const nextTitle = `${formatDurationHourMinute(
+      getElapsedDurationSeconds(startedAt),
+    )} · EGA House`;
+    if (currentTitle !== nextTitle) {
+      document.title = nextTitle;
+    }
+  }, [startedAt, tickMs]);
 
-    apply();
-    const intervalId = window.setInterval(apply, 1000);
+  useEffect(() => {
+    if (!startedAt || typeof document === "undefined") {
+      return;
+    }
 
     return () => {
-      window.clearInterval(intervalId);
       if (TIMER_DOCUMENT_TITLE_PATTERN.test(document.title)) {
-        document.title = baseTitle ?? DEFAULT_DOCUMENT_TITLE;
+        document.title = baseTitleRef.current ?? DEFAULT_DOCUMENT_TITLE;
       }
     };
   }, [startedAt]);

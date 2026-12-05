@@ -15,7 +15,7 @@ import {
 } from "@ega/application";
 import { SupabaseProjectsRepository } from "@ega/data-access";
 
-import { TaskDrawerHost } from "@/components/tasks/drawer/task-drawer-host";
+import { TaskDrawerHostLazy } from "@/components/tasks/drawer/task-drawer-host-lazy";
 import { buildTaskFilterReturnPath } from "@/components/tasks/task-filter-url";
 import { TasksWorkspaceShell } from "@/components/tasks/tasks-workspace-shell";
 import {
@@ -548,7 +548,7 @@ export default async function ProjectDetailPage({
       </div>
 
       {selectedTaskId ? (
-        <TaskDrawerHost
+        <TaskDrawerHostLazy
           task={selectedTask}
           loadFailed={selectedTaskResult?.kind === "error"}
           updateDraftAction={updateTaskFieldDraftAction}

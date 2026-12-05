@@ -682,7 +682,9 @@ describe("OwnerScopedRealtimeRefresh", () => {
     assert.equal(routerRefreshCalls.length, 1, "old subscription must not refresh after cleanup");
     act(() => {
       newOnPayload(createPayload("UPDATE", { updated_at: "2026-04-18T00:03:00.000Z" }, "tasks"));
-      vi.advanceTimersByTime(101);
+      // Past the 1000ms debounce AND the 3000ms coalescing window since the
+      // previous refresh — the new payload must still refresh exactly once.
+      vi.advanceTimersByTime(3101);
     });
     assert.equal(routerRefreshCalls.length, 2, "old subscription must not poison timestamp filtering");
     unmount();

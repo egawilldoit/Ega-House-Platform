@@ -198,6 +198,15 @@ export function TaskList({
   // list URL so a completed task only disappears from the query it was
   // completed in; the Undo toast owns the inverse.
   const [hiddenByList, setHiddenByList] = useState<Record<string, string[]>>({});
+  // Entrance animation only for the initial mount window (max stagger 180ms +
+  // 180ms duration). Dropping the class afterwards means in-place updates —
+  // complete/cancel/inline edits streamed back by revalidated actions — never
+  // replay .motion-rise on rows/groups that are already on screen.
+  const [introActive, setIntroActive] = useState(true);
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => setIntroActive(false), 400);
+    return () => window.clearTimeout(timeoutId);
+  }, []);
   const [pendingRemovedIds, addPendingRemoved] = useOptimistic<string[], string>(
     [],
     (current, id) => (current.includes(id) ? current : [...current, id]),
@@ -242,11 +251,12 @@ export function TaskList({
         setMessage(result.errorMessage ?? summarize(result));
         if (result.applied > 0) {
           if (clearAfter) setSelectedIds([]);
-          router.refresh();
+          // The bulk action already revalidated this route; its response
+          // streams the updated list back without a second refresh.
         }
       });
     },
-    [router],
+    [],
   );
 
   const showTask = useCallback(
@@ -297,7 +307,6 @@ export function TaskList({
           setMessage(result.errorMessage ?? summarize(result));
           return;
         }
-        router.refresh();
         const { completion, operationId } = result;
         const undoCompletion = bulkActions.undoCompletionAction;
         if (!completion || !operationId || !undoCompletion) {
@@ -315,14 +324,13 @@ export function TaskList({
             });
             if (reverted === "success") {
               showTask(task.id);
-              router.refresh();
             }
             return reverted;
           },
         });
       });
     },
-    [bulkActions, hideTask, returnTo, router, showTask, showUndo],
+    [bulkActions, hideTask, returnTo, showTask, showUndo],
   );
 
   const toggleComplete = useCallback(
@@ -437,10 +445,9 @@ export function TaskList({
             result.successMessage ??
             `Task rescheduled: ${task.title}`,
         );
-        if (!result.errorMessage) router.refresh();
       });
     },
-    [quickRescheduleAction, returnTo, router],
+    [quickRescheduleAction, returnTo],
   );
 
   const archiveRow = useCallback(
@@ -457,10 +464,9 @@ export function TaskList({
           return;
         }
         setMessage(`Task archived: ${task.title}`);
-        router.refresh();
       });
     },
-    [bulkActions, returnTo, router],
+    [bulkActions, returnTo],
   );
 
   useEffect(
@@ -723,7 +729,7 @@ export function TaskList({
           <Fragment key={key}>
             {group.label ? (
               <li
-                className="motion-rise bg-[var(--ega-surface-subtle)]"
+                className={`${introActive ? "motion-rise " : ""}bg-[var(--ega-surface-subtle)]`}
                 style={{
                   "--motion-delay": `${Math.min(groupIndex * 24, 180)}ms`,
                 } as CSSProperties}
@@ -813,7 +819,7 @@ export function TaskList({
               style={{
                 "--motion-delay": `${Math.min((groupIndex * 3 + taskIndex) * 24, 100)}ms`,
               } as CSSProperties}
-              className="group motion-rise flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
+              className={`group ${introActive ? "motion-rise " : ""}flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start`}
               onClick={(event) => {
                 if (event.defaultPrevented || event.button !== 0) return;
                 const target = event.target as HTMLElement;

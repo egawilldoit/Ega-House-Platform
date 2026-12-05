@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 import type {
   MoneyCashDto,
@@ -66,7 +65,6 @@ export function MoneyPeriodPanel({
   rebaseAction,
   initialSetupIncomplete,
 }: MoneyPeriodPanelProps) {
-  const router = useRouter();
   const initialRange = defaultMonthRange(localToday);
   const [createStart, setCreateStart] = useState(initialRange.start);
   const [createEnd, setCreateEnd] = useState(initialRange.end);
@@ -118,7 +116,7 @@ export function MoneyPeriodPanel({
       setCreateError(result.error);
       return;
     }
-    router.refresh();
+    // Action revalidated /money; updated period streams back.
   }
 
   async function handleSettings(event: React.FormEvent<HTMLFormElement>) {
@@ -141,7 +139,7 @@ export function MoneyPeriodPanel({
       setSettingsError(result.error);
       return;
     }
-    router.refresh();
+    // Action revalidated /money; updated period streams back.
   }
 
   async function handleRebase() {
@@ -154,7 +152,7 @@ export function MoneyPeriodPanel({
       setRebaseError(result.error);
       return;
     }
-    router.refresh();
+    // Action revalidated /money; updated period streams back.
   }
 
   async function handleHistoricalOpening(
@@ -176,7 +174,7 @@ export function MoneyPeriodPanel({
       setHistoricalOpeningError(result.error);
       return;
     }
-    router.refresh();
+    // Action revalidated /money; updated period streams back.
   }
 
   return (

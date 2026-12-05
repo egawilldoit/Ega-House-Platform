@@ -134,7 +134,9 @@ test("capture action and idea-note-service handle idempotencyKey server-side", (
 });
 
 test("inbox capture success updates state without full-page refresh", () => {
-  assert.match(captureSource, /router\.refresh\(\)/);
+  // The capture action revalidates /tasks + /today, so no client refresh is
+  // needed (or wanted — it would double-fetch the same surface).
+  assert.doesNotMatch(captureSource, /router\.refresh\(\)/);
   assert.doesNotMatch(captureSource, /window\.location\.reload/);
 });
 

@@ -223,7 +223,7 @@ export function MoneyHistory({
                   trackingPeriod,
                 });
                 return (
-                  <tr key={row.id} className="border-t border-ega-border" data-testid={`money-history-row-${row.id}`}>
+                  <tr key={row.id} className="money-history-row border-t border-ega-border" data-testid={`money-history-row-${row.id}`}>
                     <td className="p-3 tabular-nums">
                       {row.bookingDate}
                       {row.occurredAt ? (

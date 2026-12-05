@@ -22,7 +22,7 @@ export function MoneyNavigation({ active, periodId }: { active: MoneyTab; period
             <li key={id}>
               <Link
                 className="inline-flex min-h-11 items-center border-b-2 border-transparent px-2 aria-[current=page]:border-current aria-[current=page]:font-semibold"
-                prefetch={false}
+                prefetch={true}
                 aria-current={active === id ? "page" : undefined}
                 href={query.size ? `${path}?${query}` : path}
               >

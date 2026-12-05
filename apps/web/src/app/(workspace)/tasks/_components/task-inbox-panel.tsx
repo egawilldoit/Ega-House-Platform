@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
 import { ArrowRight, Archive, Inbox, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -53,7 +52,6 @@ function CaptureForm({
   ownerId: string | null;
   projects: IdeaNoteProjectOption[];
 }) {
-  const router = useRouter();
   const [draft, setDraft] = useState<InboxCaptureDraft>(() =>
     loadInboxCaptureDraft(ownerId) ?? createEmptyCaptureDraft(),
   );
@@ -124,7 +122,8 @@ function CaptureForm({
       clearInboxCaptureDraftIfUnchanged(ownerId, acknowledged);
       replaceDraft(createEmptyCaptureDraft());
       setDetailsOpen(false);
-      router.refresh();
+      // captureInboxIdea revalidates /tasks + /today, so the new idea
+      // streams back with the action response — no second refresh.
     } catch {
       setError("Unable to capture the idea right now.");
     } finally {
@@ -272,17 +271,12 @@ function ConvertIdeaForm({
 }
 
 function ArchiveIdeaForm({ noteId }: { noteId: string }) {
-  const router = useRouter();
   const [state, formAction, pending] = useActionState(
     archiveTaskInboxItemAction,
     INITIAL_ITEM_STATE,
   );
-
-  useEffect(() => {
-    if (state.success) {
-      router.refresh();
-    }
-  }, [router, state.success]);
+  // No router.refresh() on success: archiveTaskInboxItemAction revalidates
+  // /tasks, so the updated list streams back with the action response.
 
   return (
     <form action={formAction} className="flex items-center gap-2">

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import type {
   TaskCommentDto,
   TaskCommentMentionCandidateDto,
@@ -60,7 +59,6 @@ export function TaskCommentsTab({
   errorMessage = null,
   actions,
 }: TaskCommentsTabProps) {
-  const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -88,7 +86,8 @@ export function TaskCommentsTab({
         return;
       }
       setEditingId(null);
-      router.refresh();
+      // Comment actions revalidate this route; the edited comment streams
+      // back with the action response.
     });
   };
 
@@ -108,7 +107,7 @@ export function TaskCommentsTab({
         setActionError(result.errorMessage ?? "Unable to delete the comment right now.");
         return;
       }
-      router.refresh();
+      // Deleted comment streams back via the action's revalidation.
     });
   };
 

@@ -15,6 +15,14 @@ type OwnerScopedRealtimeRefreshProps = {
   tables: readonly ("task_sessions" | "tasks" | "week_reviews")[];
   refreshDebounceMs?: number;
   /**
+   * Minimum gap between realtime-triggered refreshes. A single write often
+   * broadcasts on several tables (and your own Server Action already
+   * revalidated the route), so echo payloads inside this window coalesce into
+   * at most one delayed refresh instead of an immediate second reload.
+   * Defaults to 3000ms.
+   */
+  refreshCooldownMs?: number;
+  /**
    * When false, a payload buffered while the tab was hidden is dropped on
    * visibility instead of triggering a refresh. Use this only when a verified
    * reconcile component (e.g. TimerSyncStatus) owns the visibility refresh, so
@@ -50,12 +58,15 @@ export function OwnerScopedRealtimeRefresh({
   channelPrefix,
   tables,
   refreshDebounceMs = 1000,
+  refreshCooldownMs = 3000,
   reconcileOnVisibility = true,
   eventFilter,
 }: OwnerScopedRealtimeRefreshProps) {
   const router = useRouter();
   const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPayloadUpdatedAtRef = useRef<string | null>(null);
+  const lastRefreshAtRef = useRef(0);
+  const refreshedThroughRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
   const hasPendingWhileHiddenRef = useRef(false);
 
@@ -67,6 +78,8 @@ export function OwnerScopedRealtimeRefresh({
     // change, keeping the old value would suppress the new owner's earlier
     // updated_at events.
     lastPayloadUpdatedAtRef.current = null;
+    lastRefreshAtRef.current = 0;
+    refreshedThroughRef.current = null;
 
     if (!ownerUserId || tables.length === 0) {
       return undefined;
@@ -75,7 +88,19 @@ export function OwnerScopedRealtimeRefresh({
     // A cleaned-up subscription must stay inactive after the next effect starts.
     let isSubscriptionActive = true;
     const supabase = createClient();
-    const scheduleRefresh = () => {
+    const fireRefresh = () => {
+      refreshTimeoutRef.current = null;
+      lastRefreshAtRef.current = Date.now();
+      // Everything up to the newest payload watermark is about to be
+      // reflected by this refresh; later echoes of the same writes are
+      // suppressed in onPayload instead of queueing a second reload.
+      refreshedThroughRef.current = lastPayloadUpdatedAtRef.current;
+      startTransition(() => {
+        router.refresh();
+      });
+    };
+
+    const scheduleRefresh = (options?: { immediate?: boolean }) => {
       if (!isMountedRef.current) {
         return;
       }
@@ -88,6 +113,20 @@ export function OwnerScopedRealtimeRefresh({
         return;
       }
 
+      // Coalescing window: never fire sooner than refreshCooldownMs after the
+      // previous realtime refresh. Echoes of your own write (whose Server
+      // Action already revalidated this route) land inside the window and
+      // collapse into at most one delayed refresh. Visibility catch-up skips
+      // the payload debounce (it fires as soon as the cooldown allows).
+      const now = Date.now();
+      const cooldownRemaining =
+        lastRefreshAtRef.current > 0
+          ? Math.max(0, lastRefreshAtRef.current + refreshCooldownMs - now)
+          : 0;
+      const delay = options?.immediate
+        ? cooldownRemaining
+        : Math.max(refreshDebounceMs, cooldownRemaining);
+
       refreshTimeoutRef.current = setTimeout(() => {
         if (!isMountedRef.current) {
           refreshTimeoutRef.current = null;
@@ -98,11 +137,8 @@ export function OwnerScopedRealtimeRefresh({
           hasPendingWhileHiddenRef.current = true;
           return;
         }
-        refreshTimeoutRef.current = null;
-        startTransition(() => {
-          router.refresh();
-        });
-      }, refreshDebounceMs);
+        fireRefresh();
+      }, delay);
     };
 
     const handleVisibilityChange = () => {
@@ -119,23 +155,7 @@ export function OwnerScopedRealtimeRefresh({
         if (!reconcileOnVisibility) {
           return;
         }
-        if (!refreshTimeoutRef.current) {
-          refreshTimeoutRef.current = setTimeout(() => {
-            if (!isMountedRef.current) {
-              refreshTimeoutRef.current = null;
-              return;
-            }
-            if (typeof document !== "undefined" && document.hidden) {
-              refreshTimeoutRef.current = null;
-              hasPendingWhileHiddenRef.current = true;
-              return;
-            }
-            refreshTimeoutRef.current = null;
-            startTransition(() => {
-              router.refresh();
-            });
-          }, 0);
-        }
+        scheduleRefresh({ immediate: true });
       }
     };
 
@@ -184,6 +204,17 @@ export function OwnerScopedRealtimeRefresh({
           lastPayloadUpdatedAtRef.current = payloadUpdatedAt;
         }
 
+        // Self-echo suppression: this payload is already reflected by the
+        // last refresh we fired (same write broadcast on another table, or
+        // the echo of a write this tab's Server Action already revalidated).
+        if (
+          payloadUpdatedAt &&
+          refreshedThroughRef.current &&
+          payloadUpdatedAt <= refreshedThroughRef.current
+        ) {
+          return;
+        }
+
         if (typeof document !== "undefined" && document.hidden) {
           hasPendingWhileHiddenRef.current = true;
           return;
@@ -206,7 +237,7 @@ export function OwnerScopedRealtimeRefresh({
       hasPendingWhileHiddenRef.current = false;
       unsubscribe();
     };
-  }, [channelPrefix, ownerUserId, reconcileOnVisibility, refreshDebounceMs, router, tables, eventFilter]);
+  }, [channelPrefix, ownerUserId, reconcileOnVisibility, refreshCooldownMs, refreshDebounceMs, router, tables, eventFilter]);
 
   return null;
 }

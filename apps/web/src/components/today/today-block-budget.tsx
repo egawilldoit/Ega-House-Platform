@@ -4,6 +4,8 @@ import type { WorkBlockBudget } from "@ega/application";
 import type { DailyWorkBlock } from "@ega/domain";
 import { useEffect, useState } from "react";
 
+import { useSecondTick } from "@/lib/hooks/use-second-tick";
+
 import { TodayBudgetReached } from "./today-budget-reached";
 
 const taskSegmentColors = [
@@ -19,12 +21,20 @@ export function TodayBlockBudget({ block, budget, taskTitles, now, runningTaskId
   runningTaskId?: string;
   dayEnd: number;
 }) {
-  const [clock, setClock] = useState(now);
+  // While a task runs, ride the shared 1s clock store (one synchronized tick
+  // for every timer surface). While idle, a slow 15s cadence is enough to
+  // advance the scheduled-window bar without per-second re-renders.
+  const tickMs = useSecondTick(!!runningTaskId);
+  const [idleClock, setIdleClock] = useState(now);
   useEffect(() => {
-    const tick = () => setClock(Date.now());
-    const interval = window.setInterval(tick, runningTaskId ? 1000 : 15000);
+    if (runningTaskId) {
+      return;
+    }
+    const tick = () => setIdleClock(Date.now());
+    const interval = window.setInterval(tick, 15000);
     return () => window.clearInterval(interval);
   }, [runningTaskId]);
+  const clock = runningTaskId ? tickMs || now : Math.max(idleClock, now);
 
   const addedSeconds = runningTaskId
     ? Math.max(0, Math.floor((Math.min(clock, dayEnd) - now) / 1000))

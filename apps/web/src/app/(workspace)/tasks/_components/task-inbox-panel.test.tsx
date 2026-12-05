@@ -123,7 +123,8 @@ describe("TaskInboxPanel", () => {
         projectId: null,
       }),
     );
-    expect(mocks.refresh).toHaveBeenCalled();
+    // captureInboxIdea revalidates /tasks; the panel must not refresh again.
+    expect(mocks.refresh).not.toHaveBeenCalled();
     expect(
       window.localStorage.getItem(`ega:inbox-capture-draft:${OWNER}`),
     ).toBeNull();

@@ -47,6 +47,13 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
+/** The task panel is a next/dynamic chunk; wait for it to mount after open. */
+async function waitForTaskPanel() {
+  await vi.waitFor(() => {
+    expect(document.getElementById("quick-task-command")).not.toBeNull();
+  });
+}
+
 function changeInput(input: HTMLInputElement, value: string) {
   const nativeSetter = Object.getOwnPropertyDescriptor(
     window.HTMLInputElement.prototype,
@@ -96,6 +103,7 @@ describe("UnifiedCreateSheet", () => {
     expect(taskTab?.getAttribute("aria-selected")).toBe("true");
     expect(backlogTab?.getAttribute("aria-selected")).toBe("false");
 
+    await waitForTaskPanel();
     // Task command input is rendered
     const title = document.getElementById("quick-task-command") as HTMLInputElement;
     expect(title).not.toBeNull();
@@ -119,6 +127,7 @@ describe("UnifiedCreateSheet", () => {
     await dispatch(QUICK_TASK_EVENT);
 
     expect(vi.mocked(loadCreateOptionsAction)).toHaveBeenCalledTimes(1);
+    await waitForTaskPanel();
     const projectSelect = document.getElementById("quick-task-project") as HTMLSelectElement | null;
     expect(projectSelect).not.toBeNull();
     expect(projectSelect?.querySelectorAll("option").length).toBe(1);

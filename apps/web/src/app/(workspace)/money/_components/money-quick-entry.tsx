@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +41,6 @@ export function MoneyQuickEntry({
   ownerKey: string;
   defaultBookingDate: string;
 }) {
-  const router = useRouter();
   const [kind, setKind] = useState<MovementKind>("expense");
   const [direction, setDirection] = useState<"in" | "out">("out");
   const [idempotencyKey, rotateKey] = useStableIdempotencyKey({
@@ -133,7 +131,7 @@ export function MoneyQuickEntry({
       });
       if (result.ok) {
         setSuccess({ replayed: result.replayed });
-        router.refresh();
+        // Create action revalidates /money + /today; no second refresh.
       } else {
         setFormError(result.error);
       }

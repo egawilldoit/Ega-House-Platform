@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 
+import { useSecondTick } from "@/lib/hooks/use-second-tick";
 import {
   formatDurationClock,
   getElapsedDurationSeconds,
@@ -18,8 +19,10 @@ type LiveDurationProps = {
 /**
  * Isolated 1-second tick.
  *
- * The ticking state deliberately lives in this leaf component so parent trees
- * never re-render once per second.
+ * The ticking subscription deliberately lives in this leaf component so parent
+ * trees never re-render once per second. It rides the shared clock store
+ * (`useSecondTick`) instead of owning a private interval + visibility
+ * handling, and derives elapsed seconds from the start instant on every tick.
  */
 function LiveDurationComponent({
   startedAt,
@@ -27,60 +30,8 @@ function LiveDurationComponent({
   label = "Elapsed",
   className,
 }: LiveDurationProps) {
-  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
-    getElapsedDurationSeconds(startedAt),
-  );
-  const [renderedStartedAt, setRenderedStartedAt] = useState(startedAt);
-
-  // Adjusting state during render (React's recommended pattern) keeps a changed
-  // start time in sync without a state-setting effect.
-  if (renderedStartedAt !== startedAt) {
-    setRenderedStartedAt(startedAt);
-    setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-  }
-
-  useEffect(() => {
-    let isHidden =
-      typeof document !== "undefined" && document.visibilityState === "hidden";
-
-    const updateElapsed = () => {
-      if (
-        typeof document !== "undefined" &&
-        document.visibilityState === "hidden"
-      ) {
-        isHidden = true;
-        return;
-      }
-      isHidden = false;
-      setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-    };
-
-    updateElapsed();
-    const intervalId = window.setInterval(updateElapsed, 1000);
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        isHidden = true;
-        return;
-      }
-
-      if (isHidden) {
-        isHidden = false;
-        setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-      }
-    };
-
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-    }
-
-    return () => {
-      window.clearInterval(intervalId);
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-      }
-    };
-  }, [startedAt]);
+  useSecondTick(true);
+  const elapsedSeconds = getElapsedDurationSeconds(startedAt);
 
   return (
     <div className={className}>

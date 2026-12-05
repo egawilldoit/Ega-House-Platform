@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 
 import {
@@ -14,9 +15,25 @@ import {
 } from "@/lib/keyboard-shortcuts";
 
 import { ShortcutHelpSheet } from "./shortcut-help-sheet";
-import { CommandPalette, COMMAND_PALETTE_EVENT } from "./command-palette";
 import { useCanonicalUrl } from "@/lib/use-canonical-url";
-import { QUICK_TASK_EVENT, INBOX_CAPTURE_EVENT, SHORTCUT_HELP_EVENT } from "@/lib/workspace-events";
+import {
+  COMMAND_PALETTE_EVENT,
+  QUICK_TASK_EVENT,
+  INBOX_CAPTURE_EVENT,
+  SHORTCUT_HELP_EVENT,
+} from "@/lib/workspace-events";
+
+/**
+ * The palette (500+ lines incl. search wiring) is code-split out of the
+ * always-mounted shortcut shell: its chunk downloads only after the first
+ * Cmd+K / search-trigger event requests it. `openOnMount` replays that first
+ * open once the chunk arrives; later events toggle via the palette's own
+ * listener.
+ */
+const CommandPaletteLazy = dynamic(
+  () => import("./command-palette").then((mod) => mod.CommandPalette),
+  { ssr: false },
+);
 
 const SHORTCUT_NAVIGATION_MARKER = "ega:shortcut-route-target";
 
@@ -57,6 +74,13 @@ export function WorkspaceKeyboardShortcuts({ ownerId = null }: { ownerId?: strin
   const pathname = usePathname();
   const router = useRouter();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [paletteRequested, setPaletteRequested] = useState(false);
+
+  useEffect(() => {
+    const requestPalette = () => setPaletteRequested(true);
+    window.addEventListener(COMMAND_PALETTE_EVENT, requestPalette);
+    return () => window.removeEventListener(COMMAND_PALETTE_EVENT, requestPalette);
+  }, []);
   const navSequenceRef = useRef<string | null>(null);
   const navSequenceResetRef = useRef<number | null>(null);
   const canonicalUrl = useCanonicalUrl();
@@ -177,7 +201,7 @@ export function WorkspaceKeyboardShortcuts({ ownerId = null }: { ownerId?: strin
   return (
     <>
       <ShortcutHelpSheet open={helpOpen} onOpenChange={setHelpOpen} ownerId={ownerId} />
-      <CommandPalette ownerId={ownerId} />
+      {paletteRequested ? <CommandPaletteLazy ownerId={ownerId} openOnMount /> : null}
     </>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { ExternalLink, Pin, Square, Timer } from "lucide-react";
 
 import { useActiveTimer } from "@/components/timer/floating-timer/active-timer-provider";
+import { useSecondTick } from "@/lib/hooks/use-second-tick";
 import { useCanonicalUrl } from "@/lib/use-canonical-url";
 import {
   formatDurationClock,
@@ -12,51 +12,8 @@ import {
 } from "@/lib/timer-domain";
 
 function ChipElapsed({ startedAt }: { startedAt: string }) {
-  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
-    getElapsedDurationSeconds(startedAt),
-  );
-  const [renderedStartedAt, setRenderedStartedAt] = useState(startedAt);
-
-  if (renderedStartedAt !== startedAt) {
-    setRenderedStartedAt(startedAt);
-    setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-  }
-
-  useEffect(() => {
-    let wasHidden =
-      typeof document !== "undefined" && document.visibilityState === "hidden";
-
-    const update = () => {
-      if (
-        typeof document !== "undefined" &&
-        document.visibilityState === "hidden"
-      ) {
-        wasHidden = true;
-        return;
-      }
-      wasHidden = false;
-      setElapsedSeconds(getElapsedDurationSeconds(startedAt));
-    };
-
-    update();
-    const intervalId = window.setInterval(update, 1000);
-    const handleVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        wasHidden = true;
-        return;
-      }
-      if (wasHidden) {
-        wasHidden = false;
-        update();
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [startedAt]);
+  useSecondTick(true);
+  const elapsedSeconds = getElapsedDurationSeconds(startedAt);
 
   return (
     <span
