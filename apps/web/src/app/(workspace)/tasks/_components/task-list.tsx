@@ -1019,7 +1019,7 @@ export function TaskList({
                   className="h-6 px-1"
                 />
 
-                {cancelAndArchiveAction ? (
+                {view === "active" && !completed && !inherited && cancelAndArchiveAction ? (
                   <form action={cancelAndArchiveAction} className="shrink-0">
                     <input type="hidden" name="taskId" value={task.id} />
                     <input type="hidden" name="returnTo" value={returnTo} />

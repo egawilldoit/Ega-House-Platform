@@ -39,7 +39,7 @@ export function TaskCaptureBar() {
     <form
       id="qa"
       onSubmit={capture}
-      className="relative flex items-center gap-2 border-b border-[var(--ega-divider)] px-[18px] py-2.5"
+      className="relative flex flex-col gap-1.5 border-b border-[var(--ega-divider)] px-[18px] py-2.5"
     >
       {washKey > 0 ? (
         <span
@@ -51,24 +51,29 @@ export function TaskCaptureBar() {
       <label htmlFor="task-capture-title" className="sr-only">
         Capture a task and press Enter. It lands in Inbox.
       </label>
-      <Input
-        id="task-capture-title"
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        placeholder="Capture a task and press Enter — lands in Inbox"
-        autoComplete="off"
-        className="relative h-9 min-w-0 flex-1 rounded-full border-[var(--ega-border)] bg-transparent px-4 text-sm"
-      />
-      <Button
-        type="submit"
-        variant={hasTitle ? "primary" : "secondary"}
-        disabled={pending || !hasTitle}
-        className="relative h-9 shrink-0 px-4"
-      >
-        Capture
-      </Button>
+      <div className="relative flex items-center gap-2">
+        <Input
+          id="task-capture-title"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="Capture a task and press Enter — lands in Inbox"
+          autoComplete="off"
+          className="relative h-9 min-w-0 flex-1 rounded-full border-[var(--ega-border)] bg-transparent px-4 text-sm"
+        />
+        <Button
+          type="submit"
+          variant={hasTitle ? "primary" : "secondary"}
+          disabled={pending || !hasTitle}
+          className="relative h-9 shrink-0 px-4"
+        >
+          Capture
+        </Button>
+      </div>
       {error ? (
-        <p role="alert" className="absolute left-[18px] top-full mt-1 text-[length:var(--text-meta)] text-[color:var(--status-overdue)]">
+        <p
+          role="alert"
+          className="text-[length:var(--text-meta)] text-[color:var(--status-overdue)]"
+        >
           {error}
         </p>
       ) : null}

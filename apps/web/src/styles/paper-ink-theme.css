@@ -325,4 +325,22 @@
       animation: none;
     }
   }
+
+  /* The in-app "Reduce motion" preference is independent of the OS setting.
+     Mirror every Paper & Ink transition/animation here so either switch is
+     enough to make disclosures, rows and live dots static. */
+  html[data-reduce-motion="true"] .disclosure-chevron,
+  html[data-reduce-motion="true"] [data-task-row] {
+    transition: none;
+  }
+
+  html[data-reduce-motion="true"] .disclosure[open] > :not(summary),
+  html[data-reduce-motion="true"] .live-dot {
+    animation: none;
+  }
+
+  html[data-reduce-motion="true"] .filter-pill:active,
+  html[data-reduce-motion="true"] .disclosure summary:active {
+    transform: none;
+  }
 }

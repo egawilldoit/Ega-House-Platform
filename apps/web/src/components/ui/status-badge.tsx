@@ -23,7 +23,7 @@ const STATUS_TONE: Record<string, "muted" | "info" | "warn" | "success" | "error
   review: "warn",
   done: "success",
   blocked: "error",
-  canceled: "warn",
+  canceled: "error",
   due_today: "warn",
   due_soon: "warn",
   urgent: "error",

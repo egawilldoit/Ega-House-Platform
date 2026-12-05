@@ -103,7 +103,7 @@ afterEach(async () => {
 async function render(
   tasks: TaskRecord[],
   {
-    view = "active" as "active" | "archived",
+    view = "active" as "active" | "completed" | "archived",
     bulkFieldAction = vi.fn(async () => ({
       ...applied("status"), operationId: "done-op",
       completion: { previousStatus: tasks[0]?.status ?? "todo", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" },
@@ -121,7 +121,7 @@ async function render(
     commentCounts,
     ownerId = "owner-1",
   }: {
-    view?: "active" | "archived";
+    view?: "active" | "completed" | "archived";
     bulkFieldAction?: (input: {
       taskIds: string[];
       field: string;
@@ -655,6 +655,45 @@ describe("TaskList", () => {
     expect(
       form?.querySelector('input[name="returnTo"]')?.getAttribute("value"),
     ).toBe("/tasks?view=active");
+  });
+
+  it("only exposes row Cancel & archive on active incomplete rows", async () => {
+    await render([buildTask({ id: "active" })]);
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-active"]'),
+    ).not.toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render([buildTask({ id: "active-done", status: "done" })]);
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-active-done"]'),
+    ).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render([buildTask({ id: "completed", status: "done" })], {
+      view: "completed",
+    });
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-completed"]'),
+    ).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(
+      [
+        buildTask({
+          id: "archived",
+          status: "done",
+          archived_at: "2026-05-02",
+        }),
+      ],
+      { view: "archived" },
+    );
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-archived"]'),
+    ).toBeNull();
   });
 
   it("cancels and archives the selected rows from the bulk bar", async () => {

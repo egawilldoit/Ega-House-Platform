@@ -146,6 +146,25 @@ describe("EGA House workspace tokens — single authority", () => {
     expect(motion).toContain("@media (prefers-reduced-motion: reduce)");
   });
 
+  it("keeps task micro-motion explicit for both reduced-motion switches", () => {
+    const motion = read("src/styles/motion.css");
+    const paperInk = read("src/styles/paper-ink-theme.css");
+
+    expect(motion).toContain("@keyframes ega-check-pop");
+    expect(motion).toContain(".motion-check");
+
+    expect(paperInk).toContain(
+      'html[data-reduce-motion="true"] .disclosure-chevron',
+    );
+    expect(paperInk).toContain(
+      'html[data-reduce-motion="true"] [data-task-row]',
+    );
+    expect(paperInk).toContain(
+      'html[data-reduce-motion="true"] .disclosure[open] > :not(summary)',
+    );
+    expect(paperInk).toContain('html[data-reduce-motion="true"] .live-dot');
+  });
+
   it("defines the drag shadow in both palettes", () => {
     const tokens = read("src/styles/tokens.css");
     const darkSelector = 'html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {';

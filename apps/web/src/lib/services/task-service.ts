@@ -2262,10 +2262,20 @@ export async function cancelAndArchiveTask(
     return { errorMessage: "Task cancel request is invalid." };
   }
 
+  // Authenticate before any read or timer write. A caller without a verified
+  // identity gets the same opaque response as every other task mutation.
+  const userResult = await supabase.auth.getUser();
+  const ownerUserId =
+    userResult.error ? null : userResult.data.user?.id ?? null;
+  if (!ownerUserId) {
+    return { errorMessage: "Task cancel request is invalid." };
+  }
+
   const { data: task, error: taskError } = await supabase
     .from("tasks")
-    .select("id, owner_user_id, archived_at, status")
+    .select("id, archived_at, status")
     .eq("id", normalizedTaskId)
+    .eq("owner_user_id", ownerUserId)
     .maybeSingle();
 
   if (taskError) {
@@ -2276,6 +2286,12 @@ export async function cancelAndArchiveTask(
     return { errorMessage: "Task was not found or is no longer available." };
   }
 
+  // Canceling an archived task must not move its archive timestamp, rewrite a
+  // completed status, or enqueue another calendar deletion.
+  if (task.archived_at) {
+    return { errorMessage: "Task is already archived." };
+  }
+
   const stopResult = await stopActiveTimerSessionsForTask(normalizedTaskId, {
     supabase,
     nowIso: updatedAtIso,
@@ -2284,21 +2300,19 @@ export async function cancelAndArchiveTask(
     return { errorMessage: stopResult.errorMessage };
   }
 
-  const userResult = await supabase.auth.getUser();
-  const archivedBy = userResult.error ? null : userResult.data.user?.id ?? null;
-
   const { error } = await supabase
     .from("tasks")
     .update({
       status: "canceled",
       archived_at: updatedAtIso,
-      archived_by: archivedBy,
+      archived_by: ownerUserId,
       planned_for_date: null,
       focus_rank: null,
       blocked_reason: null,
       updated_at: updatedAtIso,
     })
-    .eq("id", normalizedTaskId);
+    .eq("id", normalizedTaskId)
+    .eq("owner_user_id", ownerUserId);
 
   if (error) {
     return { errorMessage: "Unable to cancel and archive task right now." };
@@ -2307,7 +2321,7 @@ export async function cancelAndArchiveTask(
   await enqueueCalendarSyncJob(
     {
       taskId: normalizedTaskId,
-      ownerUserId: task.owner_user_id,
+      ownerUserId,
       operation: "delete",
     },
     { supabase, nowIso: updatedAtIso },

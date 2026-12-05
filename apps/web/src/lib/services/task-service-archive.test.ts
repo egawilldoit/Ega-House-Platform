@@ -75,9 +75,23 @@ function createQueryMock(table: string, state: MockState) {
     limit() {
       return query;
     },
+    range() {
+      return query;
+    },
     maybeSingle() {
       const rows = executeRows(table, state, filters, mutation);
       return Promise.resolve({ data: rows[0] ?? null, error: null });
+    },
+    // Chain methods return this plain query, so awaiting a finished chain must
+    // still resolve like Supabase's thenable builder.
+    then(
+      resolve: (value: { data: unknown[]; error: null }) => unknown,
+      reject?: (reason: unknown) => unknown,
+    ) {
+      return Promise.resolve({
+        data: executeRows(table, state, filters, mutation),
+        error: null,
+      }).then(resolve, reject);
     },
   };
 
@@ -94,6 +108,7 @@ type MockState = {
   deletes: string[];
   inserts: Array<{ table: string; payload: unknown }>;
   operations: string[];
+  rpcs: Array<{ fn: string; args: unknown }>;
 };
 
 function applyFilters<T extends Record<string, unknown>>(
@@ -147,7 +162,10 @@ function executeRows(
   }
 
   if (table === "task_sessions") {
-    return applyFilters(state.sessions as unknown as Array<Record<string, unknown>>, filters);
+    return applyFilters(
+      state.sessions as unknown as Array<Record<string, unknown>>,
+      filters,
+    );
   }
 
   if (table === "projects") {
@@ -169,7 +187,11 @@ function createAwaitableQuery<T extends object, TResult>(
   return Object.assign(awaitable, query) as T & PromiseLike<TResult>;
 }
 
-function createMockSupabase(tasks: TaskRow[], sessions: SessionRow[] = []) {
+function createMockSupabase(
+  tasks: TaskRow[],
+  sessions: SessionRow[] = [],
+  userId: string | null = "user-1",
+) {
   const state: MockState = {
     tasks,
     sessions,
@@ -178,15 +200,22 @@ function createMockSupabase(tasks: TaskRow[], sessions: SessionRow[] = []) {
     deletes: [],
     inserts: [],
     operations: [],
+    rpcs: [],
   };
 
   return {
     state,
     supabase: {
       auth: {
-        getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }),
+        getUser: async () => ({
+          data: { user: userId ? { id: userId } : null },
+          error: null,
+        }),
       },
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (fn: string, args: unknown) => {
+        state.rpcs.push({ fn, args });
+        return { data: null, error: null };
+      },
       from: (table: string) => createQueryMock(table, state),
     },
   };
@@ -195,6 +224,7 @@ function createMockSupabase(tasks: TaskRow[], sessions: SessionRow[] = []) {
 function task(id: string, status: string, archivedAt: string | null = null): TaskRow {
   return {
     id,
+    owner_user_id: "user-1",
     title: `Task ${id}`,
     status,
     archived_at: archivedAt,
@@ -250,6 +280,59 @@ test("cancel and archive writes the terminal status and archive in one update", 
   assert.equal(state.tasks[0].archived_by, "user-1");
   assert.equal(state.tasks[0].focus_rank, null);
   assert.equal((state.tasks[0] as Record<string, unknown>).planned_for_date, null);
+  assert.equal(state.rpcs.length, 1);
+});
+
+test("cancel and archive rejects an unauthenticated caller before reading or writing", async () => {
+  const { supabase, state } = createMockSupabase(
+    [task("task-1", "in_progress")],
+    [],
+    null,
+  );
+
+  const result = await cancelAndArchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, "Task cancel request is invalid.");
+  assert.equal(state.selects.length, 0);
+  assert.equal(state.updates.length, 0);
+  assert.equal(state.rpcs.length, 0);
+});
+
+test("cancel and archive cannot read or mutate another owner's task", async () => {
+  const { supabase, state } = createMockSupabase([
+    { ...task("task-1", "in_progress"), owner_user_id: "owner-2" },
+  ]);
+
+  const result = await cancelAndArchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, "Task was not found or is no longer available.");
+  assert.equal(state.tasks[0].status, "in_progress");
+  assert.equal(state.tasks[0].archived_at, null);
+  assert.equal(state.updates.length, 0);
+  assert.equal(state.rpcs.length, 0);
+});
+
+test("cancel and archive refuses an already archived task without a duplicate delete", async () => {
+  const { supabase, state } = createMockSupabase([
+    task("task-1", "done", "2026-04-25T12:00:00.000Z"),
+  ]);
+
+  const result = await cancelAndArchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, "Task is already archived.");
+  assert.equal(state.tasks[0].status, "done");
+  assert.equal(state.tasks[0].archived_at, "2026-04-25T12:00:00.000Z");
+  assert.equal(state.updates.length, 0);
+  assert.equal(state.rpcs.length, 0);
 });
 
 test("restoring a canceled task returns it to active work", async () => {
@@ -321,17 +404,12 @@ test("delete enqueues calendar cleanup only after task delete succeeds", async (
   const result = await deleteTaskSafely("task-1", { supabase: supabase as never });
 
   assert.equal(result.errorMessage, null);
-  assert.deepEqual(state.operations, [
-    "delete:tasks",
-    "insert:calendar_sync_jobs",
-  ]);
-  assert.equal(state.inserts[0]?.table, "calendar_sync_jobs");
-  const payload = state.inserts[0]?.payload as Record<string, unknown>;
-  assert.equal(payload.owner_user_id, "user-1");
-  assert.equal(payload.task_id, "task-1");
-  assert.equal(payload.calendar_event_id, "google-event-1");
-  assert.equal(payload.operation, "delete");
-  assert.equal(payload.status, "pending");
-  assert.equal(payload.attempts, 0);
-  assert.equal(typeof payload.updated_at, "string");
+  assert.deepEqual(state.operations, ["delete:tasks"]);
+  assert.equal(state.rpcs.length, 1);
+  assert.equal(state.rpcs[0]?.fn, "calendar_sync_enqueue_job");
+  const payload = state.rpcs[0]?.args as Record<string, unknown>;
+  assert.equal(payload.p_owner_user_id, "user-1");
+  assert.equal(payload.p_task_id, "task-1");
+  assert.equal(payload.p_operation, "delete");
+  assert.equal(typeof payload.p_now, "string");
 });
