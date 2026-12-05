@@ -212,7 +212,7 @@ export function CreateTaskForm({
                 onChange={(event) => setSelectedStatus(event.target.value)}
                 className="ega-glass-input flex h-10 w-full items-center justify-between rounded-xl border px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
               >
-                {TASK_STATUS_VALUES.map((status) => (
+                {TASK_STATUS_VALUES.filter((status) => status !== "canceled").map((status) => (
                   <option key={status} value={status}>
                     {formatTaskToken(status)}
                   </option>

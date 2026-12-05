@@ -108,7 +108,9 @@ function normalizeTasksWorkbenchTab(
   legacyCompleted: boolean,
 ): TasksWorkbenchTab {
   const normalized = String(rawTab ?? "").trim().toLowerCase();
-  if (normalized === "inbox") return "inbox";
+  // `backlog` is the user-facing name for the Inbox/triage workspace. Both
+  // spellings resolve to the same model so old and new links stay valid.
+  if (normalized === "inbox" || normalized === "backlog") return "inbox";
   if (normalized === "completed") return "completed";
   if (normalized === "archived") return "archived";
   if (normalized === "active") return "active";

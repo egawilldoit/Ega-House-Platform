@@ -43,7 +43,9 @@
   height: 6px;
   margin-right: 6px;
   border-radius: var(--radius-pill);
-  background: var(--status-healthy);
+  /* Paper & Ink gives running work one focus colour. The fallback keeps the
+     dot visible on surfaces that do not load the workspace theme. */
+  background: var(--pi-cobalt, var(--status-healthy));
   vertical-align: middle;
 }
 
@@ -168,6 +170,7 @@
     transform: none;
   }
 
+  .motion-rise,
   .motion-stagger > *,
   .row-flash {
     animation: none;

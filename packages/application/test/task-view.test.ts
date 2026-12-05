@@ -316,8 +316,9 @@ test("EGA-791: status, priority and due groups include empty buckets", () => {
     "review",
     "blocked",
     "done",
+    "canceled",
   ]);
-  assert.deepEqual(statusGroups.map((group) => group.count), [1, 0, 0, 0, 0]);
+  assert.deepEqual(statusGroups.map((group) => group.count), [1, 0, 0, 0, 0, 0]);
 
   const priorityGroups = groupTaskViewRecords(records, "priority", { today: TODAY });
   assert.deepEqual(priorityGroups.map((group) => group.key), [

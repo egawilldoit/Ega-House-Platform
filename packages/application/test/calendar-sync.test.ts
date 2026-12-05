@@ -1052,6 +1052,12 @@ test("Calendar publication plans timed, all-day, and explicit exclusions", () =>
 
   assert.equal(
     planCalendarTaskEvent(
+      task({ status: "canceled" }),
+    ).exclusionReason,
+    "canceled",
+  );
+  assert.equal(
+    planCalendarTaskEvent(
       task({ calendarSyncEnabled: false }),
     ).exclusionReason,
     "opted_out",

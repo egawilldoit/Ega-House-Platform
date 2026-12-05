@@ -12,6 +12,8 @@ import {
   updateTaskFieldDraftAction,
   bulkTaskFieldAction,
   bulkTaskArchiveAction,
+  bulkTaskCancelAndArchiveAction,
+  cancelAndArchiveTaskAction,
   undoTaskCompletionAction,
   quickRescheduleTaskAction,
   planTaskForTodayAction,
@@ -32,6 +34,7 @@ import { TaskInboxPanel } from "./task-inbox-panel";
 
 import { TaskCaptureBar } from "./task-capture-bar";
 import { BacklogPreparation } from "./backlog-preparation";
+import { TasksModeSwitch } from "./tasks-mode-switch";
 
 export function TasksPageView({
   model,
@@ -89,6 +92,9 @@ export function TasksPageView({
       filters: taskUrlFilters.filters.filter((filter) => filter.field !== "status"),
     });
   };
+  const backlogActive = activeTab === "inbox";
+  const tasksModeTab = backlogActive ? "active" : activeTab;
+  const tasksModeHref = tabHref(tasksModeTab);
 
   const hasAnyTasks = summary.total > 0;
   const hasActiveFilters =
@@ -128,69 +134,93 @@ export function TasksPageView({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Link href="/settings?tab=integrations" className="self-start text-sm underline">
-        Google Calendar settings
-      </Link>
-
-      {calendarOAuthNotice ? (
-        <p
-          className="feedback-block"
-          role={calendarOAuthNotice.tone === "error" ? "alert" : "status"}
-        >
-          {calendarOAuthNotice.message}
-        </p>
-      ) : null}
-
       <Card clip>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ega-divider)] px-[18px] py-3">
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            aria-label="Task workbench tabs"
-          >
-            {(
-              [
-                { value: "active", label: "Active" },
-                { value: "inbox", label: "Inbox" },
-                { value: "completed", label: "Completed" },
-                { value: "archived", label: "Archived" },
-              ] as const
-            ).map((tab) => (
-              <FilterPill
-                key={tab.value}
-                href={tabHref(tab.value)}
-                label={`${tab.label} ${formatDisplayCount(summary[tab.value] ?? 0)}`}
-                active={activeTab === tab.value}
-                ariaCurrent={activeTab === tab.value ? "page" : undefined}
-              />
-            ))}
-          </div>
-
+        <div className="flex flex-wrap items-center gap-3 border-b border-[var(--ega-divider)] px-[18px] py-3">
+          <TasksModeSwitch
+            backlogActive={backlogActive}
+            tasksHref={tasksModeHref}
+            backlogHref={tabHref("inbox")}
+            tasksCount={summary.active}
+            backlogCount={summary.inbox}
+          />
         </div>
-        {activeTab === "active" && model.inProgressCount > 3 ? (
-          <p className="feedback-block m-4">
-            {model.inProgressCount} tasks are in progress.{" "}
-            <Link href="/tasks?status=in_progress" className="underline">Review work in progress</Link>
+
+        {calendarOAuthNotice ? (
+          <p
+            className="feedback-block m-[18px]"
+            role={calendarOAuthNotice.tone === "error" ? "alert" : "status"}
+          >
+            {calendarOAuthNotice.message}
           </p>
         ) : null}
-        {activeTab === "active" && ownerId ? (
-          <BacklogPreparation key={ownerId} ownerId={ownerId} />
-        ) : null}
-        {activeTab === "active" || activeTab === "inbox" ? <TaskCaptureBar /> : null}
 
         {taskUpdateSuccess ? (
           <p className="feedback-block m-[18px]">{taskUpdateSuccess}</p>
         ) : null}
 
-        {activeTab === "inbox" ? (
-          <TaskInboxPanel
-            key={ownerId ?? "anonymous"}
-            ideas={inboxIdeas}
-            projects={inboxProjects}
-            ownerId={ownerId}
-            loadError={inboxIdeasError}
-          />
+        {backlogActive ? (
+          <>
+            <TaskCaptureBar />
+            {ownerId ? <BacklogPreparation key={ownerId} ownerId={ownerId} /> : null}
+            <TaskInboxPanel
+              key={ownerId ?? "anonymous"}
+              ideas={inboxIdeas}
+              projects={inboxProjects}
+              ownerId={ownerId}
+              loadError={inboxIdeasError}
+            />
+          </>
         ) : (
           <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ega-divider)] px-[18px] py-2.5">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                aria-label="Task workbench tabs"
+              >
+                {(
+                  [
+                    { value: "active", label: "Active" },
+                    { value: "completed", label: "Completed" },
+                    { value: "archived", label: "Archived" },
+                  ] as const
+                ).map((tab) => (
+                  <FilterPill
+                    key={tab.value}
+                    href={tabHref(tab.value)}
+                    label={`${tab.label} ${formatDisplayCount(summary[tab.value] ?? 0)}`}
+                    active={activeTab === tab.value}
+                    ariaCurrent={activeTab === tab.value ? "page" : undefined}
+                  />
+                ))}
+              </div>
+              <Link
+                href="/settings?tab=integrations"
+                className="ml-auto text-xs text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)] hover:underline"
+              >
+                Google Calendar settings
+              </Link>
+            </div>
+
+            {activeTab === "active" && model.inProgressCount > 3 ? (
+              <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] px-3.5 py-2 text-xs">
+                <span className="inline-flex min-w-0 items-center gap-2 text-[color:var(--ega-text-secondary)]">
+                  <span className="live-dot" aria-hidden="true" />
+                  <span>
+                    <span className="font-mono tabular-nums text-[color:var(--ega-text)]">
+                      {model.inProgressCount}
+                    </span>{" "}
+                    tasks are in progress.
+                  </span>
+                </span>
+                <Link
+                  href="/tasks?status=in_progress"
+                  className="shrink-0 font-medium text-[color:var(--ega-text)] hover:underline"
+                >
+                  Review work in progress
+                </Link>
+              </div>
+            ) : null}
+
             <TaskFilterBar
               // The controls are uncontrolled (defaultValue), so a triage chip
               // navigation must remount them to show the new URL state.
@@ -221,7 +251,7 @@ export function TasksPageView({
             />
 
             {model.truncated || model.page > 1 ? (
-              <nav aria-label="Task pages" className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
+              <nav aria-label="Task pages" className="flex flex-wrap items-center gap-3 px-[18px] py-2 text-sm">
                 <span>{model.loadedCount} loaded · {model.filteredTotal} matches</span>
                 {model.page > 1 ? (
                   <Link href={buildTaskListUrl("/tasks", { ...taskUrlFilters, tab: activeTab, page: model.page - 1 })}>Previous page</Link>
@@ -247,9 +277,11 @@ export function TasksPageView({
                 bulkActions={{
                   bulkFieldAction: bulkTaskFieldAction,
                   bulkArchiveAction: bulkTaskArchiveAction,
+                  cancelAndArchiveAction: bulkTaskCancelAndArchiveAction,
                   undoCompletionAction: undoTaskCompletionAction,
                 }}
                 unarchiveAction={unarchiveTaskAction}
+                cancelAndArchiveAction={cancelAndArchiveTaskAction}
                 planTodayAction={planTaskForTodayAction}
                 timerAction={activeTab === "active" ? switchTimerAction : undefined}
                 quickRescheduleAction={quickRescheduleTaskAction}
@@ -293,6 +325,7 @@ export function TasksPageView({
           updateInlineAction={updateTaskInlineAction}
           createReminderAction={createTaskReminderAction}
           cancelReminderAction={cancelTaskReminderAction}
+          cancelAndArchiveAction={cancelAndArchiveTaskAction}
         />
       ) : null}
     </div>

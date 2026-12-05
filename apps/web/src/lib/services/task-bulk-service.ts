@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Tables, TablesUpdate } from "@/lib/supabase/database.types";
 import {
   archiveTask,
+  cancelAndArchiveTask,
   getAuthenticatedUserId,
   resolveSupabaseClient,
   unarchiveTask,
@@ -352,6 +353,68 @@ export async function bulkArchiveTasksForOwner(
     results,
     undoable: receiptsWritten > 0 && receiptsWritten === applied,
     errorMessage: applied === 0 ? "No selected task could be updated." : null,
+  };
+}
+
+/**
+ * Cancel and archive each selected task with the canonical single-task policy.
+ *
+ * Canceling is reversible through Restore (which returns the task to `todo`),
+ * so no row snapshot receipt is written; the archived task keeps its own
+ * identity and the restore path is the inverse.
+ */
+export async function bulkCancelAndArchiveTasksForOwner(
+  input: { taskIds: string[] },
+  options?: { supabase?: SupabaseServerClient },
+): Promise<BulkTaskResult> {
+  const supabase = await resolveSupabaseClient(options?.supabase);
+  const ownerUserId = await getAuthenticatedUserId(supabase);
+  const base: BulkTaskResult = {
+    operationId: null,
+    field: "archive",
+    applied: 0,
+    results: [],
+    undoable: false,
+    errorMessage: null,
+  };
+
+  if (!ownerUserId) {
+    return { ...base, errorMessage: "Task update request is invalid." };
+  }
+
+  const taskIds = normalizeIds(input.taskIds);
+  if (taskIds.length === 0) {
+    return { ...base, errorMessage: "Select at least one task." };
+  }
+
+  const results: BulkTaskOutcome[] = [];
+
+  for (const taskId of taskIds) {
+    const current = await readOwnedTask(supabase, ownerUserId, taskId);
+    if (!current) {
+      results.push({ taskId, outcome: "ineligible", message: "Task not found or not yours." });
+      continue;
+    }
+    if (current.archived_at) {
+      results.push({ taskId, outcome: "ineligible", message: "Task is already archived." });
+      continue;
+    }
+
+    const { errorMessage } = await cancelAndArchiveTask(taskId, { supabase });
+    if (errorMessage) {
+      results.push({ taskId, outcome: "error", message: errorMessage });
+      continue;
+    }
+
+    results.push({ taskId, outcome: "applied", message: null });
+  }
+
+  const applied = results.filter((result) => result.outcome === "applied").length;
+  return {
+    ...base,
+    applied,
+    results,
+    errorMessage: applied === 0 ? "No selected task could be canceled." : null,
   };
 }
 

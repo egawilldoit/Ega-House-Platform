@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { archiveTask, deleteTaskSafely, getTasksWorkspaceData, unarchiveTask } from "./task-service";
+import {
+  archiveTask,
+  cancelAndArchiveTask,
+  deleteTaskSafely,
+  getTasksWorkspaceData,
+  unarchiveTask,
+} from "./task-service";
 
 type TaskRow = {
   id: string;
@@ -180,6 +186,7 @@ function createMockSupabase(tasks: TaskRow[], sessions: SessionRow[] = []) {
       auth: {
         getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }),
       },
+      rpc: async () => ({ data: null, error: null }),
       from: (table: string) => createQueryMock(table, state),
     },
   };
@@ -227,6 +234,37 @@ test("unarchive clears archive metadata", async () => {
   assert.equal(result.errorMessage, null);
   assert.equal(state.tasks[0].archived_at, null);
   assert.equal(state.tasks[0].archived_by, null);
+});
+
+test("cancel and archive writes the terminal status and archive in one update", async () => {
+  const { supabase, state } = createMockSupabase([task("task-1", "in_progress")]);
+
+  const result = await cancelAndArchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(state.tasks[0].status, "canceled");
+  assert.equal(state.tasks[0].archived_at, "2026-04-25T13:00:00.000Z");
+  assert.equal(state.tasks[0].archived_by, "user-1");
+  assert.equal(state.tasks[0].focus_rank, null);
+  assert.equal((state.tasks[0] as Record<string, unknown>).planned_for_date, null);
+});
+
+test("restoring a canceled task returns it to active work", async () => {
+  const { supabase, state } = createMockSupabase([
+    task("task-1", "canceled", "2026-04-25T12:00:00.000Z"),
+  ]);
+
+  const result = await unarchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.equal(state.tasks[0].archived_at, null);
+  assert.equal(state.tasks[0].status, "todo");
 });
 
 test("task workspace archive views filter active archived and all tasks", async () => {

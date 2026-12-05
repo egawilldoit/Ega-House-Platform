@@ -1,4 +1,4 @@
-import { Ban, CheckCircle2, Circle, CircleDot, Eye } from "lucide-react";
+import { Ban, CheckCircle2, Circle, CircleDot, CircleSlash, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const STATUS_LABELS = {
@@ -7,6 +7,7 @@ const STATUS_LABELS = {
   review: "In review",
   done: "Done",
   blocked: "Blocked",
+  canceled: "Canceled",
 } as const;
 
 export type TaskStatusIconName = keyof typeof STATUS_LABELS;
@@ -17,6 +18,7 @@ const STATUS_ICONS = {
   review: Eye,
   done: CheckCircle2,
   blocked: Ban,
+  canceled: CircleSlash,
 } as const;
 
 const STATUS_CLASSES: Record<TaskStatusIconName, string> = {
@@ -25,6 +27,7 @@ const STATUS_CLASSES: Record<TaskStatusIconName, string> = {
   review: "text-[color:var(--status-review)]",
   done: "text-[color:var(--status-healthy)]",
   blocked: "text-[color:var(--status-overdue)]",
+  canceled: "text-[color:var(--status-overdue)] opacity-80",
 };
 
 type StatusIconProps = {

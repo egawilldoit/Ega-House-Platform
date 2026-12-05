@@ -107,13 +107,21 @@ test("moveBoardItem clamps the target and preserves every item", () => {
 });
 
 test("status transitions are the same for drag, buttons and tap alternatives", () => {
-  assert.deepEqual(getTaskStatusTransitions("todo"), ["in_progress", "blocked", "done"]);
+  assert.deepEqual(getTaskStatusTransitions("todo"), [
+    "in_progress",
+    "blocked",
+    "done",
+    "canceled",
+  ]);
   assert.deepEqual(getTaskStatusTransitions("done"), ["todo"]);
+  assert.deepEqual(getTaskStatusTransitions("canceled"), ["todo"]);
   assert.deepEqual(getTaskStatusTransitions("unknown"), []);
   assert.equal(isTaskStatusTransitionAllowed("review", "done"), true);
   assert.equal(isTaskStatusTransitionAllowed("done", "in_progress"), false);
   assert.equal(isTaskStatusTransitionAllowed("todo", "review"), false);
   assert.equal(isTaskStatusTransitionAllowed("nope", "done"), false);
+  assert.equal(isTaskStatusTransitionAllowed("in_progress", "canceled"), true);
+  assert.equal(isTaskStatusTransitionAllowed("canceled", "in_progress"), false);
 });
 
 test("repeated insertion at the same visual position never exhausts the gap", () => {

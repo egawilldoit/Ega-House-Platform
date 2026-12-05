@@ -61,7 +61,9 @@ export function getTodayTaskCardMeta(task: TodayPlannerTask) {
 
 export function getTodayTaskStatusOptions(task: TodayPlannerTask) {
   return TASK_STATUS_VALUES.filter(
-    (statusValue) => statusValue !== "blocked" || task.status === "blocked",
+    (statusValue) =>
+      statusValue !== "canceled" &&
+      (statusValue !== "blocked" || task.status === "blocked"),
   );
 }
 

@@ -2155,7 +2155,7 @@ export async function updateTaskArchiveState(
 
   const { data: task, error: taskError } = await supabase
     .from("tasks")
-    .select("id, owner_user_id, archived_at")
+    .select("id, owner_user_id, archived_at, status")
     .eq("id", normalizedTaskId)
     .maybeSingle();
 
@@ -2191,12 +2191,21 @@ export async function updateTaskArchiveState(
   const userResult = archived ? await supabase.auth.getUser() : null;
   const archivedBy = archived && !userResult?.error ? userResult?.data.user?.id ?? null : null;
 
+  // Restoring a canceled task must return it to active work in the same write.
+  // Leaving `canceled` would clear the archive flag but keep the task invisible
+  // to the active queue, which is neither a restore nor a cancel.
+  const restoringCanceled =
+    !archived && task.status === "canceled";
+
   const { error } = await supabase
     .from("tasks")
     .update({
       archived_at: archived ? updatedAtIso : null,
       archived_by: archivedBy,
       focus_rank: archived ? null : undefined,
+      ...(restoringCanceled
+        ? { status: "todo", planned_for_date: null, completed_at: null }
+        : {}),
       updated_at: updatedAtIso,
     })
     .eq("id", normalizedTaskId);
@@ -2229,6 +2238,82 @@ export async function unarchiveTask(
   options?: { supabase?: SupabaseServerClient; updatedAtIso?: string },
 ) {
   return updateTaskArchiveState(taskId, false, options);
+}
+
+/**
+ * Cancel and archive in one owner-scoped write.
+ *
+ * Canceled work is terminal and must leave every active projection, so the
+ * status, archive timestamp and Today plan are written together. A running
+ * timer is stopped first through the canonical session writer; if that fails the
+ * task is left untouched so the owner never gets an orphaned session against an
+ * archived task. Calendar removal is queued like every other archive so the
+ * external event cannot outlive the canceled task.
+ */
+export async function cancelAndArchiveTask(
+  taskId: string,
+  options?: { supabase?: SupabaseServerClient; updatedAtIso?: string },
+) {
+  const supabase = await resolveSupabaseClient(options?.supabase);
+  const normalizedTaskId = taskId.trim();
+  const updatedAtIso = options?.updatedAtIso ?? new Date().toISOString();
+
+  if (!normalizedTaskId) {
+    return { errorMessage: "Task cancel request is invalid." };
+  }
+
+  const { data: task, error: taskError } = await supabase
+    .from("tasks")
+    .select("id, owner_user_id, archived_at, status")
+    .eq("id", normalizedTaskId)
+    .maybeSingle();
+
+  if (taskError) {
+    return { errorMessage: "Unable to load task right now." };
+  }
+
+  if (!task) {
+    return { errorMessage: "Task was not found or is no longer available." };
+  }
+
+  const stopResult = await stopActiveTimerSessionsForTask(normalizedTaskId, {
+    supabase,
+    nowIso: updatedAtIso,
+  });
+  if (stopResult.errorMessage) {
+    return { errorMessage: stopResult.errorMessage };
+  }
+
+  const userResult = await supabase.auth.getUser();
+  const archivedBy = userResult.error ? null : userResult.data.user?.id ?? null;
+
+  const { error } = await supabase
+    .from("tasks")
+    .update({
+      status: "canceled",
+      archived_at: updatedAtIso,
+      archived_by: archivedBy,
+      planned_for_date: null,
+      focus_rank: null,
+      blocked_reason: null,
+      updated_at: updatedAtIso,
+    })
+    .eq("id", normalizedTaskId);
+
+  if (error) {
+    return { errorMessage: "Unable to cancel and archive task right now." };
+  }
+
+  await enqueueCalendarSyncJob(
+    {
+      taskId: normalizedTaskId,
+      ownerUserId: task.owner_user_id,
+      operation: "delete",
+    },
+    { supabase, nowIso: updatedAtIso },
+  );
+
+  return { errorMessage: null };
 }
 
 export async function getTaskById(

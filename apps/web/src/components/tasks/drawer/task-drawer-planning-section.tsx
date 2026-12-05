@@ -156,7 +156,9 @@ export function TaskDrawerPlanningSection({
     currentGoal && !projectGoals.some((goal) => goal.id === currentGoal.id)
       ? [currentGoal, ...projectGoals]
       : projectGoals;
-  const statusValues: string[] = [...TASK_STATUS_VALUES];
+  // Canceled is produced by the explicit Cancel & archive action, never by a
+  // plain status picker that would leave the task unarchived but invisible.
+  const statusValues: string[] = TASK_STATUS_VALUES.filter((status) => status !== "canceled");
   if (statusValue && !statusValues.includes(statusValue)) {
     statusValues.unshift(statusValue);
   }

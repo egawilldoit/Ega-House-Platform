@@ -9,12 +9,14 @@ import { captureTaskInboxAction, undoTaskInboxCaptureAction } from "../inbox-act
 export function TaskCaptureBar() {
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [washKey, setWashKey] = useState(0);
   const [pending, startTransition] = useTransition();
   const { showUndo } = useUndoToast();
+  const hasTitle = title.trim().length > 0;
 
   function capture(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !title.trim()) return;
+    if (pending || !hasTitle) return;
     setError(null);
     const submitted = title;
     startTransition(async () => {
@@ -24,7 +26,8 @@ export function TaskCaptureBar() {
         return;
       }
       const { id, updatedAt } = result.capture;
-      setTitle((current) => current === submitted ? "" : current);
+      setTitle((current) => (current === submitted ? "" : current));
+      setWashKey((key) => key + 1);
       showUndo({
         message: "Task captured in Inbox.",
         undo: () => undoTaskInboxCaptureAction(id, updatedAt),
@@ -33,17 +36,42 @@ export function TaskCaptureBar() {
   }
 
   return (
-    <form id="qa" onSubmit={capture} className="grid gap-2 border-b border-[var(--ega-divider)] p-4">
-      <label htmlFor="task-capture-title" className="text-sm">
+    <form
+      id="qa"
+      onSubmit={capture}
+      className="relative flex items-center gap-2 border-b border-[var(--ega-divider)] px-[18px] py-2.5"
+    >
+      {washKey > 0 ? (
+        <span
+          key={washKey}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 motion-add-wash"
+        />
+      ) : null}
+      <label htmlFor="task-capture-title" className="sr-only">
         Capture a task and press Enter. It lands in Inbox.
       </label>
-      <div className="flex gap-2">
-        <Input id="task-capture-title" value={title} onChange={(event) => setTitle(event.target.value)} />
-        <Button type="submit" variant="secondary" disabled={pending || !title.trim()}>
-          Capture
-        </Button>
-      </div>
-      {error ? <p role="alert" className="feedback-block">{error}</p> : null}
+      <Input
+        id="task-capture-title"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder="Capture a task and press Enter — lands in Inbox"
+        autoComplete="off"
+        className="relative h-9 min-w-0 flex-1 rounded-full border-[var(--ega-border)] bg-transparent px-4 text-sm"
+      />
+      <Button
+        type="submit"
+        variant={hasTitle ? "primary" : "secondary"}
+        disabled={pending || !hasTitle}
+        className="relative h-9 shrink-0 px-4"
+      >
+        Capture
+      </Button>
+      {error ? (
+        <p role="alert" className="absolute left-[18px] top-full mt-1 text-[length:var(--text-meta)] text-[color:var(--status-overdue)]">
+          {error}
+        </p>
+      ) : null}
     </form>
   );
 }

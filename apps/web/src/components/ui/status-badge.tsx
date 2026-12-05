@@ -9,6 +9,7 @@ const STATUS_COPY: Record<string, string> = {
   review: "In review",
   done: "Done",
   blocked: "Blocked",
+  canceled: "Canceled",
   due_today: "Due today",
   due_soon: "Due soon",
   urgent: "Urgent",
@@ -22,6 +23,7 @@ const STATUS_TONE: Record<string, "muted" | "info" | "warn" | "success" | "error
   review: "warn",
   done: "success",
   blocked: "error",
+  canceled: "warn",
   due_today: "warn",
   due_soon: "warn",
   urgent: "error",
@@ -35,7 +37,14 @@ type StatusBadgeProps = {
   className?: string;
 };
 
-const ICON_STATUSES: TaskStatusIconName[] = ["todo", "in_progress", "review", "done", "blocked"];
+const ICON_STATUSES: TaskStatusIconName[] = [
+  "todo",
+  "in_progress",
+  "review",
+  "done",
+  "blocked",
+  "canceled",
+];
 
 export function StatusBadge({ status, label, className }: StatusBadgeProps) {
   const normalized = status.toLowerCase();

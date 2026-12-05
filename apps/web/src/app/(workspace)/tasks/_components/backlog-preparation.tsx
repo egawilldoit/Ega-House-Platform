@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 
 const steps = [
   { label: "Review work in progress", href: "/tasks?status=in_progress" },
@@ -26,17 +27,37 @@ export function BacklogPreparation({ ownerId }: { ownerId: string }) {
   }, [key]);
 
   return (
-    <details className="border-b border-[var(--ega-divider)] px-4 py-3 text-sm">
-      <summary className="cursor-pointer">Backlog preparation ({checked.length}/{steps.length})</summary>
-      <ul className="mt-2 space-y-2">
+    <details className="disclosure border-b border-[var(--ega-divider)] px-[18px] py-2.5 text-xs text-[color:var(--ega-text-secondary)]">
+      <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="disclosure-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="font-medium text-[color:var(--ega-text)]">
+          Backlog preparation
+        </span>
+        <span className="inline-flex h-5 items-center rounded-full border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] px-2 font-mono text-[length:var(--text-micro)] tabular-nums text-[color:var(--ega-text-secondary)]">
+          {checked.length}/{steps.length}
+        </span>
+      </summary>
+      <ul className="mt-2 grid gap-1.5 pl-[22px]">
         {steps.map(({ label, href }, index) => (
           <li key={label} className="flex items-center gap-2">
-            <input type="checkbox" aria-label={label} checked={checked.includes(index)} onChange={(event) => {
-              const next = event.target.checked ? [...checked, index] : checked.filter((item) => item !== index);
-              setChecked(next);
-              try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
-            }} />
-            <Link href={href} className="underline">{label}</Link>
+            <input
+              type="checkbox"
+              aria-label={label}
+              checked={checked.includes(index)}
+              onChange={(event) => {
+                const next = event.target.checked
+                  ? [...checked, index]
+                  : checked.filter((item) => item !== index);
+                setChecked(next);
+                try {
+                  localStorage.setItem(key, JSON.stringify(next));
+                } catch {}
+              }}
+              className="h-4 w-4 shrink-0"
+            />
+            <Link href={href} className="hover:text-[color:var(--ega-text)] hover:underline">
+              {label}
+            </Link>
           </li>
         ))}
       </ul>

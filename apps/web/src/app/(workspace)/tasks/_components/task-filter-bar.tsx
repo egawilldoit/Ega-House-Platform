@@ -88,7 +88,7 @@ export function TaskFilterBar({
       role="search"
       aria-label="Filter tasks"
       data-testid="task-filter-bar"
-      className="flex flex-wrap items-end gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3"
+      className="flex items-center gap-2 border-b border-[var(--ega-divider)] px-[18px] py-2.5"
     >
       <input type="hidden" name="tab" value={view} />
       <input type="hidden" name="status" value={selectedStatus} />
@@ -99,11 +99,11 @@ export function TaskFilterBar({
       {taskMode ? <input type="hidden" name="taskMode" value={taskMode} /> : null}
       {activeTasksOnly ? <input type="hidden" name="tasks" value="active" /> : null}
 
-      <label className="flex min-w-48 flex-1 flex-col gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+      <label className="flex min-w-0 flex-1 items-center">
         <span className="sr-only">Search tasks</span>
-        <span className="relative">
+        <span className="relative flex min-w-0 flex-1 items-center">
           <Search
-            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--ega-text-tertiary)]"
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--ega-text-tertiary)]"
             aria-hidden="true"
           />
           <Input
@@ -112,7 +112,7 @@ export function TaskFilterBar({
             defaultValue={search}
             placeholder="Search tasks"
             autoComplete="off"
-            className="h-8 pl-7 text-[length:var(--text-meta-lg)]"
+            className="h-9 w-full rounded-full border-[var(--ega-border)] pl-8 text-[length:var(--text-meta-lg)]"
             data-testid="task-filter-search"
           />
         </span>
@@ -120,7 +120,7 @@ export function TaskFilterBar({
 
       <Popover>
         <PopoverTrigger asChild>
-          <Button type="button" size="sm" variant="secondary">
+          <Button type="button" size="sm" variant="secondary" className="h-9 shrink-0 rounded-full px-3">
             Filter {filterCount ? <Badge tone="muted">{filterCount}</Badge> : null}
           </Button>
         </PopoverTrigger>

@@ -2,15 +2,25 @@
 
 import { TaskSessionSelector, type TaskSessionOption } from "@/components/tasks/task-session-selector";
 
-import { Fragment, useCallback, useEffect, useRef, useState, useTransition } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type CSSProperties,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Archive,
   ArchiveRestore,
+  Ban,
   CalendarClock,
   CalendarDays,
   Check,
+  ChevronDown,
   MessageSquare,
   Play,
   RotateCcw,
@@ -22,6 +32,7 @@ import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PriorityIcon } from "@/components/ui/priority-icon";
 import { PropertyPill } from "@/components/ui/property-pill";
 import type { MenuListItem } from "@/components/ui/menu-list";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { StatusIcon, taskStatusLabel } from "@/components/ui/status-icon";
 import { TaskDueDateLabel } from "@/components/tasks/task-due-date-label";
 import { useUndoToast } from "@/components/ui/use-undo-toast";
@@ -46,6 +57,7 @@ import type { NormalizedTaskRow } from "@/lib/services/task-read-service";
 import {
   TASK_PRIORITY_VALUES,
   formatTaskToken,
+  isTaskCanceledStatus,
   isTaskCompletedStatus,
   isTaskStatus,
   type TaskPriority,
@@ -63,6 +75,10 @@ type TaskListBulkActions = {
   bulkArchiveAction: (input: {
     taskIds: string[];
     archived: boolean;
+    returnTo?: string;
+  }) => Promise<BulkTaskResult>;
+  cancelAndArchiveAction?: (input: {
+    taskIds: string[];
     returnTo?: string;
   }) => Promise<BulkTaskResult>;
 };
@@ -95,6 +111,8 @@ type TaskListProps = {
   bulkActions: TaskListBulkActions;
   planTodayAction?: (formData: FormData) => void | Promise<void>;
   unarchiveAction?: (formData: FormData) => void | Promise<void>;
+  /** Cancel a row and archive it in one owner-scoped write. */
+  cancelAndArchiveAction?: (formData: FormData) => void | Promise<void>;
   /** One-click ▶ start; the timer action switches any running session. */
   timerAction?: (formData: FormData) => void | Promise<void>;
   /** Row quick reschedule; the server resolves the owner-local date. */
@@ -152,6 +170,7 @@ export function TaskList({
   view,
   bulkActions,
   unarchiveAction,
+  cancelAndArchiveAction,
   planTodayAction,
   timerAction,
   quickRescheduleAction,
@@ -348,6 +367,12 @@ export function TaskList({
       }),
     );
   }, [bulkActions, returnTo, runBulk, selectedVisibleIds, view]);
+
+  const runCancelSelected = useCallback(() => {
+    const action = bulkActions.cancelAndArchiveAction;
+    if (!action) return;
+    runBulk(() => action({ taskIds: selectedVisibleIds, returnTo }));
+  }, [bulkActions.cancelAndArchiveAction, returnTo, runBulk, selectedVisibleIds]);
 
   /**
    * One authorized field write for a single row, shared by the status menu and
@@ -622,6 +647,20 @@ export function TaskList({
             </Button>
           ) : null}
 
+          {view === "active" && bulkActions.cancelAndArchiveAction ? (
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              disabled={isPending}
+              onClick={runCancelSelected}
+              className="h-7 px-2 text-xs"
+            >
+              <Ban className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+              Cancel &amp; archive
+            </Button>
+          ) : null}
+
           <Button
             type="button"
             variant={view === "archived" ? "secondary" : "danger"}
@@ -666,23 +705,65 @@ export function TaskList({
         className="divide-y divide-[var(--ega-divider)]"
         onKeyDown={handleKeyDown}
       >
-        {[...groups].map(([key, group]) => (
+        {[...groups].map(([key, group], groupIndex) => {
+          const collapsed = collapsedGroups.includes(key);
+          const plannedToday = group.tasks.filter(
+            (task) => today && task.planned_for_date === today,
+          ).length;
+          return (
           <Fragment key={key}>
             {group.label ? (
-              <li>
-                <button type="button" aria-expanded={!collapsedGroups.includes(key)}
-                  className="flex w-full flex-wrap items-center gap-2 px-4 py-2 text-left text-sm"
-                  onClick={() => setCollapsedGroups((current) => current.includes(key)
-                    ? current.filter((item) => item !== key) : [...current, key])}>
-                  <span aria-hidden="true" className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: group.color || "var(--ega-text-tertiary)" }} />
-                  <span className="font-medium">{group.label}</span>
-                  <span>{group.tasks.length} tasks</span>
-                  <span>{group.tasks.filter((task) => today && task.planned_for_date === today).length} planned today</span>
+              <li
+                className="motion-rise bg-[var(--ega-surface-subtle)]"
+                style={{
+                  "--motion-delay": `${Math.min(groupIndex * 24, 180)}ms`,
+                } as CSSProperties}
+              >
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 border-y border-[var(--ega-divider)] px-[18px] py-2 text-left"
+                  onClick={() =>
+                    setCollapsedGroups((current) =>
+                      current.includes(key)
+                        ? current.filter((item) => item !== key)
+                        : [...current, key],
+                    )
+                  }
+                >
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 shrink-0 text-[color:var(--ega-text-tertiary)] transition-transform duration-[var(--duration-fast)] ${
+                      collapsed ? "" : "rotate-180"
+                    }`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: group.color || "var(--ega-text-tertiary)",
+                    }}
+                  />
+                  <span className="text-sm font-semibold text-[color:var(--ega-text)]">
+                    {group.label}
+                  </span>
+                  <span className="font-mono text-xs tabular-nums text-[color:var(--ega-text-secondary)]">
+                    {group.tasks.length} tasks
+                  </span>
+                  <span className="text-[color:var(--ega-text-tertiary)]">·</span>
+                  <span
+                    className={`font-mono text-xs tabular-nums ${
+                      plannedToday > 0
+                        ? "text-[color:var(--pi-cobalt)]"
+                        : "text-[color:var(--ega-text-tertiary)]"
+                    }`}
+                  >
+                    {plannedToday} planned today
+                  </span>
                 </button>
               </li>
             ) : null}
-            {collapsedGroups.includes(key) ? null : group.tasks.map((task) => {
+            {collapsed ? null : group.tasks.map((task, taskIndex) => {
           const completed = isTaskCompletedStatus(task.status);
           const selected = selectedIds.includes(task.id);
           const inherited = task.inheritedArchive;
@@ -693,6 +774,11 @@ export function TaskList({
           const drawerHref = buildTaskDrawerLink(returnTo, task.id);
           const priority = isPriority(task.priority) ? task.priority : "medium";
           const statusValue = isTaskStatus(task.status) ? task.status : "todo";
+          const projectName = task.projects?.name ?? "No project";
+          // A project group header already names the project; repeating it on
+          // every row is noise, not information.
+          const showProjectBadge = group.label !== projectName;
+          const canceled = isTaskCanceledStatus(task.status);
           const commentCount = commentCounts[task.id] ?? 0;
           const rowError =
             taskUpdateTaskId === task.id ? taskUpdateError : null;
@@ -715,7 +801,10 @@ export function TaskList({
               data-row-done={completed || undefined}
               data-selected={selected || undefined}
               tabIndex={0}
-              className="group flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] py-2.5 focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
+              style={{
+                "--motion-delay": `${Math.min((groupIndex * 3 + taskIndex) * 24, 180)}ms`,
+              } as CSSProperties}
+              className="group motion-rise flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
               onClick={(event) => {
                 if (event.defaultPrevented || event.button !== 0) return;
                 const target = event.target as HTMLElement;
@@ -729,26 +818,46 @@ export function TaskList({
                 router.push(drawerHref, { scroll: false });
               }}
             >
-              {view === "active" ? <input
-                type="checkbox"
-                checked={completed}
-                disabled={isPending}
-                onChange={() => toggleComplete(task)}
-                aria-label={
-                  completed
-                    ? `Mark ${task.title} not complete`
-                    : `Mark ${task.title} complete`
-                }
-                className="h-4 w-4 shrink-0"
-                data-testid={`task-status-${task.id}`}
-              /> : null}
-              {inherited ? null : <input
-                type="checkbox"
-                checked={selected}
-                onChange={() => toggle(task.id)}
-                aria-label={`Select ${task.title}`}
-                className="h-4 w-4 shrink-0 opacity-60"
-              />}
+              {view === "active" ? (
+                <label className="relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+                  <input
+                    type="checkbox"
+                    checked={completed}
+                    disabled={isPending}
+                    onChange={() => toggleComplete(task)}
+                    aria-label={
+                      completed
+                        ? `Mark ${task.title} not complete`
+                        : `Mark ${task.title} complete`
+                    }
+                    className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                    data-testid={`task-status-${task.id}`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border transition-colors duration-[var(--duration-fast)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--pi-cobalt)] ${
+                      completed
+                        ? "motion-check border-[var(--ega-ink)] bg-[var(--ega-ink)] text-[color:var(--ega-on-ink)]"
+                        : "border-[var(--ega-control-border)] bg-[var(--ega-surface)] text-transparent group-hover:border-[var(--ega-text-tertiary)]"
+                    }`}
+                  >
+                    <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
+                  </span>
+                </label>
+              ) : null}
+              {inherited ? null : (
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  onChange={() => toggle(task.id)}
+                  aria-label={`Select ${task.title}`}
+                  className={`h-4 w-4 shrink-0 transition-opacity duration-[var(--duration-fast)] focus-visible:opacity-100 ${
+                    selected || selectedIds.length > 0
+                      ? "opacity-100"
+                      : "opacity-25 group-hover:opacity-100"
+                  }`}
+                />
+              )}
 
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -767,17 +876,26 @@ export function TaskList({
                       {task.title}
                     </OverflowTitle>
                   </Link>
-                  <Badge tone="muted">
-                    {task.projects?.name ?? "No project"}
-                  </Badge>
+                  {showProjectBadge ? <Badge tone="muted">{projectName}</Badge> : null}
                   {taskSessions[task.id] ? <Badge tone="muted">Today · {taskSessions[task.id].title}</Badge>
                     : today && task.planned_for_date === today ? <Badge tone="muted">Today</Badge> : null}
-                  {task.status === "in_progress" ? <Badge tone="muted">In progress</Badge> : null}
+                  {task.status === "in_progress" ? (
+                    <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[var(--radius-xs)] border border-[color:var(--pi-cobalt)] bg-[var(--ega-surface)] px-2 text-[length:var(--text-meta)] font-medium leading-none text-[color:var(--pi-cobalt)]">
+                      <span className="live-dot !mr-0 !bg-[var(--pi-cobalt)]" aria-hidden="true" />
+                      In progress
+                    </span>
+                  ) : null}
                   {inherited ? (
                     <Badge tone="muted">
                       <Link href={ancestorHref} className="underline">Archived with {inherited.name}</Link>
                     </Badge>
-                  ) : view === "archived" ? <Badge tone="muted">Archived</Badge> : null}
+                  ) : view === "archived" ? (
+                    canceled ? (
+                      <StatusBadge status="canceled" />
+                    ) : (
+                      <Badge tone="muted">Archived</Badge>
+                    )
+                  ) : null}
                 </div>
                 {rowError ? (
                   <p role="alert" className="text-[length:var(--text-meta)] text-[color:var(--status-overdue)]">
@@ -788,7 +906,7 @@ export function TaskList({
 
               {scheduleSummary ? (
                 <span
-                  className="inline-flex items-center gap-1.5 text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]"
+                  className="inline-flex items-center gap-1.5 font-mono text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]"
                   title={
                     calendarSyncOptedIn
                       ? "Calendar sync enabled"
@@ -808,7 +926,7 @@ export function TaskList({
                 </span>
               ) : null}
 
-              <span className="flex items-center gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
+              <span className="flex items-center gap-1 font-mono text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]">
                 <StatusIcon status={statusValue} decorative />
                 {task.due_date ? (
                   <TaskDueDateLabel dueDate={task.due_date} status={task.status} />
@@ -835,7 +953,7 @@ export function TaskList({
               ) : null}
 
               <span
-                className="flex w-20 shrink-0 items-center justify-end gap-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]"
+                className="flex min-w-[76px] shrink-0 items-center justify-end gap-1 font-mono text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]"
                 title={`${formatTaskToken(priority)} priority`}
               >
                 <PriorityIcon priority={priority} decorative />
@@ -846,7 +964,7 @@ export function TaskList({
                 role="group"
                 aria-label={`Quick actions for ${task.title}`}
                 data-testid={`task-quick-actions-${task.id}`}
-                className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[var(--duration-fast)] motion-reduce:transition-none group-hover:opacity-100 group-focus-within:opacity-100 max-[761px]:opacity-100"
+                className="flex shrink-0 translate-x-1 items-center gap-0.5 opacity-0 transition-[opacity,transform] duration-[var(--duration-fast)] motion-reduce:translate-x-0 motion-reduce:transition-none group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:translate-x-0 group-focus-within:opacity-100 max-[761px]:translate-x-0 max-[761px]:opacity-100"
               >
                 <TaskSessionSelector taskId={task.id} options={sessionOptions} assigned={taskSessions[task.id]} />
                 {planTodayAction && task.planned_for_date !== today ? (
@@ -901,6 +1019,22 @@ export function TaskList({
                   className="h-6 px-1"
                 />
 
+                {cancelAndArchiveAction ? (
+                  <form action={cancelAndArchiveAction} className="shrink-0">
+                    <input type="hidden" name="taskId" value={task.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <button
+                      type="submit"
+                      aria-label="Cancel and archive task"
+                      title={`Cancel and archive ${task.title}`}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[color:var(--ega-text-tertiary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--status-overdue-bg)] hover:text-[color:var(--status-overdue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]"
+                      data-testid={`task-cancel-archive-${task.id}`}
+                    >
+                      <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </form>
+                ) : null}
+
                 {view === "active" ? (
                   <button
                     type="button"
@@ -942,7 +1076,8 @@ export function TaskList({
           );
             })}
           </Fragment>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );

@@ -1,5 +1,10 @@
 import { shiftTaskDateOnlyValue } from "./date-only";
-import { isTaskCompletedStatus } from "./status";
+import { isTaskCanceledStatus, isTaskCompletedStatus } from "./status";
+
+/** Completed and canceled work is terminal and never counts as overdue/due. */
+function isTerminalDueStatus(status: string | null | undefined) {
+  return isTaskCompletedStatus(status) || isTaskCanceledStatus(status);
+}
 
 function padDatePart(value: number) {
   return String(value).padStart(2, "0");
@@ -22,7 +27,7 @@ export function isTaskOverdue(
   status?: string | null,
   today = getLocalTodayIsoDate(),
 ) {
-  return Boolean(dueDate && !isTaskCompletedStatus(status) && dueDate < today);
+  return Boolean(dueDate && !isTerminalDueStatus(status) && dueDate < today);
 }
 
 export function isTaskDueToday(
@@ -30,7 +35,7 @@ export function isTaskDueToday(
   status?: string | null,
   today = getLocalTodayIsoDate(),
 ) {
-  return Boolean(dueDate && !isTaskCompletedStatus(status) && dueDate === today);
+  return Boolean(dueDate && !isTerminalDueStatus(status) && dueDate === today);
 }
 
 export function isTaskDueSoon(
@@ -39,7 +44,7 @@ export function isTaskDueSoon(
   today = getLocalTodayIsoDate(),
   daysAhead = 7,
 ) {
-  if (!dueDate || isTaskCompletedStatus(status)) {
+  if (!dueDate || isTerminalDueStatus(status)) {
     return false;
   }
 

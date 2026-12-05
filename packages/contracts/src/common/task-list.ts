@@ -438,6 +438,7 @@ export const TASK_STATUS_GROUP_ORDER: readonly TaskStatus[] = [
   "review",
   "blocked",
   "done",
+  "canceled",
 ];
 
 export const TASK_PRIORITY_GROUP_ORDER: readonly TaskPriority[] = [
@@ -453,6 +454,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   review: "In Review",
   blocked: "Blocked",
   done: "Done",
+  canceled: "Canceled",
 };
 
 export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {

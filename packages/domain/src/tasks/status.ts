@@ -5,8 +5,12 @@
  * that is waiting for the owner's check. It is open (not completed) work, it is
  * not part of the default execution queue, and a timer can only run on it after
  * it returns to `in_progress`.
+ *
+ * `canceled` is a first-class terminal status for work the owner deliberately
+ * dropped. Canceling archives the task in the same write, so it leaves the
+ * active queue and cannot re-enter execution without an explicit restore.
  */
-export const TASK_STATUSES = ["todo", "in_progress", "review", "done", "blocked"] as const;
+export const TASK_STATUSES = ["todo", "in_progress", "review", "done", "blocked", "canceled"] as const;
 export const TASK_STATUS_VALUES = TASK_STATUSES;
 export const TASK_PRIORITY_VALUES = ["low", "medium", "high", "urgent"] as const;
 export const GOAL_STATUS_VALUES = ["draft", "active", "done", "paused"] as const;
@@ -28,14 +32,17 @@ export function isTaskStatus(value: string): value is TaskStatus {
  * `review` is an explicit hand-off, never an implicit next step: work enters it
  * from in progress and leaves it back to in progress or straight to done.
  * `done` only reopens to `todo`, so a completed task cannot silently re-enter
- * execution and start a timer without an explicit reopen.
+ * execution and start a timer without an explicit reopen. Every active status
+ * can be canceled, and a canceled task only re-enters active work through an
+ * explicit restore.
  */
 export const TASK_STATUS_TRANSITIONS = {
-  todo: ["in_progress", "blocked", "done"],
-  in_progress: ["todo", "review", "blocked", "done"],
-  review: ["in_progress", "blocked", "done"],
-  blocked: ["todo", "in_progress", "done"],
+  todo: ["in_progress", "blocked", "done", "canceled"],
+  in_progress: ["todo", "review", "blocked", "done", "canceled"],
+  review: ["in_progress", "blocked", "done", "canceled"],
+  blocked: ["todo", "in_progress", "done", "canceled"],
   done: ["todo"],
+  canceled: ["todo"],
 } as const satisfies Record<TaskStatus, readonly TaskStatus[]>;
 
 export function getTaskStatusTransitions(status: string): TaskStatus[] {

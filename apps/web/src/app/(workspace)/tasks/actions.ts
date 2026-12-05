@@ -19,6 +19,7 @@ import {
   isTaskStatus,
 } from "@/lib/task-domain";
 import {
+  cancelAndArchiveTask,
   cancelTaskReminder,
   createTaskEmailReminder,
   createTaskWithOptionalWorkedTime,
@@ -919,6 +920,26 @@ export async function unarchiveTaskAction(formData: FormData) {
   await updateTaskArchiveAction(formData, false);
 }
 
+/** Cancel & archive from the row, drawer or bulk bar. */
+export async function cancelAndArchiveTaskAction(formData: FormData) {
+  const returnPath = getTasksReturnPath(formData.get("returnTo"));
+  const taskId = String(formData.get("taskId") ?? "").trim();
+  const { errorMessage } = await cancelAndArchiveTask(taskId);
+
+  if (errorMessage) {
+    redirectWithTasksError(returnPath, errorMessage, taskId || undefined);
+  }
+
+  revalidateWorkspaceFor("task", { returnTo: returnPath });
+  // A drawer opened for this task must not linger over a now-archived row.
+  const target = new URL(returnPath, "https://egawilldoit.online");
+  target.searchParams.delete("task");
+  target.searchParams.delete("taskMode");
+  redirectWithWorkspaceFeedback(`${target.pathname}${target.search}${target.hash}`, {
+    taskSuccessMessage: "Task canceled and archived.",
+  });
+}
+
 export async function archiveManyCompletedTasksAction(formData: FormData) {
   const returnPath = getTasksReturnPath(formData.get("returnTo"));
 
@@ -1034,6 +1055,24 @@ export async function bulkTaskArchiveAction(input: {
   const result = await bulkArchiveTasksForOwner({
     taskIds: Array.isArray(input.taskIds) ? input.taskIds : [],
     archived: Boolean(input.archived),
+  });
+
+  if (result.applied > 0) {
+    revalidateWorkspaceFor("task", {
+      returnTo: getTasksReturnPath(input.returnTo),
+    });
+  }
+
+  return result;
+}
+
+export async function bulkTaskCancelAndArchiveAction(input: {
+  taskIds: string[];
+  returnTo?: string;
+}): Promise<import("@/lib/services/task-bulk-service").BulkTaskResult> {
+  const { bulkCancelAndArchiveTasksForOwner } = await import("@/lib/services/task-bulk-service");
+  const result = await bulkCancelAndArchiveTasksForOwner({
+    taskIds: Array.isArray(input.taskIds) ? input.taskIds : [],
   });
 
   if (result.applied > 0) {
