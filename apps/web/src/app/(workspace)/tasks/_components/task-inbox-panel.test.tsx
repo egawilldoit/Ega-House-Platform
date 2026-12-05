@@ -104,7 +104,7 @@ describe("TaskInboxPanel", () => {
     await render();
 
     const input = container.querySelector<HTMLInputElement>(
-      "#task-inbox-capture-title",
+      "#qa",
     )!;
     await act(async () => setValue(input, "New insight"));
 
@@ -140,7 +140,7 @@ describe("TaskInboxPanel", () => {
     await render();
 
     const input = container.querySelector<HTMLInputElement>(
-      "#task-inbox-capture-title",
+      "#qa",
     )!;
     expect(input.value).toBe("Recovered draft");
   });

@@ -41,3 +41,14 @@ test("tasks page keeps the primary New task action", () => {
   assert.match(action, /\btestId="tasks-new-task"/, "New task remains the header action");
   assert.match(action, /\bshortcutOwnerId=\{user\?\.id\}/, "N uses the signed-in user's preference");
 });
+
+test("tasks page centers the Tasks/Backlog switch in the header row", () => {
+  const page = source();
+  const header = page.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1] ?? "";
+
+  assert.match(page, /app-page-header/);
+  assert.match(header, /<TasksModeSwitch\b/, "The mode switch lives in app-page-header");
+  assert.match(header, /justify-self-center/, "The switch is centered in the header");
+  assert.match(header, /justify-self-end/, "The new-task action is right aligned");
+  assert.doesNotMatch(header, /<Card\b/, "The switch is not inside the Card");
+});

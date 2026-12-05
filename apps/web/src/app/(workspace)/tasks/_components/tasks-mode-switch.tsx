@@ -12,12 +12,13 @@ type TasksModeSwitchProps = {
   backlogHref: string;
   tasksCount: number;
   backlogCount: number;
+  className?: string;
 };
 
 const MODE_PILL_TRANSITION = {
   type: "spring",
-  stiffness: 520,
-  damping: 38,
+  stiffness: 500,
+  damping: 36,
 } as const;
 
 /**
@@ -33,6 +34,7 @@ export function TasksModeSwitch({
   backlogHref,
   tasksCount,
   backlogCount,
+  className,
 }: TasksModeSwitchProps) {
   const modes = [
     {
@@ -55,7 +57,7 @@ export function TasksModeSwitch({
     <div
       role="group"
       aria-label="Task mode"
-      className="relative inline-flex items-center rounded-full border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] p-1"
+      className={`relative inline-flex items-center gap-1 rounded-full border border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] p-1.5 ${className ?? ""}`}
       data-testid="tasks-mode-switch"
     >
       {modes.map((mode) => (
@@ -63,9 +65,9 @@ export function TasksModeSwitch({
           key={mode.key}
           href={mode.href}
           aria-current={mode.active ? "page" : undefined}
-          className={`relative inline-flex h-8 items-center gap-2 rounded-full px-3.5 text-sm transition-colors duration-[var(--duration-fast)] ${
+          className={`relative inline-flex h-10 min-w-[128px] items-center justify-center gap-2 rounded-full px-5 text-[15px] transition-colors duration-[var(--duration-fast)] ${
             mode.active
-              ? "font-semibold text-[color:var(--ega-text)]"
+              ? "font-semibold text-[color:var(--ega-on-ink)]"
               : "font-medium text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)]"
           }`}
         >
@@ -74,17 +76,11 @@ export function TasksModeSwitch({
               aria-hidden="true"
               layoutId="tasks-mode-pill"
               transition={MODE_PILL_TRANSITION}
-              className="pointer-events-none absolute inset-0 rounded-full border border-[var(--ega-border)] bg-[var(--ega-surface-elevated)] shadow-[var(--ega-shadow-sm)]"
+              className="pointer-events-none absolute inset-0 rounded-full bg-[var(--ega-ink)]"
             />
           ) : null}
           <span className="relative">{mode.label}</span>{" "}
-          <span
-            className={`relative font-mono text-[length:var(--text-meta)] tabular-nums ${
-              mode.active
-                ? "text-[color:var(--ega-text-secondary)]"
-                : "text-[color:var(--ega-text-tertiary)]"
-            }`}
-          >
+          <span className="relative font-mono text-xs tabular-nums opacity-75">
             {formatDisplayCount(mode.count)}
           </span>
         </Link>

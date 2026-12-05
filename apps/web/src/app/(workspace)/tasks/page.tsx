@@ -4,8 +4,10 @@ import type { Metadata } from "next";
 import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
 import { getCurrentUser } from "@/lib/services/auth-service";
 import { toggleFavoriteAction } from "@/app/(workspace)/favorites/actions";
+import { buildTaskListUrl } from "@/lib/task-list";
 import { getTasksPageModel, type TasksSearchParams } from "./_lib/tasks-page-model";
 import { TasksPageView } from "./_components/TasksPageView";
+import { TasksModeSwitch } from "./_components/tasks-mode-switch";
 
 export const metadata: Metadata = {
   title: "Tasks",
@@ -32,19 +34,42 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
         }
       : null;
 
+  const taskUrlFilters = model.taskUrlFilters;
+  const modeFilters = taskUrlFilters.filters.filter((filter) => filter.field !== "status");
+  const backlogActive = model.parsed.activeTab === "inbox";
+  const tasksModeTab = backlogActive ? "active" : model.parsed.activeTab;
+  const tasksHref = buildTaskListUrl("/tasks", {
+    ...taskUrlFilters,
+    tab: tasksModeTab,
+    filters: modeFilters,
+  });
+  const backlogHref = buildTaskListUrl("/tasks", {
+    ...taskUrlFilters,
+    tab: "inbox",
+    filters: modeFilters,
+  });
+
   return (
     <>
       {/* Compact one-row header: no eyebrow and no filler subtitle. Projects
           already lives in the sidebar, so only the primary action remains. */}
-      <header className="app-page-header items-center">
+      <header className="app-page-header items-center grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-4 max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-3">
         <h1
           tabIndex={-1}
           data-shell-page-title
-          className="app-page-title focus:outline-none"
+          className="app-page-title justify-self-start focus:outline-none"
         >
           Tasks
         </h1>
-        <div className="app-page-actions">
+        <TasksModeSwitch
+          className="justify-self-center max-md:order-3 max-md:col-span-2 max-md:row-start-2 max-md:mt-1 max-md:justify-self-center"
+          backlogActive={backlogActive}
+          tasksHref={tasksHref}
+          backlogHref={backlogHref}
+          tasksCount={model.summary.active}
+          backlogCount={model.summary.inbox}
+        />
+        <div className="app-page-actions justify-self-end max-md:col-start-2 max-md:row-start-1">
           <TasksNewTaskButton testId="tasks-new-task" shortcutOwnerId={user?.id} />
         </div>
       </header>

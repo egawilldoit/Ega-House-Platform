@@ -32,9 +32,7 @@ import { TaskFilterBar } from "./task-filter-bar";
 import { TaskList } from "./task-list";
 import { TaskInboxPanel } from "./task-inbox-panel";
 
-import { TaskCaptureBar } from "./task-capture-bar";
 import { BacklogPreparation } from "./backlog-preparation";
-import { TasksModeSwitch } from "./tasks-mode-switch";
 
 export function TasksPageView({
   model,
@@ -93,8 +91,7 @@ export function TasksPageView({
     });
   };
   const backlogActive = activeTab === "inbox";
-  const tasksModeTab = backlogActive ? "active" : activeTab;
-  const tasksModeHref = tabHref(tasksModeTab);
+  const panelKey = backlogActive ? "backlog" : activeTab;
 
   const hasAnyTasks = summary.total > 0;
   const hasActiveFilters =
@@ -133,21 +130,11 @@ export function TasksPageView({
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Card clip>
-        <div className="flex flex-wrap items-center gap-3 border-b border-[var(--ega-divider)] px-[18px] py-3">
-          <TasksModeSwitch
-            backlogActive={backlogActive}
-            tasksHref={tasksModeHref}
-            backlogHref={tabHref("inbox")}
-            tasksCount={summary.active}
-            backlogCount={summary.inbox}
-          />
-        </div>
-
+    <div className="flex min-w-0 w-full flex-col gap-4">
+      <Card clip className="w-full min-w-0 [--panel-pad:20px]">
         {calendarOAuthNotice ? (
           <p
-            className="feedback-block m-[18px]"
+            className="feedback-block m-5"
             role={calendarOAuthNotice.tone === "error" ? "alert" : "status"}
           >
             {calendarOAuthNotice.message}
@@ -155,24 +142,26 @@ export function TasksPageView({
         ) : null}
 
         {taskUpdateSuccess ? (
-          <p className="feedback-block m-[18px]">{taskUpdateSuccess}</p>
+          <p className="feedback-block m-5">{taskUpdateSuccess}</p>
         ) : null}
 
-        {backlogActive ? (
-          <>
-            <TaskCaptureBar />
-            {ownerId ? <BacklogPreparation key={ownerId} ownerId={ownerId} /> : null}
-            <TaskInboxPanel
-              key={ownerId ?? "anonymous"}
-              ideas={inboxIdeas}
-              projects={inboxProjects}
-              ownerId={ownerId}
-              loadError={inboxIdeasError}
-            />
-          </>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ega-divider)] px-[18px] py-2.5">
+        <div key={panelKey} className="motion-rise min-w-0">
+          {backlogActive ? (
+            <>
+              <TaskInboxPanel
+                key={ownerId ?? "anonymous"}
+                ideas={inboxIdeas}
+                projects={inboxProjects}
+                ownerId={ownerId}
+                loadError={inboxIdeasError}
+                preparation={
+                  ownerId ? <BacklogPreparation key={ownerId} ownerId={ownerId} /> : null
+                }
+              />
+            </>
+          ) : (
+            <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--ega-divider)] px-5 py-2.5">
               <div
                 className="flex flex-wrap items-center gap-1.5"
                 aria-label="Task workbench tabs"
@@ -251,7 +240,7 @@ export function TasksPageView({
             />
 
             {model.truncated || model.page > 1 ? (
-              <nav aria-label="Task pages" className="flex flex-wrap items-center gap-3 px-[18px] py-2 text-sm">
+              <nav aria-label="Task pages" className="flex flex-wrap items-center gap-3 px-5 py-2 text-sm">
                 <span>{model.loadedCount} loaded · {model.filteredTotal} matches</span>
                 {model.page > 1 ? (
                   <Link href={buildTaskListUrl("/tasks", { ...taskUrlFilters, tab: activeTab, page: model.page - 1 })}>Previous page</Link>
@@ -293,6 +282,7 @@ export function TasksPageView({
             )}
           </>
         )}
+        </div>
       </Card>
 
       {selectedTaskId ? (

@@ -617,7 +617,7 @@ export function TaskList({
         <div
           role="region"
           aria-label="Bulk task actions"
-          className="flex flex-wrap items-center gap-2 border-b border-[var(--ega-divider)] bg-[var(--ega-surface-subtle)] px-[18px] py-2"
+          className="flex flex-wrap items-center gap-2 border-b border-[var(--ega-divider)] bg-[var(--ega-surface-subtle)] px-5 py-2"
         >
           <button
             type="button"
@@ -692,7 +692,7 @@ export function TaskList({
         <p
           role="status"
           data-testid="task-list-message"
-          className="px-[18px] py-1.5 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]"
+          className="px-5 py-1.5 text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]"
         >
           {message}
         </p>
@@ -722,7 +722,7 @@ export function TaskList({
                 <button
                   type="button"
                   aria-expanded={!collapsed}
-                  className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 border-y border-[var(--ega-divider)] px-[18px] py-2 text-left"
+                  className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 border-y border-[var(--ega-divider)] px-5 py-2 text-left"
                   onClick={() =>
                     setCollapsedGroups((current) =>
                       current.includes(key)
@@ -804,7 +804,7 @@ export function TaskList({
               style={{
                 "--motion-delay": `${Math.min((groupIndex * 3 + taskIndex) * 24, 180)}ms`,
               } as CSSProperties}
-              className="group motion-rise flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-[18px] py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
+              className="group motion-rise flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start"
               onClick={(event) => {
                 if (event.defaultPrevented || event.button !== 0) return;
                 const target = event.target as HTMLElement;

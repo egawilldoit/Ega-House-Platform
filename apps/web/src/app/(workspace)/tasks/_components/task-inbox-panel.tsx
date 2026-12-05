@@ -6,10 +6,10 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
+  type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Archive, Inbox, Loader2, Plus } from "lucide-react";
+import { ArrowRight, Archive, Inbox, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,16 +38,9 @@ import {
 const INITIAL_ITEM_STATE: TaskInboxItemFormState = { error: null, success: null };
 const INITIAL_CONVERT_STATE: ConvertTaskInboxItemFormState = { error: null };
 
-function formatIdeaAge(value: string) {
+function formatBacklogDate(value: string) {
   const createdAt = new Date(value).getTime();
   if (Number.isNaN(createdAt)) return "";
-  const minutes = Math.max(0, Math.round((Date.now() - createdAt) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days}d ago`;
   return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
     new Date(value),
   );
@@ -142,30 +135,28 @@ function CaptureForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-b border-[var(--ega-divider)] px-[18px] py-3"
+      className="w-full border-b border-[var(--ega-divider)] px-5 py-3"
       aria-label="Capture an idea"
       data-testid="task-inbox-capture"
     >
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <label htmlFor="task-inbox-capture-title" className="sr-only">
-            Idea
-          </label>
-          <Input
-            id="task-inbox-capture-title"
-            name="title"
-            value={draft.title}
-            onChange={(event) => updateField("title", event.target.value)}
-            placeholder="Capture an idea for later…"
-            autoComplete="off"
-            className="h-10"
-          />
-        </div>
+      <div className="flex w-full items-center gap-2.5">
+        <label htmlFor="qa" className="sr-only">
+          Capture an idea or task for later — press Enter
+        </label>
+        <Input
+          id="qa"
+          name="title"
+          value={draft.title}
+          onChange={(event) => updateField("title", event.target.value)}
+          placeholder="Capture an idea or task for later — press Enter"
+          autoComplete="off"
+          className="h-11 min-w-0 flex-1 rounded-full border-[var(--ega-border)] bg-[var(--ega-surface)] px-4 text-[15px]"
+        />
         <Button
           type="submit"
           variant="primary"
           disabled={pending || !draft.title.trim()}
-          className="h-10 shrink-0 px-3"
+          className="h-11 shrink-0 rounded-full px-5"
         >
           {pending ? (
             <>
@@ -173,10 +164,7 @@ function CaptureForm({
               Capturing…
             </>
           ) : (
-            <>
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Capture
-            </>
+            "+ Capture"
           )}
         </Button>
       </div>
@@ -186,7 +174,7 @@ function CaptureForm({
         open={detailsOpen}
         onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
       >
-        <summary className="cursor-pointer list-none text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)] hover:text-[color:var(--ega-text-secondary)]">
+        <summary className="cursor-pointer list-none text-xs text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)]">
           Notes and project
         </summary>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
@@ -241,8 +229,8 @@ function ConvertIdeaForm({
   );
 
   return (
-    <details className="text-[length:var(--text-meta)]">
-      <summary className="cursor-pointer list-none text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)]">
+    <details className="text-xs opacity-75 group-hover:opacity-100 focus-within:opacity-100">
+      <summary className="btn-instrument btn-instrument-muted inline-flex h-8 cursor-pointer list-none items-center rounded-full px-3 text-xs [&::-webkit-details-marker]:hidden">
         Turn into task
       </summary>
       <form action={formAction} className="mt-2 flex flex-wrap items-end gap-2">
@@ -304,7 +292,7 @@ function ArchiveIdeaForm({ noteId }: { noteId: string }) {
         variant="muted"
         size="sm"
         disabled={pending}
-        className="h-7 px-2 text-xs"
+        className="h-8 px-2.5 text-xs opacity-75 group-hover:opacity-100 focus-visible:opacity-100"
       >
         <Archive className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
         {pending ? "Archiving…" : "Archive"}
@@ -323,18 +311,23 @@ export function TaskInboxPanel({
   projects,
   ownerId,
   loadError,
+  preparation,
 }: {
   ideas: IdeaNote[];
   projects: IdeaNoteProjectOption[];
   ownerId: string | null;
   loadError?: string | null;
+  /** Optional strip rendered between the capture composer and the list. */
+  preparation?: ReactNode;
 }) {
   return (
-    <div data-testid="task-inbox-panel">
+    <div data-testid="task-inbox-panel" className="w-full min-w-0">
       <CaptureForm ownerId={ownerId} projects={projects} />
 
+      {preparation}
+
       {loadError ? (
-        <p role="alert" className="m-[18px] feedback-block feedback-block-error">
+        <p role="alert" className="m-5 feedback-block feedback-block-error">
           {loadError}
         </p>
       ) : ideas.length === 0 ? (
@@ -345,33 +338,30 @@ export function TaskInboxPanel({
         />
       ) : (
         <ul className="rows" aria-label="Captured ideas">
-          {ideas.map((note, index) => (
+          {ideas.map((note) => (
             <li
               key={note.id}
-              style={{
-                "--motion-delay": `${Math.min(index * 24, 180)}ms`,
-              } as CSSProperties}
-              className="motion-rise flex flex-col gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3 last:border-b-0"
+              className="group flex flex-wrap items-center gap-3 border-b border-[var(--ega-divider)] px-5 py-3.5 transition-colors duration-[120ms] last:border-b-0 hover:bg-[var(--ega-surface-hover)]"
               data-testid={`task-inbox-item-${note.id}`}
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-[color:var(--ega-text)]">
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium leading-snug text-[color:var(--ega-text)]">
                   {note.title}
-                </span>
-                <Badge tone="muted">{note.projects?.name ?? "No project"}</Badge>
+                </p>
+                {note.body ? (
+                  <p className="mt-0.5 truncate text-xs text-[color:var(--ega-text-secondary)]">
+                    {note.body}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5">
+                {note.projects?.name ? <Badge tone="muted">{note.projects.name}</Badge> : null}
                 <time
                   dateTime={note.created_at}
-                  className="text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]"
+                  className="font-mono text-xs tabular-nums text-[color:var(--ega-text-tertiary)]"
                 >
-                  {formatIdeaAge(note.created_at)}
+                  {formatBacklogDate(note.created_at)}
                 </time>
-              </div>
-              {note.body ? (
-                <p className="max-w-[80ch] whitespace-pre-wrap text-[length:var(--text-meta)] text-[color:var(--ega-text-secondary)]">
-                  {note.body}
-                </p>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-3">
                 <ConvertIdeaForm note={note} projects={projects} />
                 <ArchiveIdeaForm noteId={note.id} />
               </div>

@@ -27,7 +27,7 @@ export function BacklogPreparation({ ownerId }: { ownerId: string }) {
   }, [key]);
 
   return (
-    <details className="disclosure border-b border-[var(--ega-divider)] px-[18px] py-2.5 text-xs text-[color:var(--ega-text-secondary)]">
+    <details className="disclosure border-b border-[var(--ega-divider)] bg-[var(--ega-surface-subtle)]/60 px-5 py-2.5 text-xs text-[color:var(--ega-text-secondary)]">
       <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
         <ChevronDown className="disclosure-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="font-medium text-[color:var(--ega-text)]">
