@@ -103,13 +103,15 @@ afterEach(async () => {
 async function render(
   tasks: TaskRecord[],
   {
-    view = "active" as "active" | "archived",
+    view = "active" as "active" | "completed" | "archived",
     bulkFieldAction = vi.fn(async () => ({
       ...applied("status"), operationId: "done-op",
       completion: { previousStatus: tasks[0]?.status ?? "todo", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" },
     })),
     bulkArchiveAction = vi.fn(async () => applied("archive")),
+    bulkCancelAction = vi.fn(async () => applied("archive")),
     unarchiveAction = vi.fn(),
+    rowCancelAction = vi.fn(),
     timerAction,
     quickRescheduleAction = vi.fn(async () => ({
       errorMessage: null,
@@ -119,7 +121,7 @@ async function render(
     commentCounts,
     ownerId = "owner-1",
   }: {
-    view?: "active" | "archived";
+    view?: "active" | "completed" | "archived";
     bulkFieldAction?: (input: {
       taskIds: string[];
       field: string;
@@ -131,7 +133,12 @@ async function render(
       archived: boolean;
       returnTo?: string;
     }) => Promise<BulkTaskResult>;
+    bulkCancelAction?: (input: {
+      taskIds: string[];
+      returnTo?: string;
+    }) => Promise<BulkTaskResult>;
     unarchiveAction?: (formData: FormData) => void | Promise<void>;
+    rowCancelAction?: (formData: FormData) => void | Promise<void>;
     timerAction?: (formData: FormData) => void | Promise<void>;
     quickRescheduleAction?: (input: {
       taskId: string;
@@ -154,8 +161,14 @@ async function render(
           tasks={tasks}
           returnTo="/tasks?view=active"
           view={view}
-          bulkActions={{ bulkFieldAction, bulkArchiveAction, undoCompletionAction }}
+          bulkActions={{
+            bulkFieldAction,
+            bulkArchiveAction,
+            cancelAndArchiveAction: bulkCancelAction,
+            undoCompletionAction,
+          }}
           unarchiveAction={unarchiveAction}
+          cancelAndArchiveAction={rowCancelAction}
           timerAction={timerAction}
           quickRescheduleAction={quickRescheduleAction}
           commentCounts={commentCounts}
@@ -167,8 +180,10 @@ async function render(
   return {
     bulkFieldAction,
     bulkArchiveAction,
+    bulkCancelAction,
     undoCompletionAction,
     unarchiveAction,
+    rowCancelAction,
     quickRescheduleAction,
   };
 }
@@ -621,6 +636,109 @@ describe("TaskList", () => {
     expect(container.querySelector('[data-testid="task-list-message"]')?.textContent).toContain(
       "Task archived: Draft weekly execution review",
     );
+  });
+
+  it("offers Cancel & archive in the row actions with an owner-scoped form", async () => {
+    await render([buildTask()]);
+
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-testid="task-cancel-archive-task-1"]',
+    );
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("aria-label")).toBe("Cancel and archive task");
+
+    const form = button?.closest("form");
+    expect(form).not.toBeNull();
+    expect(form?.querySelector('input[name="taskId"]')?.getAttribute("value")).toBe(
+      "task-1",
+    );
+    expect(
+      form?.querySelector('input[name="returnTo"]')?.getAttribute("value"),
+    ).toBe("/tasks?view=active");
+  });
+
+  it("only exposes row Cancel & archive on active incomplete rows", async () => {
+    await render([buildTask({ id: "active" })]);
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-active"]'),
+    ).not.toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render([buildTask({ id: "active-done", status: "done" })]);
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-active-done"]'),
+    ).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render([buildTask({ id: "completed", status: "done" })], {
+      view: "completed",
+    });
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-completed"]'),
+    ).toBeNull();
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(
+      [
+        buildTask({
+          id: "archived",
+          status: "done",
+          archived_at: "2026-05-02",
+        }),
+      ],
+      { view: "archived" },
+    );
+    expect(
+      container.querySelector('[data-testid="task-cancel-archive-archived"]'),
+    ).toBeNull();
+  });
+
+  it("cancels and archives the selected rows from the bulk bar", async () => {
+    const tasks = [
+      buildTask({ id: "task-1" }),
+      buildTask({ id: "task-2", title: "Second task" }),
+    ];
+    const { bulkCancelAction } = await render(tasks);
+
+    for (const checkbox of Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[aria-label^="Select "]'),
+    )) {
+      await click(checkbox);
+    }
+
+    const cancel = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel & archive",
+    );
+    expect(cancel).not.toBeUndefined();
+    await click(cancel!);
+
+    expect(bulkCancelAction).toHaveBeenCalledWith({
+      taskIds: ["task-1", "task-2"],
+      returnTo: "/tasks?view=active",
+    });
+  });
+
+  it("labels canceled archived rows distinctly from completed archives", async () => {
+    await render(
+      [
+        buildTask({
+          id: "task-canceled",
+          status: "canceled",
+          archived_at: "2026-05-02",
+        }),
+        buildTask({ id: "task-done", status: "done", archived_at: "2026-05-02" }),
+      ],
+      { view: "archived" },
+    );
+
+    expect(container.textContent).toContain("Canceled");
+    const canceledBadge = Array.from(container.querySelectorAll("span")).find(
+      (span) => span.textContent?.trim() === "Canceled",
+    );
+    expect(canceledBadge).not.toBeUndefined();
   });
 
   it("moves row focus with j/k as well as ArrowDown/ArrowUp", async () => {

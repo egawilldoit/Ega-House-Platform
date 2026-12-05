@@ -95,6 +95,12 @@ describe("TaskFilterBar", () => {
     expect(
       document.querySelector<HTMLSelectElement>('[data-testid="task-filter-due"]')?.value,
     ).toBe("overdue");
+    const statusValues = Array.from(
+      document.querySelector<HTMLSelectElement>(
+        '[data-testid="task-filter-status"]',
+      )?.options ?? [],
+    ).map((option) => option.value);
+    expect(statusValues).toContain("canceled");
   });
 
   it("retains a draft filter until Apply submits the canonical GET form", async () => {

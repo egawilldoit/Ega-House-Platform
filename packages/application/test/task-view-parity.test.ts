@@ -92,6 +92,7 @@ test("EGA-791: api read model applies the same view as the shared engine", () =>
     { key: "review", label: "In Review", count: 0 },
     { key: "blocked", label: "Blocked", count: 0 },
     { key: "done", label: "Done", count: 0 },
+    { key: "canceled", label: "Canceled", count: 0 },
   ]);
   assert.equal(result.filters.groupBy, "status");
   assert.equal(result.filters.sortKey, "title");

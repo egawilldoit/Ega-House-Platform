@@ -40,9 +40,11 @@ vi.mock("@/app/(workspace)/tasks/actions", () => ({
   updateTaskInlineAction: vi.fn(),
   updateTaskFieldDraftAction: vi.fn(),
   bulkTaskFieldAction: vi.fn(),
+  bulkTaskArchiveAction: vi.fn(),
+  bulkTaskCancelAndArchiveAction: vi.fn(),
+  cancelAndArchiveTaskAction: vi.fn(),
   undoTaskCompletionAction: vi.fn(),
   planTaskForTodayAction: vi.fn(),
-  bulkTaskArchiveAction: vi.fn(),
   quickRescheduleTaskAction: vi.fn(),
 }));
 
@@ -260,26 +262,29 @@ function link(label: string) {
 }
 
 describe("TasksPageView lean tabs", () => {
-  it("renders Active, Inbox, Completed and Archived tabs with URL-authoritative scopes", async () => {
+  it("renders the Tasks/Backlog mode switch and the execution sub-tabs", async () => {
     await render(buildModel());
 
-    expect(link("Active")?.getAttribute("href")).toBe("/tasks?tab=active");
-    expect(link("Inbox")?.getAttribute("href")).toBe("/tasks?tab=inbox");
+    expect(link("Tasks")?.getAttribute("href")).toBe("/tasks?tab=active");
+    expect(link("Backlog")?.getAttribute("href")).toBe("/tasks?tab=inbox");
     expect(link("Archived")?.getAttribute("href")).toBe(
       "/tasks?tab=archived",
     );
     expect(link("Completed")?.getAttribute("href")).toBe("/tasks?tab=completed");
     expect(link("Completed")?.textContent).toBe("Completed 2");
-    expect(link("Active")?.getAttribute("aria-current")).toBe("page");
+    expect(link("Tasks")?.getAttribute("aria-current")).toBe("page");
+    expect(link("Inbox")).toBeUndefined();
     expect(container.querySelector('[data-testid="task-filter-bar"]')).not.toBeNull();
   });
 
-  it("offers a work-in-progress review and inline task capture on Active", async () => {
+  it("keeps Active focused on execution and moves review/capture into their homes", async () => {
     await render(buildModel({ inProgressCount: 4 }));
     expect(container.textContent).toContain("4 tasks are in progress");
     expect(link("Review work in progress")?.getAttribute("href")).toBe("/tasks?status=in_progress");
-    expect(container.querySelector("#qa")).not.toBeNull();
+    // Capture belongs to Backlog; Active renders the list immediately.
+    expect(container.querySelector("#qa")).toBeNull();
     expect(link("Google Calendar settings")?.getAttribute("href")).toBe("/settings?tab=integrations");
+    expect(container.querySelector('[data-testid="task-filter-bar"]')).not.toBeNull();
   });
 
   it("shows inline Restore on the Archived tab only", async () => {
@@ -332,7 +337,7 @@ describe("TasksPageView lean tabs", () => {
     expect(statusControl()?.value).toBe("in_progress");
   });
 
-  it("shows pre-task capture and no filter bar on the Inbox tab", async () => {
+  it("shows pre-task capture and no filter bar in Backlog", async () => {
     await render(
       buildModel({
         parsed: { ...buildModel().parsed, activeTab: "inbox" },
@@ -360,6 +365,7 @@ describe("TasksPageView lean tabs", () => {
     ).not.toBeNull();
     expect(container.querySelector('[data-testid="task-filter-bar"]')).toBeNull();
     expect(container.textContent).toContain("Explore onboarding insight");
-    expect(link("Inbox")?.getAttribute("aria-current")).toBe("page");
+    expect(container.querySelector("#qa")).not.toBeNull();
+    expect(link("Backlog")?.getAttribute("aria-current")).toBe("page");
   });
 });

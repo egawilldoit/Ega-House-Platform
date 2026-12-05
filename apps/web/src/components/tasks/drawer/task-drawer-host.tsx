@@ -17,7 +17,7 @@ import { TaskSubtasks } from "./task-subtasks";
 import { TaskActivityList } from "./task-activity-list";
 import { TaskCommentsTab, type TaskCommentActionSet } from "./task-comments-tab";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Star } from "lucide-react";
+import { Ban, Star } from "lucide-react";
 import type { TaskActivityItem } from "@/lib/task-activity";
 import type {
   TaskAttachmentDto,
@@ -92,6 +92,8 @@ type TaskDrawerHostProps = {
   updateInlineAction?: TaskFieldAction;
   createReminderAction?: TaskFieldAction;
   cancelReminderAction?: TaskFieldAction;
+  /** Cancel the task and archive it in one owner-scoped write. */
+  cancelAndArchiveAction?: TaskFieldAction;
 };
 
 /**
@@ -131,6 +133,7 @@ export function TaskDrawerHost({
   updateInlineAction,
   createReminderAction,
   cancelReminderAction,
+  cancelAndArchiveAction,
 }: TaskDrawerHostProps) {
   const { taskOpenMode } = useWorkspacePreferences();
   const { taskId, mode, close, setMode } = useTaskDrawerParam(taskOpenMode);
@@ -324,6 +327,27 @@ export function TaskDrawerHost({
         returnTo={returnTo}
         onDirtyChange={handleDirtyChange}
       />
+
+      {!task.archived_at &&
+      !isTaskCompletedStatus(task.status) &&
+      cancelAndArchiveAction ? (
+        <form
+          action={cancelAndArchiveAction}
+          className="mt-3 flex justify-end border-t border-[var(--ega-divider)] pt-3"
+        >
+          <input type="hidden" name="taskId" value={task.id} />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <button
+            type="submit"
+            aria-label="Cancel and archive task"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--status-overdue-border)] bg-[var(--status-overdue-bg)] px-3 text-xs font-medium text-[color:var(--status-overdue)] transition-colors duration-[var(--duration-fast)] hover:border-[color:var(--status-overdue)] active:scale-[0.98]"
+            data-testid="drawer-cancel-archive"
+          >
+            <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+            Cancel &amp; archive
+          </button>
+        </form>
+      ) : null}
 
       {!task.archived_at && !isTaskCompletedStatus(task.status) && (sessionOptions.length > 0 || assignedSession) ? (
         <div className="mt-2 flex items-center gap-2">

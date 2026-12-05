@@ -144,6 +144,7 @@ function render(
     updateError?: string | null;
     updateSuccess?: string | null;
     switchTimerAction?: (formData: FormData) => void | Promise<void>;
+    cancelAndArchiveAction?: (formData: FormData) => void | Promise<void>;
   } = {},
 ) {
   act(() =>
@@ -295,6 +296,23 @@ describe("TaskDrawerHost", () => {
     render(TASK);
     expect(
       document.body.querySelector('input[aria-label="Blocked reason"]'),
+    ).toBeNull();
+  });
+
+  it("offers Cancel & archive only for uncompleted active work", () => {
+    currentParams = new URLSearchParams("task=t1");
+    const cancelAndArchiveAction = vi.fn();
+    render(TASK, false, { cancelAndArchiveAction });
+
+    expect(
+      document.body.querySelector('[data-testid="drawer-cancel-archive"]'),
+    ).not.toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    render({ ...TASK, status: "done" }, false, { cancelAndArchiveAction });
+    expect(
+      document.body.querySelector('[data-testid="drawer-cancel-archive"]'),
     ).toBeNull();
   });
 

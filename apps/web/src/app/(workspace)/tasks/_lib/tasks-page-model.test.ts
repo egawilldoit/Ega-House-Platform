@@ -119,6 +119,7 @@ describe("getTasksPageModel", () => {
     [{ status: "done" }, "completed"],
     [{ view: "archived" }, "archived"],
     [{ tab: "completed" }, "completed"],
+    [{ tab: "backlog" }, "inbox"],
     [{ tab: "active", status: "done" }, "active"],
   ])("normalizes %o to %s", async (query, scope) => {
     const model = await getTasksPageModel(query);

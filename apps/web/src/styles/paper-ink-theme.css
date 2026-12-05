@@ -238,6 +238,39 @@
       color 0.15s ease;
   }
 
+  /* ── 7b. Task rows, disclosures and interactive density ── */
+  /* Running work and In-progress badges share one cobalt focus colour. */
+  .live-dot {
+    background: var(--pi-cobalt);
+  }
+
+  [data-task-row] {
+    transition: background-color 120ms ease;
+  }
+
+  [data-task-row]:hover {
+    background: var(--ega-surface-hover);
+  }
+
+  .filter-pill:active,
+  .disclosure summary:active {
+    transform: scale(0.98);
+  }
+
+  .disclosure-chevron {
+    transition: transform var(--duration-fast) var(--ease-default);
+  }
+
+  .disclosure[open] .disclosure-chevron {
+    transform: rotate(180deg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .disclosure[open] > :not(summary) {
+      animation: ega-land var(--duration-enter) var(--ease-spring) both;
+    }
+  }
+
   /* ── 8. Floating Timer & Quick Notes Popouts ──────────── */
   /* Both popouts keep their own text colours, so they stay on the elevated
      surface rather than inverting to an ink fill. */
@@ -274,9 +307,16 @@
     .btn-instrument,
     .row,
     .task-row,
+    [data-task-row],
     .workspace-search,
-    .settings-nav-link {
+    .settings-nav-link,
+    .disclosure-chevron {
       transition: none;
+    }
+
+    .filter-pill:active,
+    .disclosure summary:active {
+      transform: none;
     }
 
     [data-today-now] .status-badge-active::before,
@@ -284,5 +324,23 @@
     .active-timer-card .status-badge-active::before {
       animation: none;
     }
+  }
+
+  /* The in-app "Reduce motion" preference is independent of the OS setting.
+     Mirror every Paper & Ink transition/animation here so either switch is
+     enough to make disclosures, rows and live dots static. */
+  html[data-reduce-motion="true"] .disclosure-chevron,
+  html[data-reduce-motion="true"] [data-task-row] {
+    transition: none;
+  }
+
+  html[data-reduce-motion="true"] .disclosure[open] > :not(summary),
+  html[data-reduce-motion="true"] .live-dot {
+    animation: none;
+  }
+
+  html[data-reduce-motion="true"] .filter-pill:active,
+  html[data-reduce-motion="true"] .disclosure summary:active {
+    transform: none;
   }
 }

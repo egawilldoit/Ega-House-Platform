@@ -19,7 +19,7 @@ import {
   type TaskViewDefinition,
   type TaskViewFilter,
 } from "@ega/contracts/common/task-list";
-import type { TaskRecurrenceRule } from "@ega/domain";
+import { isTaskCanceledStatus, type TaskRecurrenceRule } from "@ega/domain";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -552,18 +552,46 @@ export class SupabaseTasksRepository implements TasksRepository {
     actor: AuthenticatedActor,
     input: Readonly<{ taskId: string; archivedAt: string | null }>,
   ): Promise<RepositoryResult<TaskRecord>> {
-    const result = await this.supabase
+    // Restoring canceled work must return it to active execution in the same
+    // shared lifecycle operation used by Web, Hono and MCP. Read the current
+    // status under the owner scope, then pin the update to that version so a
+    // concurrent edit cannot be overwritten by the restoration.
+    let restoringCanceled = false;
+    let expectedUpdatedAt: string | null = null;
+    if (input.archivedAt === null) {
+      const current = await this.supabase
+        .from("tasks")
+        .select("status, updated_at")
+        .eq("id", input.taskId)
+        .eq("owner_user_id", actor.userId)
+        .maybeSingle();
+      if (current.error) return failure(current.error);
+      if (!current.data) return failure({ code: "notFound" });
+      restoringCanceled = isTaskCanceledStatus(String(current.data.status ?? ""));
+      expectedUpdatedAt = String(current.data.updated_at ?? "");
+    }
+
+    const update = {
+      archived_at: input.archivedAt,
+      archived_by: input.archivedAt ? actor.userId : null,
+      ...(restoringCanceled
+        ? { status: "todo", planned_for_date: null, completed_at: null }
+        : {}),
+      updated_at: new Date().toISOString(),
+    };
+    let query = this.supabase
       .from("tasks")
-      .update({
-        archived_at: input.archivedAt,
-        archived_by: input.archivedAt ? actor.userId : null,
-        updated_at: new Date().toISOString(),
-      })
+      .update(update)
       .eq("id", input.taskId)
-      .eq("owner_user_id", actor.userId)
-      .select(TASK_SELECT)
-      .single();
-    if (result.error || !result.data) return failure(result.error);
+      .eq("owner_user_id", actor.userId);
+    if (restoringCanceled && expectedUpdatedAt) {
+      query = query.eq("updated_at", expectedUpdatedAt);
+    }
+    const result = restoringCanceled
+      ? await query.select(TASK_SELECT).maybeSingle()
+      : await query.select(TASK_SELECT).single();
+    if (result.error) return failure(result.error);
+    if (!result.data) return failure({ code: "conflict" });
 
     const hydrated = await this.hydrateTasks(actor, [asRow(result.data)]);
     if (!hydrated.ok) return hydrated;

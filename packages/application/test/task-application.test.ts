@@ -223,6 +223,39 @@ test("update/archive/unarchive use the shared task repository boundary", async (
   ]);
 });
 
+test("generic create/update writes reject canceled lifecycle status", async () => {
+  const repository = new FakeTasksRepository();
+
+  const created = await createTask(ACTOR, repository, {
+    title: "Canceled at birth",
+    projectId: "project-1",
+    status: "canceled",
+    priority: "medium",
+  });
+  assert.equal(created.ok, false);
+  assert.equal(
+    created.ok || created.errorMessage,
+    "Canceled status requires the cancel-and-archive operation.",
+  );
+
+  const updated = await updateTask(ACTOR, repository, {
+    taskId: "task-1",
+    status: "canceled",
+  });
+  assert.equal(updated.ok, false);
+  assert.equal(
+    updated.ok || updated.errorMessage,
+    "Canceled status requires the cancel-and-archive operation.",
+  );
+
+  assert.equal(
+    repository.calls.filter(
+      (call) => call.method === "createTask" || call.method === "updateTask",
+    ).length,
+    0,
+  );
+});
+
 test("reminder policy rejects past times and delegates future reminder create/cancel", async () => {
   const repository = new FakeTasksRepository();
   const now = new Date("2026-08-10T12:00:00.000Z");

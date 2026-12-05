@@ -1,4 +1,5 @@
 import {
+  isTaskCanceledStatus,
   isTaskCompletedStatus,
   isTaskPriority,
   isTaskStatus,
@@ -78,7 +79,9 @@ function toPlanTask(
   today: string,
 ): TodayPlanTask | null {
   const status = normalizeStatus(row.status);
-  if (!status) return null;
+  // Canceled work is terminal and never belongs in a Today lane or suggestion
+  // list, even if an older row was left unarchived.
+  if (!status || isTaskCanceledStatus(status)) return null;
   return {
     id: row.id,
     title: row.title,

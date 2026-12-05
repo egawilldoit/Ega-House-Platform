@@ -225,6 +225,11 @@ test("every task read and mutation is owner scoped to the verified actor", async
   fake.push("tasks", { data: taskRow(), error: null });
   fake.push("task_reminders", { data: [], error: null });
   fake.push("task_recurrences", { data: [], error: null });
+  // setTaskArchived reads the current status before its update.
+  fake.push("tasks", {
+    data: { status: "todo", updated_at: taskRow().updated_at },
+    error: null,
+  });
   fake.push("tasks", { data: taskRow(), error: null });
   fake.push("task_reminders", { data: [], error: null });
   fake.push("task_recurrences", { data: [], error: null });
@@ -259,4 +264,52 @@ test("every task read and mutation is owner scoped to the verified actor", async
     .flatMap((entry) => entry.steps)
     .find((step) => step.method === "update" && (step.args[0] as Record<string, unknown>).archived_at);
   assert.equal((archiveUpdate?.args[0] as Record<string, unknown>).archived_by, ACTOR.userId);
+});
+
+test("unarchiving canceled work restores todo status and clears the Today plan", async () => {
+  const fake = new FakeSupabase();
+  fake.push("tasks", {
+    data: { status: "canceled", updated_at: "2026-08-10T00:00:00.000Z" },
+    error: null,
+  });
+  fake.push("tasks", {
+    data: {
+      ...taskRow(),
+      status: "todo",
+      planned_for_date: null,
+      completed_at: null,
+      archived_at: null,
+    },
+    error: null,
+  });
+  fake.push("task_reminders", { data: [], error: null });
+  fake.push("task_recurrences", { data: [], error: null });
+  fake.push("task_sessions", { data: [], error: null });
+
+  const result = await repository(fake).setTaskArchived(ACTOR, {
+    taskId: "task-1",
+    archivedAt: null,
+  });
+
+  assert.equal(result.ok, true);
+  const update = fake.calls
+    .filter((entry) => entry.table === "tasks")
+    .flatMap((entry) => entry.steps)
+    .find((step) => step.method === "update");
+  const payload = update?.args[0] as Record<string, unknown>;
+  assert.equal(payload.status, "todo");
+  assert.equal(payload.planned_for_date, null);
+  assert.equal(payload.completed_at, null);
+  assert.equal(payload.archived_at, null);
+  assert.ok(
+    fake.calls
+      .filter((entry) => entry.table === "tasks")
+      .flatMap((entry) => entry.steps)
+      .some(
+        (step) =>
+          step.method === "eq" &&
+          step.args[0] === "updated_at" &&
+          step.args[1] === "2026-08-10T00:00:00.000Z",
+      ),
+  );
 });

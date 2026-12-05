@@ -100,6 +100,58 @@ test("PARITY UPDATE: blocked without reason rejects before any repository write"
   assert.deepEqual(fake.calls, []);
 });
 
+test("PARITY UPDATE: canceled requires the cancel-and-archive lifecycle", async () => {
+  const fake = new FakeSupabase();
+  const response = await makeApp(fake).request("/api/tasks/t-overdue", {
+    method: "PATCH",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ status: "canceled" }),
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal(
+    (await response.json()).error.message,
+    "Canceled status requires the cancel-and-archive operation.",
+  );
+  assert.deepEqual(fake.calls, []);
+});
+
+test("PARITY UNARCHIVE: restoring canceled work returns it to todo", async () => {
+  const fake = new FakeSupabase();
+  fake.push("tasks", {
+    data: {
+      status: "canceled",
+      updated_at: parityTaskRows()[0].updated_at,
+    },
+    error: null,
+  });
+  queueHydratedRow(fake, 0, {
+    status: "todo",
+    planned_for_date: null,
+    completed_at: null,
+    archived_at: null,
+  });
+
+  const response = await makeApp(fake).request("/api/tasks/t-overdue/unarchive", {
+    method: "POST",
+    headers: JSON_HEADERS,
+  });
+
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.task.status, "todo");
+
+  const update = fake.calls
+    .filter((call) => call.table === "tasks")
+    .flatMap((call) => call.steps)
+    .find((step) => step.method === "update");
+  const payload = update?.args[0] as Record<string, unknown>;
+  assert.equal(payload.status, "todo");
+  assert.equal(payload.planned_for_date, null);
+  assert.equal(payload.completed_at, null);
+  assert.equal(payload.archived_at, null);
+});
+
 test("PARITY CREATE: inline recurrenceRule anchors on the created task's due date", async () => {
   const fake = new FakeSupabase();
   fake.push("projects", { data: [{ id: "p1" }], error: null });

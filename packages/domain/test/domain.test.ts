@@ -9,6 +9,8 @@ import {
   isGoalHealth,
   isProjectArchivedStatus,
   isTaskCompletedStatus,
+  isTaskDueToday,
+  isTaskOverdue,
   isTaskPriority,
   isTaskStatus,
   normalizeGoalHealthInput,
@@ -27,16 +29,30 @@ import {
 } from "../src/index";
 
 test("canonical task and goal values remain stable", () => {
-  assert.deepEqual(TASK_STATUS_VALUES, ["todo", "in_progress", "review", "done", "blocked"]);
+  assert.deepEqual(TASK_STATUS_VALUES, [
+    "todo",
+    "in_progress",
+    "review",
+    "done",
+    "blocked",
+    "canceled",
+  ]);
   assert.equal(isTaskStatus("review"), true);
   // Review is open work: it must never be counted as completed.
   assert.equal(isTaskCompletedStatus("review"), false);
   assert.deepEqual(TASK_PRIORITY_VALUES, ["low", "medium", "high", "urgent"]);
   assert.deepEqual(GOAL_HEALTH_VALUES, ["on_track", "at_risk", "off_track"]);
   assert.equal(isTaskStatus("in_progress"), true);
+  assert.equal(isTaskStatus("canceled"), true);
   assert.equal(isTaskPriority("urgent"), true);
   assert.equal(isTaskCompletedStatus("completed"), true);
   assert.equal(isGoalHealth("at_risk"), true);
+});
+
+test("canceled work never counts as overdue or due today", () => {
+  assert.equal(isTaskOverdue("2026-05-01", "canceled", "2026-05-03"), false);
+  assert.equal(isTaskDueToday("2026-05-03", "canceled", "2026-05-03"), false);
+  assert.equal(isTaskOverdue("2026-05-01", "todo", "2026-05-03"), true);
 });
 
 test("archive view normalizers preserve existing defaults", () => {

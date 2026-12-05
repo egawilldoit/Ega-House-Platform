@@ -1,6 +1,13 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useRef, useState } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Archive, Inbox, Loader2, Plus } from "lucide-react";
 
@@ -338,10 +345,13 @@ export function TaskInboxPanel({
         />
       ) : (
         <ul className="rows" aria-label="Captured ideas">
-          {ideas.map((note) => (
+          {ideas.map((note, index) => (
             <li
               key={note.id}
-              className="flex flex-col gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3 last:border-b-0"
+              style={{
+                "--motion-delay": `${Math.min(index * 24, 180)}ms`,
+              } as CSSProperties}
+              className="motion-rise flex flex-col gap-2 border-b border-[var(--ega-divider)] px-[18px] py-3 last:border-b-0"
               data-testid={`task-inbox-item-${note.id}`}
             >
               <div className="flex flex-wrap items-center gap-2">

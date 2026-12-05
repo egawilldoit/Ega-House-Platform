@@ -1,5 +1,8 @@
+import { isTaskCanceledStatus } from "./status";
+
 export const CALENDAR_SYNC_EXCLUSION_REASONS = [
   "completed",
+  "canceled",
   "archived",
   "opted_out",
   "deadline_only",
@@ -14,6 +17,7 @@ export const CALENDAR_SYNC_EXCLUSION_LABELS: Readonly<
   Record<CalendarSyncExclusionReason, string>
 > = Object.freeze({
   completed: "Completed tasks are removed from the calendar.",
+  canceled: "Canceled tasks are removed from the calendar.",
   archived: "Archived tasks are removed from the calendar.",
   opted_out: "Calendar sync is turned off for this task.",
   deadline_only: "A deadline without a planned date or time block is not published.",
@@ -101,6 +105,16 @@ export function planCalendarTaskEvent(
       start: null,
       end: null,
       exclusionReason: "completed",
+    };
+  }
+
+  // Canceled work is terminal even if an older row was left unarchived.
+  if (isTaskCanceledStatus(task.status)) {
+    return {
+      kind: "excluded",
+      start: null,
+      end: null,
+      exclusionReason: "canceled",
     };
   }
 
