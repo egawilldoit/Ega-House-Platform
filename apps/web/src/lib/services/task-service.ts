@@ -2273,7 +2273,7 @@ export async function cancelAndArchiveTask(
 
   const { data: task, error: taskError } = await supabase
     .from("tasks")
-    .select("id, archived_at, status")
+    .select("id, archived_at, status, updated_at")
     .eq("id", normalizedTaskId)
     .eq("owner_user_id", ownerUserId)
     .maybeSingle();
@@ -2298,6 +2298,8 @@ export async function cancelAndArchiveTask(
     return { errorMessage: "Completed tasks cannot be canceled." };
   }
 
+  const expectedUpdatedAt = String(task.updated_at ?? "").trim();
+
   const stopResult = await stopActiveTimerSessionsForTask(normalizedTaskId, {
     supabase,
     nowIso: updatedAtIso,
@@ -2306,7 +2308,7 @@ export async function cancelAndArchiveTask(
     return { errorMessage: stopResult.errorMessage };
   }
 
-  const { error } = await supabase
+  let updateQuery = supabase
     .from("tasks")
     .update({
       status: "canceled",
@@ -2319,9 +2321,24 @@ export async function cancelAndArchiveTask(
     })
     .eq("id", normalizedTaskId)
     .eq("owner_user_id", ownerUserId);
+  // The timer shutdown is an await boundary: another tab can complete the task
+  // after the eligibility read. Pin the write to the version that was checked.
+  if (expectedUpdatedAt) {
+    updateQuery = updateQuery.eq("updated_at", expectedUpdatedAt);
+  }
+  const { data: updated, error } = await updateQuery
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     return { errorMessage: "Unable to cancel and archive task right now." };
+  }
+
+  if (!updated) {
+    return {
+      errorMessage:
+        "This task changed since you opened it. Cancel was not applied. Reload and try again.",
+    };
   }
 
   await enqueueCalendarSyncJob(

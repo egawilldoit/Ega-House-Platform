@@ -109,6 +109,8 @@ type MockState = {
   inserts: Array<{ table: string; payload: unknown }>;
   operations: string[];
   rpcs: Array<{ fn: string; args: unknown }>;
+  /** Test-only hook: simulate a concurrent write between read and update. */
+  beforeSessionRead?: (() => void) | null;
 };
 
 function applyFilters<T extends Record<string, unknown>>(
@@ -162,6 +164,8 @@ function executeRows(
   }
 
   if (table === "task_sessions") {
+    state.beforeSessionRead?.();
+    state.beforeSessionRead = null;
     return applyFilters(
       state.sessions as unknown as Array<Record<string, unknown>>,
       filters,
@@ -349,6 +353,30 @@ test("cancel and archive refuses completed tasks without changing them", async (
   assert.equal(state.tasks[0].status, "done");
   assert.equal(state.tasks[0].archived_at, null);
   assert.equal(state.updates.length, 0);
+  assert.equal(state.rpcs.length, 0);
+});
+
+test("cancel and archive reports a conflict when completion wins the race", async () => {
+  const { supabase, state } = createMockSupabase(
+    [task("task-1", "todo")],
+    [{ id: "session-1", task_id: "task-1", ended_at: null }],
+  );
+  state.beforeSessionRead = () => {
+    state.tasks[0].status = "done";
+    state.tasks[0].updated_at = "2026-04-25T13:05:00.000Z";
+  };
+
+  const result = await cancelAndArchiveTask("task-1", {
+    supabase: supabase as never,
+    updatedAtIso: "2026-04-25T13:00:00.000Z",
+  });
+
+  assert.equal(
+    result.errorMessage,
+    "This task changed since you opened it. Cancel was not applied. Reload and try again.",
+  );
+  assert.equal(state.tasks[0].status, "done");
+  assert.equal(state.tasks[0].archived_at, null);
   assert.equal(state.rpcs.length, 0);
 });
 
