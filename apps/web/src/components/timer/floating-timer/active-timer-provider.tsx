@@ -42,21 +42,16 @@ import {
   shouldDeferHiddenTimerRefresh,
   supportsDocumentPictureInPicture,
 } from "@/lib/timer/popout-window";
-
-const MIN_AUTOMATIC_REFRESH_INTERVAL_MS = 1500;
-const REALTIME_DEBOUNCE_MS = 750;
-const REFRESH_TIMEOUT_MS = 10_000;
-const TIMEOUT_MESSAGE = "Timer sync timed out. Showing the last known state.";
-
-type ProviderState = {
-  session: ActiveTimerSessionSnapshot | null;
-  phase: ActiveTimerSyncPhase;
-  message: string | null;
-  syncedAt: string | null;
-  stopPendingSessionId: string | null;
-  stopError: string | null;
-  popoutError: string | null;
-};
+import {
+  MIN_AUTOMATIC_REFRESH_INTERVAL_MS,
+  REALTIME_DEBOUNCE_MS,
+  REFRESH_TIMEOUT_MS,
+  TIMEOUT_MESSAGE,
+  applyServerSnapshot,
+  resultSignature,
+  toInitialState,
+  type ProviderState,
+} from "./active-timer-reducer";
 
 type QuickNotesContextValue = QuickNotesController & {
   popoutSupported: boolean;
@@ -112,89 +107,6 @@ export function useActiveTimer() {
  */
 export function useOptionalActiveTimer() {
   return useContext(ActiveTimerContext);
-}
-
-function toInitialState(result: ActiveTimerReadResult): ProviderState {
-  if (result.ok) {
-    return {
-      session: result.session,
-      phase: "synced",
-      message: null,
-      syncedAt: result.syncedAt,
-      stopPendingSessionId: null,
-      stopError: null,
-      popoutError: null,
-    };
-  }
-
-  return {
-    session: null,
-    phase: result.reason === "unauthenticated" ? "unauthenticated" : "stale",
-    message: result.message,
-    syncedAt: null,
-    stopPendingSessionId: null,
-    stopError: null,
-    popoutError: null,
-  };
-}
-
-function resultSignature(result: ActiveTimerReadResult) {
-  return result.ok
-    ? `ok:${result.session?.sessionId ?? "none"}:${result.session?.startedAt ?? ""}:${result.syncedAt}`
-    : `error:${result.reason}:${result.message}`;
-}
-
-/**
- * Apply a newer server-rendered snapshot without discarding local operation
- * state (an in-flight stop, popout ownership or a popout error).
- */
-function applyServerSnapshot(
-  previous: ProviderState,
-  result: ActiveTimerReadResult,
-): ProviderState {
-  if (result.ok) {
-    const incomingSyncedAt = Date.parse(result.syncedAt);
-    const currentSyncedAt = previous.syncedAt
-      ? Date.parse(previous.syncedAt)
-      : Number.NaN;
-    if (
-      Number.isFinite(incomingSyncedAt) &&
-      Number.isFinite(currentSyncedAt) &&
-      incomingSyncedAt < currentSyncedAt
-    ) {
-      // A router.refresh started before a stop can commit after it. Never let
-      // an older server snapshot resurrect a session already confirmed stopped.
-      return previous;
-    }
-
-    return {
-      ...previous,
-      session: result.session,
-      phase: "synced",
-      message: null,
-      syncedAt: result.syncedAt,
-      stopError:
-        previous.session?.sessionId === result.session?.sessionId
-          ? previous.stopError
-          : null,
-    };
-  }
-
-  if (result.reason === "unauthenticated") {
-    return {
-      ...previous,
-      session: null,
-      phase: "unauthenticated",
-      message: result.message,
-      stopPendingSessionId: null,
-    };
-  }
-
-  return {
-    ...previous,
-    phase: previous.phase === "unauthenticated" ? previous.phase : "stale",
-    message: result.message,
-  };
 }
 
 type ActiveTimerProviderProps = {
