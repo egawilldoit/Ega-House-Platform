@@ -305,6 +305,8 @@ function applyTaskQuery(
 }
 
 export class SupabaseTasksRepository implements TasksRepository {
+  private archivedAncestorScope: Promise<RepositoryResult<ArchivedAncestorScope>> | null = null;
+
   constructor(private readonly supabase: SupabaseClient) {}
 
   /**
@@ -316,20 +318,16 @@ export class SupabaseTasksRepository implements TasksRepository {
     query: TaskQuery,
   ): Promise<RepositoryResult<ArchivedAncestorScope>> {
     if (query.includeArchived) return { ok: true, value: EMPTY_ANCESTRY };
-    return loadArchivedAncestorScope(this.supabase, actor.userId);
+    this.archivedAncestorScope ??= loadArchivedAncestorScope(this.supabase, actor.userId);
+    return this.archivedAncestorScope;
   }
 
   async getScope(actor: AuthenticatedActor): Promise<RepositoryResult<TaskScopeRecord>> {
-    const projects = await this.supabase
-      .from("projects")
-      .select("id")
-      .eq("owner_user_id", actor.userId);
+    const [projects, goals] = await Promise.all([
+      this.supabase.from("projects").select("id").eq("owner_user_id", actor.userId),
+      this.supabase.from("goals").select("id,project_id").eq("owner_user_id", actor.userId),
+    ]);
     if (projects.error) return failure(projects.error);
-
-    const goals = await this.supabase
-      .from("goals")
-      .select("id,project_id")
-      .eq("owner_user_id", actor.userId);
     if (goals.error) return failure(goals.error);
 
     return {

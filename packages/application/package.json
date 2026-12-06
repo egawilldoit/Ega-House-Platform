@@ -85,5 +85,6 @@
   "dependencies": {
     "@ega/contracts": "0.1.0",
     "@ega/domain": "0.1.0"
-  }
+  },
+  "sideEffects": false
 }

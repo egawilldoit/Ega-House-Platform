@@ -12,7 +12,7 @@ import {
 import { reconcileTimerSurface } from "@/lib/timer/reconcile-action";
 import type { TimerReconcileSurface } from "@/lib/timer/reconcile-contract";
 
-const MIN_AUTOMATIC_ATTEMPT_INTERVAL_MS = 1000;
+const MIN_AUTOMATIC_ATTEMPT_INTERVAL_MS = 30_000;
 const RECONCILE_TIMEOUT_MS = 10_000;
 
 const OFFLINE_MESSAGE =
@@ -95,6 +95,10 @@ export function TimerSyncStatus({ surface, ownerUserId }: TimerSyncStatusProps) 
   const inFlightRef = useRef(false);
   const requestSequenceRef = useRef(0);
   const lastAutomaticAttemptAtRef = useRef<number | null>(null);
+  const phaseRef = useRef<SyncPhase>(currentState.phase);
+  useEffect(() => {
+    phaseRef.current = currentState.phase;
+  }, [currentState.phase]);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearPendingTimeout = useCallback(() => {
@@ -148,7 +152,11 @@ export function TimerSyncStatus({ surface, ownerUserId }: TimerSyncStatusProps) 
       requestSequenceRef.current = requestSequence;
 
       clearPendingTimeout();
-      patchState({ phase: "checking", message: null });
+      // Only show the checking banner on explicit Retry or recovery from a
+      // non-synced state; silent focus checks never flash a yellow banner.
+      if (options?.force || phaseRef.current !== "synced") {
+        patchState({ phase: "checking", message: null });
+      }
 
       timeoutRef.current = setTimeout(() => {
         if (!mountedRef.current || requestSequenceRef.current !== requestSequence) {
@@ -235,7 +243,7 @@ export function TimerSyncStatus({ surface, ownerUserId }: TimerSyncStatusProps) 
 
   useEffect(() => {
     const handleOnline = () => {
-      void reconcile();
+      void reconcile({ force: true });
     };
     const handleFocus = () => {
       void reconcile();
