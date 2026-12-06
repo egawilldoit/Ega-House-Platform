@@ -743,6 +743,13 @@ export function filterWorkDrilldownRows(
       include = splitIntervalByLocalDay(window.timezone, clipStart, clipEnd).some(
         (part) => part.dayKey === drilldown.localDate,
       );
+    } else if (drilldown.kind === "week") {
+      const clipStart = Math.max(interval.startMs, windowStartMs);
+      const clipEnd = Math.min(interval.endMs, windowEndMs);
+      const weekEndExclusive = addDaysToIsoDate(drilldown.weekStart, 7);
+      include = splitIntervalByLocalDay(window.timezone, clipStart, clipEnd).some(
+        (part) => part.dayKey >= drilldown.weekStart && part.dayKey < weekEndExclusive,
+      );
     } else if (drilldown.kind === "heatmapCell") {
       const clipStart = Math.max(interval.startMs, windowStartMs);
       const clipEnd = Math.min(interval.endMs, windowEndMs);

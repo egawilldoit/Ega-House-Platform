@@ -200,3 +200,12 @@ test("listWorkDrilldownSlice filters heatmap cells by local hour", async () => {
     assert.deepEqual(result.value.rows.map((r) => r.id), ["s1"]);
   }
 });
+
+
+test("candidate cap signals possible additional matches even when the filtered slice is empty", async () => {
+  const fake = new FakeSupabase({ task_sessions: { data: Array.from({ length: 2001 }, (_, i) => ({ ...SESSION_ROWS[0], id: String(i) })), error: null } });
+  const result = await repo(fake).listWorkDrilldownSlice(ACTOR, { window: QUERY, drilldown: { kind: "day", localDate: "2026-06-14" }, limit: 50 });
+  assert.equal(result.ok, true);
+  if (result.ok) { assert.equal(result.value.rows.length, 0); assert.equal(result.value.hasMore, true); }
+  assert.ok(fake.calls.find((c) => c.table === "task_sessions")?.steps.includes("limit:2001"));
+});
