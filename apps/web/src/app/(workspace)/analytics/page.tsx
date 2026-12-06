@@ -1,4 +1,15 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { createAuthenticatedActor } from "@ega/application";
+import { loadWorkAnalyticsReport } from "@ega/application/analytics/work-report";
+import { SupabaseTimeContextRepository } from "@ega/data-access";
+import { SupabaseWorkAnalyticsRepository } from "@ega/data-access/analytics/work-adapter";
+import { getCurrentUser } from "@/lib/services/auth-service";
+import { getWebTimeContext } from "@/lib/services/time-context-service";
+import { getWebUserPreferencesState } from "@/lib/services/user-preferences-service";
+import { createClient } from "@/lib/supabase/server";
+import { WorkAnalyticsView } from "./_components/work-analytics-view";
+import { normalizeWorkRange } from "./_components/analytics-controls";
 
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
 import { AnalyticsHeader } from "./_components/analytics-header";
@@ -12,7 +23,6 @@ import { BarTrendChart } from "./_components/charts/BarTrendChart";
 import { CapComparisonBars } from "./_components/charts/CapComparisonBars";
 import { LineAreaChart } from "./_components/charts/LineAreaChart";
 import { ProportionalStrip } from "./_components/charts/ProportionalStrip";
-import { TimingHeatmap } from "./_components/charts/TimingHeatmap";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -29,31 +39,30 @@ export default async function AnalyticsPage({
     actor?: string | string[];
   }>;
 }) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login?next=/analytics");
   const resolved = await searchParams;
   const tab = normalizeAnalyticsTab(resolved.tab);
   const mode = normalizeMoneyMode(resolved.mode);
   const range = normalizeAnalyticsRange(tab, mode, resolved.range);
   const actor = normalizeWorkActor(resolved.actor);
 
+  let report: Awaited<ReturnType<typeof loadWorkAnalyticsReport>> | null = null;
+  if (tab === "work") {
+    try {
+      const [client, preferences, time] = await Promise.all([createClient(), getWebUserPreferencesState(), getWebTimeContext()]);
+      report = await loadWorkAnalyticsReport(new SupabaseWorkAnalyticsRepository(client), new SupabaseTimeContextRepository(client), createAuthenticatedActor(user.id), { range: normalizeWorkRange(resolved.range), actor, timezone: time.timezone, personalOperations: preferences.preferences.personalOperations });
+    } catch {
+      report = null;
+    }
+  }
+
   return (
     <>
       <WorkspacePageHeader title="Analytics" description="Work and money charts." />
       <AnalyticsHeader tab={tab} range={range} mode={mode} actor={actor} />
       {tab === "work" ? (
-        <section
-          aria-label="Work analytics"
-          data-range={range}
-          data-actor={actor}
-          className="mt-2 flex flex-col gap-6"
-        >
-          <p className="text-sm text-[#71717A]">
-            No work analytics data is wired into this shell yet. Charts will populate this
-            panel once the work report lands.
-          </p>
-          <BarTrendChart data={[]} ariaLabel="Focus hours by day" />
-          <TimingHeatmap cells={[]} ariaLabel="Focus timing by hour and day" />
-          <LineAreaChart data={[]} ariaLabel="Focus pace trend" />
-        </section>
+        report?.ok ? <WorkAnalyticsView report={report.data} /> : <section role="alert" className="mt-4 border border-[#E8E8EB] p-4">Unable to load work analytics right now.</section>
       ) : (
         <section
           aria-label="Money analytics"

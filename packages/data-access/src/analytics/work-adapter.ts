@@ -233,7 +233,7 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
       sessionQuery = sessionQuery.eq("actor_kind", "owner");
     }
     const [sessionsRes, tasksRes, refsRes] = await Promise.all([
-      sessionQuery.limit(DRILLDOWN_FETCH_LIMIT),
+      sessionQuery.limit(DRILLDOWN_FETCH_LIMIT + 1),
       this.fetchTasks(actor, WORK_TASKS_LIMIT),
       this.fetchReferences(actor),
     ]);
@@ -243,8 +243,10 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
 
     const now = new Date(query.window.nowIso);
     const window = resolveWorkWindow(query.window.range, query.window.actor, query.window.timezone, now);
+    const rawRows = (sessionsRes.data ?? []) as unknown as Row[];
+    const candidatesTruncated = rawRows.length > DRILLDOWN_FETCH_LIMIT;
     const data: WorkAnalyticsData = {
-      sessions: ((sessionsRes.data ?? []) as unknown as Row[]).map(mapSession),
+      sessions: rawRows.slice(0, DRILLDOWN_FETCH_LIMIT).map(mapSession),
       tasks: tasksRes.value,
       statusEvents: [],
       workBlocks: [],
@@ -255,6 +257,6 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
     };
     const filtered = filterWorkDrilldownRows(data, window, query);
     const limit = Math.max(1, Math.min(500, Math.floor(query.limit) || 1));
-    return { ok: true, value: { rows: filtered.rows, hasMore: filtered.hasMore, limit } };
+    return { ok: true, value: { rows: filtered.rows, hasMore: filtered.hasMore || candidatesTruncated, limit } };
   }
 }

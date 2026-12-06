@@ -6,6 +6,8 @@ import { DEFAULT_PERSONAL_OPERATIONS } from "@ega/domain";
 import type { WorkAnalyticsData, WorkSessionRow } from "../src/analytics/ports";
 import {
   buildWorkAnalyticsReport,
+  filterWorkDrilldownRows,
+  workWindowQuery,
   resolveWorkWindow,
 } from "../src/analytics/work-report";
 
@@ -254,4 +256,17 @@ test("performance budget: 5000 sessions single-pass", () => {
     elapsedWithTargetsMs < 2000,
     `5000 sessions with targets took ${elapsedWithTargetsMs.toFixed(1)}ms (budget 2000ms)`,
   );
+});
+
+
+test("week drilldown includes all seven local days and excludes adjacent days", () => {
+  const window = resolveWorkWindow("30d", "owner", "UTC", NOW);
+  const sessions = Array.from({ length: 9 }, (_, i) => {
+    const day = String(i + 7).padStart(2, "0");
+    return closed(day, `2026-06-${day}T09:00:00.000Z`, `2026-06-${day}T10:00:00.000Z`);
+  });
+  const result = filterWorkDrilldownRows(baseData({ sessions }), window, {
+    window: workWindowQuery(window, NOW.toISOString()), drilldown: { kind: "week", weekStart: "2026-06-08" }, limit: 50,
+  });
+  assert.deepEqual(result.rows.map((row) => row.id), ["14", "13", "12", "11", "10", "09", "08"]);
 });

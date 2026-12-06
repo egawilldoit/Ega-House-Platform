@@ -113,6 +113,7 @@ export type WorkAnalyticsData = Readonly<{
 
 export type WorkDrilldownQuery =
   | Readonly<{ kind: "day"; localDate: string }>
+  | Readonly<{ kind: "week"; weekStart: string }>
   | Readonly<{ kind: "heatmapCell"; dayOfWeek: number; hour: number }>
   | Readonly<{ kind: "project" | "goal" | "area"; id: string }>;
 
