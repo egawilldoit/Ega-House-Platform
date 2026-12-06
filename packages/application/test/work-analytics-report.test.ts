@@ -129,11 +129,11 @@ test("allocation breakdowns, blocks adherence, estimates, completions, checkins"
       closed("s2", "2026-06-15T09:00:00.000Z", "2026-06-15T09:30:00.000Z", { taskId: "t2" }),
     ],
     tasks: [
-      { id: "t1", title: "One", projectId: "p1", goalId: "g1", estimateMinutes: 30, status: "completed", blockedReason: null, dueDate: "2026-06-14", createdAtIso: "2026-06-01T08:00:00.000Z" },
-      { id: "t2", title: "Two", projectId: "p1", goalId: null, estimateMinutes: 60, status: "blocked", blockedReason: "waiting", dueDate: "2026-06-10", createdAtIso: "2026-06-02T08:00:00.000Z" },
+      { id: "t1", title: "One", projectId: "p1", goalId: "g1", estimateMinutes: 30, status: "done", blockedReason: null, dueDate: "2026-06-14", createdAtIso: "2026-06-01T08:00:00.000Z", archivedAtIso: null },
+      { id: "t2", title: "Two", projectId: "p1", goalId: null, estimateMinutes: 60, status: "blocked", blockedReason: "waiting", dueDate: "2026-06-10", createdAtIso: "2026-06-02T08:00:00.000Z", archivedAtIso: null },
     ],
     statusEvents: [
-      { taskId: "t1", toStatus: "completed", occurredAtIso: "2026-06-14T10:00:00.000Z" },
+      { taskId: "t1", toStatus: "done", occurredAtIso: "2026-06-14T10:00:00.000Z" },
       { taskId: "t2", toStatus: "completed", occurredAtIso: "2026-06-16T10:00:00.000Z" }, // outside window (June 16 local? window ends Jun 16 00:00Z) -> excluded
     ],
     workBlocks: [
@@ -177,6 +177,43 @@ test("allocation breakdowns, blocks adherence, estimates, completions, checkins"
   assert.equal(report.throughput.checkins.averagePersonalMinutes, 30);
 });
 
+test("completion counts include deleted-task (taskId null) events alongside named tasks", () => {
+  const window = resolveWorkWindow("30d", "owner", "UTC", NOW);
+  const data = baseData({
+    tasks: [
+      { id: "t1", title: "One", projectId: null, goalId: null, estimateMinutes: null, status: "done", blockedReason: null, dueDate: null, createdAtIso: "2026-06-01T08:00:00.000Z", archivedAtIso: null },
+    ],
+    statusEvents: [
+      { taskId: "t1", toStatus: "done", occurredAtIso: "2026-06-14T10:00:00.000Z" },
+      { taskId: null, toStatus: "completed", occurredAtIso: "2026-06-14T11:00:00.000Z" },
+      { taskId: "t1", toStatus: "done", occurredAtIso: "2026-06-14T12:00:00.000Z" }, // duplicate task event dedupes
+    ],
+  });
+  const report = buildWorkAnalyticsReport(data, window, { now: NOW });
+  // 1 distinct named task + 1 null-task (deleted) completion = 2.
+  assert.equal(report.throughput.tasksCompleted, 2);
+});
+
+test("blocked count excludes done, canceled, and archived tasks", () => {
+  const window = resolveWorkWindow("30d", "owner", "UTC", NOW);
+  const task = (id: string, status: string, archivedAtIso: string | null) => ({
+    id, title: id, projectId: null, goalId: null, estimateMinutes: null,
+    status, blockedReason: "stuck", dueDate: null,
+    createdAtIso: "2026-06-01T08:00:00.000Z", archivedAtIso,
+  });
+  const data = baseData({
+    tasks: [
+      task("open-blocked", "todo", null),
+      task("done-blocked", "done", null),
+      task("completed-blocked", "completed", null),
+      task("canceled-blocked", "canceled", null),
+      task("archived-blocked", "todo", "2026-06-10T00:00:00.000Z"),
+    ],
+  });
+  const report = buildWorkAnalyticsReport(data, window, { now: NOW });
+  assert.equal(report.throughput.blockedTaskCount, 1);
+});
+
 test("work-target pace reuses personal operations targets", () => {
   const days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
   const targets = Object.fromEntries(days.map((d) => [d, { work: 60, jobSearch: 0 }])) as typeof DEFAULT_PERSONAL_OPERATIONS.targets;
@@ -203,4 +240,18 @@ test("performance budget: 5000 sessions single-pass", () => {
   const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
   assert.equal(report.focus.sessionCount, 5000);
   assert.ok(elapsedMs < 2000, `5000 sessions took ${elapsedMs.toFixed(1)}ms (budget 2000ms)`);
+
+  // With personalOperations supplied, weekday-target resolution must stay
+  // O(1) in the schedule (no redundant O(N) session rescan).
+  const startedWithTargets = process.hrtime.bigint();
+  const withTargets = buildWorkAnalyticsReport(baseData({ sessions }), window, {
+    now: NOW,
+    personalOperations: DEFAULT_PERSONAL_OPERATIONS,
+  });
+  const elapsedWithTargetsMs = Number(process.hrtime.bigint() - startedWithTargets) / 1e6;
+  assert.equal(withTargets.focus.sessionCount, 5000);
+  assert.ok(
+    elapsedWithTargetsMs < 2000,
+    `5000 sessions with targets took ${elapsedWithTargetsMs.toFixed(1)}ms (budget 2000ms)`,
+  );
 });

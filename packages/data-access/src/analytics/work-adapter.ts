@@ -70,6 +70,7 @@ function mapTask(row: Row): WorkTaskRow {
     blockedReason: strOrNull(row.blocked_reason),
     dueDate: strOrNull(row.due_date),
     createdAtIso: String(row.created_at ?? ""),
+    archivedAtIso: strOrNull(row.archived_at),
   };
 }
 
@@ -79,7 +80,7 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
   private async fetchTasks(actor: AuthenticatedActor, limit: number): Promise<RepositoryResult<WorkTaskRow[]>> {
     const result = await this.supabase
       .from("tasks")
-      .select("id, title, project_id, goal_id, estimate_minutes, status, blocked_reason, due_date, created_at")
+      .select("id, title, project_id, goal_id, estimate_minutes, status, blocked_reason, due_date, created_at, archived_at")
       .eq("owner_user_id", actor.userId)
       .order("created_at", { ascending: false })
       .limit(limit);
@@ -144,43 +145,41 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
     if (query.actor === "owner") {
       sessionQuery = sessionQuery.eq("actor_kind", "owner");
     }
-    const sessionsRes = await sessionQuery.limit(WORK_SESSIONS_LIMIT);
+    // All six reads are independent: run them concurrently.
+    const [sessionsRes, tasksRes, eventsRes, blocksRes, checkinsRes, refsRes] = await Promise.all([
+      sessionQuery.limit(WORK_SESSIONS_LIMIT),
+      this.fetchTasks(actor, WORK_TASKS_LIMIT),
+      this.supabase
+        .from("task_status_events")
+        .select("task_id, to_status, occurred_at")
+        .eq("owner_user_id", actor.userId)
+        .in("to_status", ["done", "complete", "completed"])
+        .gte("occurred_at", query.previousStartUtcIso)
+        .lt("occurred_at", query.endUtcIso)
+        .order("occurred_at", { ascending: true })
+        .limit(WORK_EVENTS_LIMIT),
+      this.supabase
+        .from("daily_work_blocks")
+        .select("id, local_date, kind, status, budget_minutes")
+        .eq("owner_user_id", actor.userId)
+        .eq("kind", "core")
+        .gte("local_date", query.startDate)
+        .lt("local_date", query.endDateExclusive)
+        .limit(WORK_BLOCKS_LIMIT),
+      this.supabase
+        .from("daily_checkins")
+        .select("local_date, overtime_minutes, overtime_reason, personal_minutes")
+        .eq("owner_user_id", actor.userId)
+        .gte("local_date", query.startDate)
+        .lt("local_date", query.endDateExclusive)
+        .limit(WORK_CHECKINS_LIMIT),
+      this.fetchReferences(actor),
+    ]);
     if (sessionsRes.error) return { ok: false, error: sanitizeSupabaseError(sessionsRes.error) };
-
-    const tasksRes = await this.fetchTasks(actor, WORK_TASKS_LIMIT);
     if (!tasksRes.ok) return tasksRes;
-
-    const eventsRes = await this.supabase
-      .from("task_status_events")
-      .select("task_id, to_status, occurred_at")
-      .eq("owner_user_id", actor.userId)
-      .eq("to_status", "completed")
-      .gte("occurred_at", query.previousStartUtcIso)
-      .lt("occurred_at", query.endUtcIso)
-      .order("occurred_at", { ascending: true })
-      .limit(WORK_EVENTS_LIMIT);
     if (eventsRes.error) return { ok: false, error: sanitizeSupabaseError(eventsRes.error) };
-
-    const blocksRes = await this.supabase
-      .from("daily_work_blocks")
-      .select("id, local_date, kind, status, budget_minutes")
-      .eq("owner_user_id", actor.userId)
-      .eq("kind", "core")
-      .gte("local_date", query.startDate)
-      .lt("local_date", query.endDateExclusive)
-      .limit(WORK_BLOCKS_LIMIT);
     if (blocksRes.error) return { ok: false, error: sanitizeSupabaseError(blocksRes.error) };
-
-    const checkinsRes = await this.supabase
-      .from("daily_checkins")
-      .select("local_date, overtime_minutes, overtime_reason, personal_minutes")
-      .eq("owner_user_id", actor.userId)
-      .gte("local_date", query.startDate)
-      .lt("local_date", query.endDateExclusive)
-      .limit(WORK_CHECKINS_LIMIT);
     if (checkinsRes.error) return { ok: false, error: sanitizeSupabaseError(checkinsRes.error) };
-
-    const refsRes = await this.fetchReferences(actor);
     if (!refsRes.ok) return refsRes;
 
     return {
@@ -233,12 +232,13 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
     if (query.window.actor === "owner") {
       sessionQuery = sessionQuery.eq("actor_kind", "owner");
     }
-    const sessionsRes = await sessionQuery.limit(DRILLDOWN_FETCH_LIMIT);
+    const [sessionsRes, tasksRes, refsRes] = await Promise.all([
+      sessionQuery.limit(DRILLDOWN_FETCH_LIMIT),
+      this.fetchTasks(actor, WORK_TASKS_LIMIT),
+      this.fetchReferences(actor),
+    ]);
     if (sessionsRes.error) return { ok: false, error: sanitizeSupabaseError(sessionsRes.error) };
-
-    const tasksRes = await this.fetchTasks(actor, WORK_TASKS_LIMIT);
     if (!tasksRes.ok) return tasksRes;
-    const refsRes = await this.fetchReferences(actor);
     if (!refsRes.ok) return refsRes;
 
     const now = new Date(query.window.nowIso);

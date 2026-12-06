@@ -65,6 +65,7 @@ export type WorkTaskRow = Readonly<{
   blockedReason: string | null;
   dueDate: string | null;
   createdAtIso: string;
+  archivedAtIso: string | null;
 }>;
 
 export type WorkStatusEventRow = Readonly<{
@@ -99,7 +100,8 @@ export type WorkReferenceRow = Readonly<{
 export type WorkAnalyticsData = Readonly<{
   sessions: readonly WorkSessionRow[];
   tasks: readonly WorkTaskRow[];
-  /** Completion events (`toStatus === "completed"`) in [previousStart, end). */
+  /** Canonical done-transition events (`done` / `complete` / `completed`, per
+   *  `task_status_is_done` / `isTaskCompletedStatus`) in [previousStart, end). */
   statusEvents: readonly WorkStatusEventRow[];
   /** `kind === "core"` blocks whose localDate is inside the active window. */
   workBlocks: readonly WorkBlockRow[];

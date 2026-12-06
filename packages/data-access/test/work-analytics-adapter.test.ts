@@ -14,37 +14,61 @@ type QueryResult = {
   error: { code?: string; message?: string } | null;
 };
 
-/** Minimal chainable fake recording steps per table, queued results in order. */
-class FakeSupabase {
-  public calls: Array<{ table: string; steps: string[] }> = [];
-  private current: { table: string; steps: string[] } | null = null;
+type Call = { table: string; steps: string[] };
 
-  constructor(private readonly results: QueryResult[]) {}
+/**
+ * Minimal chainable fake. Each `from(table)` returns an independent query
+ * object bound to that table, so parallel (Promise.all) reads resolve
+ * deterministically by table name rather than call order.
+ */
+class FakeQuery {
+  constructor(
+    private readonly fake: FakeSupabase,
+    private readonly entry: Call,
+  ) {}
 
-  from(table: string) {
-    const entry = { table, steps: [] as string[] };
-    this.calls.push(entry);
-    this.current = entry;
-    return this as unknown as SupabaseClient;
-  }
-
-  select(columns: string) { this.current?.steps.push(`select:${columns}`); return this; }
-  eq(column: string, value: unknown) { this.current?.steps.push(`eq:${column}=${String(value)}`); return this; }
-  lt(column: string, value: unknown) { this.current?.steps.push(`lt:${column}=${String(value)}`); return this; }
-  gte(column: string, value: unknown) { this.current?.steps.push(`gte:${column}=${String(value)}`); return this; }
-  or(value: string) { this.current?.steps.push(`or:${value}`); return this; }
-  order(column: string, opts?: { ascending: boolean }) {
-    this.current?.steps.push(`order:${column}:${String(opts?.ascending)}`);
+  select(columns: string) { this.entry.steps.push(`select:${columns}`); return this; }
+  eq(column: string, value: unknown) { this.entry.steps.push(`eq:${column}=${String(value)}`); return this; }
+  lt(column: string, value: unknown) { this.entry.steps.push(`lt:${column}=${String(value)}`); return this; }
+  gte(column: string, value: unknown) { this.entry.steps.push(`gte:${column}=${String(value)}`); return this; }
+  in(column: string, values: readonly unknown[]) {
+    this.entry.steps.push(`in:${column}=${values.map(String).join(",")}`);
     return this;
   }
-  limit(n: number) { this.current?.steps.push(`limit:${n}`); return this; }
+  or(value: string) { this.entry.steps.push(`or:${value}`); return this; }
+  order(column: string, opts?: { ascending: boolean }) {
+    this.entry.steps.push(`order:${column}:${String(opts?.ascending)}`);
+    return this;
+  }
+  limit(n: number) { this.entry.steps.push(`limit:${n}`); return this; }
   then<TResult1, TResult2>(
     onfulfilled?: ((value: QueryResult) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
   ): Promise<TResult1 | TResult2> {
-    const result = this.results.shift();
-    if (!result) throw new Error("No queued result for work analytics query");
-    return Promise.resolve(result).then(onfulfilled, onrejected);
+    return Promise.resolve(this.fake.nextResult(this.entry.table)).then(onfulfilled, onrejected);
+  }
+}
+
+class FakeSupabase {
+  public calls: Call[] = [];
+  private readonly byTable: Map<string, QueryResult[]>;
+
+  constructor(resultsByTable: Record<string, QueryResult> = {}) {
+    this.byTable = new Map(
+      Object.entries(resultsByTable).map(([table, result]) => [table, [result]]),
+    );
+  }
+
+  nextResult(table: string): QueryResult {
+    const queue = this.byTable.get(table);
+    if (queue && queue.length > 0) return queue.shift()!;
+    return { data: [], error: null };
+  }
+
+  from(table: string) {
+    const entry: Call = { table, steps: [] };
+    this.calls.push(entry);
+    return new FakeQuery(this, entry) as unknown as SupabaseClient;
   }
 }
 
@@ -64,19 +88,8 @@ const QUERY: WorkAnalyticsQuery = {
   nowIso: "2026-06-15T12:00:00.000Z",
 };
 
-const emptyQueue: QueryResult[] = [
-  { data: [], error: null }, // sessions
-  { data: [], error: null }, // tasks
-  { data: [], error: null }, // events
-  { data: [], error: null }, // blocks
-  { data: [], error: null }, // checkins
-  { data: [], error: null }, // projects
-  { data: [], error: null }, // goals
-  { data: [], error: null }, // areas
-];
-
 test("listWorkAnalyticsData owner-scopes every table and bounds sessions by the window index range", async () => {
-  const fake = new FakeSupabase([...emptyQueue]);
+  const fake = new FakeSupabase();
   const result = await repo(fake).listWorkAnalyticsData(ACTOR, QUERY);
   assert.equal(result.ok, true);
   assert.equal(fake.calls.length, 8);
@@ -92,23 +105,34 @@ test("listWorkAnalyticsData owner-scopes every table and bounds sessions by the 
   assert.ok(sessions?.steps.includes("eq:actor_kind=owner"));
   assert.ok(sessions?.steps.includes("limit:5000"));
   const events = fake.calls.find((c) => c.table === "task_status_events");
-  assert.ok(events?.steps.includes("eq:to_status=completed"));
+  assert.ok(events?.steps.includes("in:to_status=done,complete,completed"), events?.steps.join(","));
   const blocks = fake.calls.find((c) => c.table === "daily_work_blocks");
   assert.ok(blocks?.steps.includes("eq:kind=core"));
+  const tasks = fake.calls.find((c) => c.table === "tasks");
+  assert.ok(tasks?.steps.some((s) => s.startsWith("select:") && s.includes("archived_at")), tasks?.steps.join(","));
 });
 
 test("actor=all omits the actor_kind filter", async () => {
-  const fake = new FakeSupabase([...emptyQueue]);
+  const fake = new FakeSupabase();
   await repo(fake).listWorkAnalyticsData(ACTOR, { ...QUERY, actor: "all" });
   const sessions = fake.calls.find((c) => c.table === "task_sessions");
   assert.equal(sessions?.steps.some((s) => s.startsWith("eq:actor_kind=")), false);
 });
 
 test("query failures propagate as structured errors, never fake zero totals", async () => {
-  const fake = new FakeSupabase([{ data: null, error: { code: "42501", message: "permission denied" } }]);
-  const result = await repo(fake).listWorkAnalyticsData(ACTOR, QUERY);
+  const sessionsFail = new FakeSupabase({
+    task_sessions: { data: null, error: { code: "42501", message: "permission denied" } },
+  });
+  const result = await repo(sessionsFail).listWorkAnalyticsData(ACTOR, QUERY);
   assert.equal(result.ok, false);
   if (!result.ok) assert.ok(result.error.code);
+
+  // A failure in any single parallel read (not just sessions) propagates.
+  const tasksFail = new FakeSupabase({
+    tasks: { data: null, error: { code: "XX000", message: "boom" } },
+  });
+  const tasksResult = await repo(tasksFail).listWorkAnalyticsData(ACTOR, QUERY);
+  assert.equal(tasksResult.ok, false);
 });
 
 const SESSION_ROWS = [
@@ -124,14 +148,17 @@ const SESSION_ROWS = [
   },
 ];
 
-function drilldownQueue(): QueryResult[] {
-  return [
-    { data: SESSION_ROWS, error: null }, // sessions
-    { data: [{ id: "t1", title: "Task One", project_id: "p1", goal_id: null, estimate_minutes: null, status: "todo", blocked_reason: null, due_date: null, created_at: "2026-06-01T00:00:00.000Z" }], error: null }, // tasks
-    { data: [{ id: "p1", name: "Alpha", area_id: null }], error: null }, // projects
-    { data: [], error: null }, // goals
-    { data: [], error: null }, // areas
-  ];
+function drilldownFake(): FakeSupabase {
+  return new FakeSupabase({
+    task_sessions: { data: SESSION_ROWS, error: null },
+    tasks: {
+      data: [{ id: "t1", title: "Task One", project_id: "p1", goal_id: null, estimate_minutes: null, status: "todo", blocked_reason: null, due_date: null, created_at: "2026-06-01T00:00:00.000Z", archived_at: null }],
+      error: null,
+    },
+    projects: { data: [{ id: "p1", name: "Alpha", area_id: null }], error: null },
+    goals: { data: [], error: null },
+    areas: { data: [], error: null },
+  });
 }
 
 test("listWorkDrilldownSlice returns bounded day slice with hasMore", async () => {
@@ -140,7 +167,7 @@ test("listWorkDrilldownSlice returns bounded day slice with hasMore", async () =
     drilldown: { kind: "day", localDate: "2026-06-15" },
     limit: 1,
   };
-  const limited = await repo(new FakeSupabase(drilldownQueue())).listWorkDrilldownSlice(ACTOR, query);
+  const limited = await repo(drilldownFake()).listWorkDrilldownSlice(ACTOR, query);
   assert.equal(limited.ok, true);
   if (limited.ok) {
     assert.equal(limited.value.rows.length, 1);
@@ -149,7 +176,7 @@ test("listWorkDrilldownSlice returns bounded day slice with hasMore", async () =
     assert.equal(limited.value.rows[0]?.projectLabel, "Alpha");
   }
 
-  const full = await repo(new FakeSupabase(drilldownQueue())).listWorkDrilldownSlice(ACTOR, {
+  const full = await repo(drilldownFake()).listWorkDrilldownSlice(ACTOR, {
     ...query,
     limit: 50,
   });
@@ -166,7 +193,7 @@ test("listWorkDrilldownSlice filters heatmap cells by local hour", async () => {
     drilldown: { kind: "heatmapCell", dayOfWeek: 0, hour: 9 },
     limit: 50,
   };
-  const result = await repo(new FakeSupabase(drilldownQueue())).listWorkDrilldownSlice(ACTOR, query);
+  const result = await repo(drilldownFake()).listWorkDrilldownSlice(ACTOR, query);
   assert.equal(result.ok, true);
   if (result.ok) {
     // 2026-06-15 is a Monday; s1 runs 09:00-10:00 UTC, s2 runs 08:00-08:30.

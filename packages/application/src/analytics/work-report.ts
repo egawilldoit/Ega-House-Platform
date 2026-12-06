@@ -5,7 +5,7 @@ import {
   isValidIANATimeZone,
   splitIntervalByLocalDay,
 } from "@ega/domain/time-context";
-import type { PersonalOperations } from "@ega/domain";
+import { isTaskCompletedStatus, type PersonalOperations } from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import {
@@ -383,14 +383,11 @@ export function buildWorkAnalyticsReport(
   if (options.personalOperations) {
     // Canonical weekly pace from work-targets/progress: weekday targets are
     // taken from its computed days so semantics cannot drift.
+    // Weekday targets only: passing no sessions keeps this O(1) in the
+    // schedule size instead of re-scanning every session (the builder's
+    // own single pass below owns session aggregation).
     const progress = calculateWorkTargetProgress({
-      sessions: data.sessions.map((s) => ({
-        id: s.id,
-        task_id: s.taskId,
-        started_at: s.startedAtIso,
-        ended_at: s.endedAtIso,
-        duration_seconds: null,
-      })),
+      sessions: [],
       personalOperations: options.personalOperations,
       jobSearchReference: null,
       timezone: window.timezone,
@@ -547,24 +544,25 @@ export function buildWorkAnalyticsReport(
   }));
 
   const completionCounts = (fromMs: number, toMs: number) => {
-    let count = 0;
     const ids = new Set<string>();
+    let nullTaskCount = 0;
     for (const e of data.statusEvents) {
-      if (e.toStatus !== "completed") continue;
+      if (!isTaskCompletedStatus(e.toStatus)) continue;
       const ms = Date.parse(e.occurredAtIso);
       if (ms >= fromMs && ms < toMs) {
-        count += 1;
+        // Deleted-task events (taskId null) each count; named tasks dedupe.
         if (e.taskId) ids.add(e.taskId);
+        else nullTaskCount += 1;
       }
     }
-    return ids.size > 0 ? ids.size : count;
+    return ids.size + nullTaskCount;
   };
 
   let completedWithDue = 0;
   let onTime = 0;
   const completedTaskIds = new Set<string>();
   for (const e of data.statusEvents) {
-    if (e.toStatus !== "completed" || !e.taskId) continue;
+    if (!isTaskCompletedStatus(e.toStatus) || !e.taskId) continue;
     const ms = Date.parse(e.occurredAtIso);
     if (ms < windowStartMs || ms >= windowEndMs) continue;
     if (completedTaskIds.has(e.taskId)) continue;
@@ -584,7 +582,9 @@ export function buildWorkAnalyticsReport(
 
   const blockedTaskCount = data.tasks.filter(
     (t) =>
-      t.status !== "completed" &&
+      !isTaskCompletedStatus(t.status) &&
+      t.status !== "canceled" &&
+      t.archivedAtIso === null &&
       (t.status === "blocked" || (t.blockedReason !== null && t.blockedReason.trim() !== "")),
   ).length;
 
