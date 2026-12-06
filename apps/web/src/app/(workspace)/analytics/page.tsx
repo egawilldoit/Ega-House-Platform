@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createAuthenticatedActor } from "@ega/application";
+import { loadMoneyAnalyticsReport } from "@ega/application/analytics/money-report";
+import { MONEY_DEFAULT_TIMEZONE } from "@ega/domain/money";
+import { SupabaseMoneyAnalyticsRepository } from "@ega/data-access/analytics/money-adapter";
+import { MoneyAnalyticsView } from "./_components/money-analytics-view";
 import { loadWorkAnalyticsReport } from "@ega/application/analytics/work-report";
 import { SupabaseTimeContextRepository } from "@ega/data-access";
 import { SupabaseWorkAnalyticsRepository } from "@ega/data-access/analytics/work-adapter";
@@ -17,12 +21,9 @@ import {
   normalizeAnalyticsRange,
   normalizeAnalyticsTab,
   normalizeMoneyMode,
+  normalizeMoneyRange,
   normalizeWorkActor,
 } from "./_components/analytics-controls";
-import { BarTrendChart } from "./_components/charts/BarTrendChart";
-import { CapComparisonBars } from "./_components/charts/CapComparisonBars";
-import { LineAreaChart } from "./_components/charts/LineAreaChart";
-import { ProportionalStrip } from "./_components/charts/ProportionalStrip";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -48,12 +49,29 @@ export default async function AnalyticsPage({
   const actor = normalizeWorkActor(resolved.actor);
 
   let report: Awaited<ReturnType<typeof loadWorkAnalyticsReport>> | null = null;
+  let moneyReport: Awaited<ReturnType<typeof loadMoneyAnalyticsReport>> | null = null;
   if (tab === "work") {
     try {
       const [client, preferences, time] = await Promise.all([createClient(), getWebUserPreferencesState(), getWebTimeContext()]);
       report = await loadWorkAnalyticsReport(new SupabaseWorkAnalyticsRepository(client), new SupabaseTimeContextRepository(client), createAuthenticatedActor(user.id), { range: normalizeWorkRange(resolved.range), actor, timezone: time.timezone, personalOperations: preferences.preferences.personalOperations });
     } catch {
       report = null;
+    }
+  } else {
+    try {
+      const [client, time] = await Promise.all([createClient(), getWebTimeContext()]);
+      moneyReport = await loadMoneyAnalyticsReport(
+        new SupabaseMoneyAnalyticsRepository(client),
+        new SupabaseTimeContextRepository(client),
+        createAuthenticatedActor(user.id),
+        {
+          mode,
+          range: normalizeMoneyRange(mode, resolved.range),
+          timezone: time.fallback === "missing_timezone" ? MONEY_DEFAULT_TIMEZONE : time.timezone,
+        },
+      );
+    } catch {
+      moneyReport = null;
     }
   }
 
@@ -64,21 +82,11 @@ export default async function AnalyticsPage({
       {tab === "work" ? (
         report?.ok ? <WorkAnalyticsView report={report.data} /> : <section role="alert" className="mt-4 border border-[#E8E8EB] p-4">Unable to load work analytics right now.</section>
       ) : (
-        <section
-          aria-label="Money analytics"
-          data-mode={mode}
-          data-range={range}
-          className="mt-2 flex flex-col gap-6"
-        >
-          <p className="text-sm text-[#71717A]">
-            No money analytics data is wired into this shell yet. Charts will populate this
-            panel once the money report lands.
-          </p>
-          <BarTrendChart data={[]} ariaLabel="Cashflow by period" />
-          <LineAreaChart data={[]} ariaLabel="Cashflow pace trend" />
-          <CapComparisonBars rows={[]} ariaLabel="Category spending versus budget caps" />
-          <ProportionalStrip segments={[]} ariaLabel="Spending mix" />
-        </section>
+        moneyReport?.ok ? <MoneyAnalyticsView report={moneyReport.data} /> : (
+          <section role="alert" className="mt-4 border border-[#E8E8EB] p-4">
+            Unable to load money analytics right now.
+          </section>
+        )
       )}
     </>
   );
