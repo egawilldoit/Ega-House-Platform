@@ -1,0 +1,168 @@
+"use client";
+
+import type { KeyboardEvent } from "react";
+
+export type BarTrendDatum = {
+  id?: string;
+  label: string;
+  value: number;
+};
+
+export const BAR_TREND_COLORS = {
+  cobalt: "#2F4BFF",
+  tangerine: "#FF6A2B",
+  emerald: "#10B981",
+  gridline: "#E8E8EB",
+} as const;
+
+const WIDTH = 640;
+const HEIGHT = 220;
+const PLOT_LEFT = 8;
+const PLOT_RIGHT = 8;
+const PLOT_TOP = 12;
+const PLOT_BOTTOM = 28;
+
+function defaultFormat(value: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
+}
+
+export function BarTrendChart({
+  data,
+  color = BAR_TREND_COLORS.cobalt,
+  referenceValue,
+  referenceLabel,
+  formatValue = defaultFormat,
+  emptyLabel = "No data for this period.",
+  ariaLabel = "Bar trend chart",
+  onSelect,
+}: {
+  data: readonly BarTrendDatum[];
+  color?: string;
+  referenceValue?: number;
+  referenceLabel?: string;
+  formatValue?: (value: number) => string;
+  emptyLabel?: string;
+  ariaLabel?: string;
+  onSelect?: (datum: BarTrendDatum, index: number) => void;
+}) {
+  if (data.length === 0) {
+    return (
+      <div
+        role="img"
+        aria-label={`${ariaLabel}. ${emptyLabel}`}
+        className="flex items-center justify-center rounded-sm border border-[#E8E8EB] px-4 text-center text-sm text-[#71717A]"
+        style={{ height: HEIGHT }}
+      >
+        {emptyLabel}
+      </div>
+    );
+  }
+
+  const plotWidth = WIDTH - PLOT_LEFT - PLOT_RIGHT;
+  const plotHeight = HEIGHT - PLOT_TOP - PLOT_BOTTOM;
+  const maxValue = Math.max(
+    0,
+    ...data.map((d) => d.value),
+    ...(referenceValue !== undefined ? [referenceValue] : []),
+  );
+  const safeMax = maxValue > 0 ? maxValue : 1;
+  const slot = plotWidth / data.length;
+  const barWidth = Math.max(1, slot * 0.7);
+  const labelStride = Math.max(1, Math.ceil(data.length / 8));
+  const gridValues = [0, 0.25, 0.5, 0.75, 1];
+
+  function handleKeyDown(event: KeyboardEvent<SVGGElement>, datum: BarTrendDatum, index: number) {
+    if (!onSelect) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(datum, index);
+    }
+  }
+
+  return (
+    <svg
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      width="100%"
+      role="img"
+      aria-label={ariaLabel}
+      preserveAspectRatio="none"
+      style={{ display: "block", height: HEIGHT }}
+    >
+      {gridValues.map((ratio) => {
+        const y = PLOT_TOP + plotHeight - ratio * plotHeight;
+        return (
+          <g key={ratio}>
+            <line
+              x1={PLOT_LEFT}
+              x2={WIDTH - PLOT_RIGHT}
+              y1={y}
+              y2={y}
+              stroke={BAR_TREND_COLORS.gridline}
+              strokeWidth={1}
+            />
+            <text
+              x={PLOT_LEFT + 2}
+              y={y - 3}
+              fontSize={9}
+              fill="#71717A"
+              style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
+            >
+              {formatValue(safeMax * ratio)}
+            </text>
+          </g>
+        );
+      })}
+      {referenceValue !== undefined && referenceValue >= 0 ? (
+        <line
+          x1={PLOT_LEFT}
+          x2={WIDTH - PLOT_RIGHT}
+          y={PLOT_TOP + plotHeight - (referenceValue / safeMax) * plotHeight}
+          stroke="#FF6A2B"
+          strokeWidth={1}
+          strokeDasharray="4 3"
+        >
+          <title>{referenceLabel ?? `Reference: ${formatValue(referenceValue)}`}</title>
+        </line>
+      ) : null}
+      {data.map((datum, index) => {
+        const barHeight = Math.max(0, (datum.value / safeMax) * plotHeight);
+        const x = PLOT_LEFT + index * slot + (slot - barWidth) / 2;
+        const y = PLOT_TOP + plotHeight - barHeight;
+        const label = `${datum.label}: ${formatValue(datum.value)}`;
+        return (
+          <g key={datum.id ?? `${datum.label}-${index}`}>
+            <rect
+              x={x}
+              y={y}
+              width={barWidth}
+              height={barHeight}
+              fill={color}
+              rx={1}
+              tabIndex={onSelect ? 0 : undefined}
+              role={onSelect ? "button" : undefined}
+              aria-label={onSelect ? label : undefined}
+              onClick={onSelect ? () => onSelect(datum, index) : undefined}
+              onKeyDown={onSelect ? (event) => handleKeyDown(event, datum, index) : undefined}
+              className={onSelect ? "cursor-pointer focus:outline-none focus:stroke-[#2F4BFF]" : undefined}
+              style={{ cursor: onSelect ? "pointer" : undefined }}
+            >
+              <title>{label}</title>
+            </rect>
+            {index % labelStride === 0 ? (
+              <text
+                x={x + barWidth / 2}
+                y={HEIGHT - 8}
+                textAnchor="middle"
+                fontSize={9}
+                fill="#71717A"
+                style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
+              >
+                {datum.label}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

@@ -1,0 +1,151 @@
+"use client";
+
+import type { KeyboardEvent } from "react";
+
+export type TimingHeatmapCell = {
+  /** 0 = Monday .. 6 = Sunday */
+  dayOfWeek: number;
+  /** 0..23 */
+  hour: number;
+  /** Minutes attributed to this hour-of-week slot. */
+  value: number;
+};
+
+export const TIMING_DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+/**
+ * Deterministic fixed intensity thresholds (minutes). The scale never
+ * rescales against the busiest cell, so a quiet week cannot look "peak".
+ */
+export function getTimingHeatmapLevel(valueMinutes: number): 0 | 1 | 2 | 3 | 4 {
+  if (!(valueMinutes > 0)) return 0;
+  if (valueMinutes <= 30) return 1;
+  if (valueMinutes <= 90) return 2;
+  if (valueMinutes <= 180) return 3;
+  return 4;
+}
+
+const LEVEL_FILLS = [
+  { fill: "#F4F4F5", fillOpacity: 1 },
+  { fill: "#2F4BFF", fillOpacity: 0.18 },
+  { fill: "#2F4BFF", fillOpacity: 0.38 },
+  { fill: "#2F4BFF", fillOpacity: 0.62 },
+  { fill: "#2F4BFF", fillOpacity: 0.9 },
+] as const;
+
+const WIDTH = 640;
+const LABEL_COL = 36;
+const TOP = 20;
+const GAP = 2;
+const CELL_W = (WIDTH - LABEL_COL - GAP * 23) / 24;
+const CELL_H = 18;
+
+function defaultFormat(value: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
+}
+
+export function TimingHeatmap({
+  cells,
+  unitLabel = "minutes",
+  formatValue = defaultFormat,
+  emptyLabel = "No timing data for this period.",
+  ariaLabel = "Hour of day by day of week timing heatmap",
+  onSelect,
+}: {
+  cells: readonly TimingHeatmapCell[];
+  unitLabel?: string;
+  formatValue?: (value: number) => string;
+  emptyLabel?: string;
+  ariaLabel?: string;
+  onSelect?: (cell: TimingHeatmapCell) => void;
+}) {
+  const bySlot = new Map<string, TimingHeatmapCell>();
+  for (const cell of cells) {
+    if (cell.dayOfWeek < 0 || cell.dayOfWeek > 6 || cell.hour < 0 || cell.hour > 23) continue;
+    bySlot.set(`${cell.dayOfWeek}:${cell.hour}`, cell);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<SVGRectElement>, cell: TimingHeatmapCell) {
+    if (!onSelect) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(cell);
+    }
+  }
+
+  const rowHeight = CELL_H + GAP;
+  const height = TOP + TIMING_DAY_LABELS.length * rowHeight + 4;
+
+  return (
+    <div>
+      <svg
+        viewBox={`0 0 ${WIDTH} ${height}`}
+        width="100%"
+        role="img"
+        aria-label={ariaLabel}
+        preserveAspectRatio="none"
+        style={{ display: "block" }}
+      >
+        {[0, 6, 12, 18, 23].map((hour) => (
+          <text
+            key={hour}
+            x={LABEL_COL + hour * (CELL_W + GAP)}
+            y={12}
+            fontSize={9}
+            fill="#71717A"
+            style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
+          >
+            {String(hour).padStart(2, "0")}
+          </text>
+        ))}
+        {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) => (
+          <g key={dayLabel}>
+            <text
+              x={0}
+              y={TOP + dayOfWeek * rowHeight + CELL_H - 4}
+              fontSize={9}
+              fill="#71717A"
+              style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
+            >
+              {dayLabel}
+            </text>
+            {Array.from({ length: 24 }, (_, hour) => {
+              const cell = bySlot.get(`${dayOfWeek}:${hour}`) ?? { dayOfWeek, hour, value: 0 };
+              const level = getTimingHeatmapLevel(cell.value);
+              const style = LEVEL_FILLS[level];
+              const label = `${dayLabel} ${String(hour).padStart(2, "0")}:00 — ${formatValue(cell.value)} ${unitLabel}`;
+              return (
+                <rect
+                  key={hour}
+                  x={LABEL_COL + hour * (CELL_W + GAP)}
+                  y={TOP + dayOfWeek * rowHeight}
+                  width={CELL_W}
+                  height={CELL_H}
+                  rx={4}
+                  fill={style.fill}
+                  fillOpacity={style.fillOpacity}
+                  stroke="#E8E8EB"
+                  strokeWidth={1}
+                  tabIndex={onSelect ? 0 : undefined}
+                  role={onSelect ? "button" : undefined}
+                  aria-label={onSelect ? label : undefined}
+                  onClick={onSelect ? () => onSelect(cell) : undefined}
+                  onKeyDown={onSelect ? (event) => handleKeyDown(event, cell) : undefined}
+                  className={onSelect ? "cursor-pointer focus:outline-none focus:stroke-[#2F4BFF]" : undefined}
+                  style={{ cursor: onSelect ? "pointer" : undefined }}
+                >
+                  <title>{label}</title>
+                </rect>
+              );
+            })}
+          </g>
+        ))}
+      </svg>
+      {cells.length === 0 ? (
+        <p className="mt-2 text-sm text-[#71717A]" role="note">
+          {emptyLabel}
+        </p>
+      ) : null}
+    </div>
+  );
+}

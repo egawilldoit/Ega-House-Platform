@@ -54,6 +54,7 @@ describe("light workspace shell", () => {
       ["Tasks", "/tasks"],
       ["Projects", "/tasks/projects"],
       ["Money", "/money"],
+      ["Analytics", "/analytics"],
       ["Review", "/review"],
       ["Backlog", "/backlog"],
       ["Archive", "/archive"],

@@ -71,6 +71,7 @@ const ROUTE_ICONS: Record<string, LucideIcon> = {
   "/timer": Timer,
   "/review": FileText,
   "/work-analytics": BarChart3,
+  "/analytics": BarChart3,
   "/money": Wallet,
   "/backlog": Lightbulb,
   "/archive": Archive,

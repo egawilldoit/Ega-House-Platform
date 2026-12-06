@@ -10,10 +10,10 @@ import {
   getShellRouteMeta,
 } from "./shell-route-meta";
 
-test("keeps exactly the five primary workspace destinations in the command registry", () => {
+test("keeps exactly the six primary workspace destinations in the command registry", () => {
   assert.deepEqual(
     COMMAND_ROUTES.map((route) => route.href),
-    ["/today", "/tasks", "/tasks/projects", "/money", "/review"],
+    ["/today", "/tasks", "/tasks/projects", "/money", "/analytics", "/review"],
   );
   for (const route of COMMAND_ROUTES) {
     assert.equal(route.group, "primary");
@@ -38,7 +38,7 @@ test("keeps Goals and Timer in the utility group", () => {
 test("includes Timer once in the shared sidebar navigation", () => {
   assert.deepEqual(
     SIDEBAR_ROUTES.map((route) => route.href),
-    ["/today", "/tasks", "/tasks/projects", "/money", "/review", "/timer"],
+    ["/today", "/tasks", "/tasks/projects", "/money", "/analytics", "/review", "/timer"],
   );
 });
 

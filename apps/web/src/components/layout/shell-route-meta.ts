@@ -12,6 +12,7 @@ export const COMMAND_ROUTES = [
   { href: "/tasks", label: "Tasks", group: "primary", description: "Work inventory" },
   { href: "/tasks/projects", label: "Projects", group: "primary", description: "Workspaces" },
   { href: "/money", label: "Money", group: "primary", description: "Personal expense ledger" },
+  { href: "/analytics", label: "Analytics", group: "primary", description: "Work and money charts" },
   { href: "/review", label: "Review", group: "primary", description: "Weekly feedback loop" },
 ] as const satisfies readonly ShellRouteMeta[];
 
