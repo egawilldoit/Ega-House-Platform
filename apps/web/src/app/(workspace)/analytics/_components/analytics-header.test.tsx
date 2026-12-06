@@ -100,6 +100,33 @@ describe("AnalyticsHeader canonical URL contract", () => {
     });
   });
 
+  it("renders the actor toggle only on Work and pushes actor without clobbering range", async () => {
+    searchString = "tab=work&range=7d&actor=owner";
+    await renderHeader(
+      <AnalyticsHeader tab="work" range="7d" mode="periods" actor="owner" />,
+    );
+
+    expect(buttonByText("My Focus")?.getAttribute("aria-pressed")).toBe("true");
+    expect(buttonByText("Include Agent")?.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      buttonByText("Include Agent")?.click();
+    });
+    expect(routerPush).toHaveBeenCalledWith(
+      "/analytics?tab=work&range=7d&actor=all",
+      { scroll: false },
+    );
+  });
+
+  it("does not render the actor toggle on Money", async () => {
+    searchString = "tab=money&mode=periods&range=6p";
+    await renderHeader(
+      <AnalyticsHeader tab="money" range="6p" mode="periods" actor="all" />,
+    );
+    expect(buttonByText("My Focus")).toBeUndefined();
+    expect(buttonByText("Include Agent")).toBeUndefined();
+  });
+
   it("exposes exactly the Work and Money tabs with mode controls only on money", async () => {
     searchString = "tab=money&mode=calendar&range=ytd";
     await renderHeader(<AnalyticsHeader tab="money" range="ytd" mode="calendar" />);

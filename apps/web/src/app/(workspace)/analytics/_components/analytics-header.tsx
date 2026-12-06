@@ -16,25 +16,28 @@ import {
   type AnalyticsRange,
   type AnalyticsTab,
   type MoneyMode,
+  type WorkActor,
 } from "./analytics-controls";
 
 type AnalyticsHeaderProps = {
   tab: AnalyticsTab;
   range: AnalyticsRange;
   mode: MoneyMode;
+  actor?: WorkActor;
 };
 
 /**
  * URL-backed analytics controls implementing the canonical contract:
- * - Work: `?tab=work&range=7d|30d|90d|ytd` (default 30d); `actor` is
- *   preserved untouched in the URL (its UI lands in a later issue).
+ * - Work: `?tab=work&range=7d|30d|90d|ytd` (default 30d) plus
+ *   `actor=owner|all` (default owner) via the My Focus / Include Agent
+ *   toggle, rendered on the Work tab only.
  * - Money: `?tab=money&mode=periods|calendar` (default periods) with
  *   `range=3p|6p` in periods mode (default 6p) or `range=30d|90d|ytd`
  *   in calendar mode (default 30d).
  * Navigation runs in a transition so the previous panel stays on screen
  * (with pending feedback) instead of flashing.
  */
-export function AnalyticsHeader({ tab, range, mode }: AnalyticsHeaderProps) {
+export function AnalyticsHeader({ tab, range, mode, actor = "owner" }: AnalyticsHeaderProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -69,6 +72,13 @@ export function AnalyticsHeader({ tab, range, mode }: AnalyticsHeaderProps) {
           ? DEFAULT_MONEY_CALENDAR_RANGE
           : DEFAULT_MONEY_PERIOD_RANGE,
       );
+    });
+  }
+
+  function switchActor(nextActor: WorkActor) {
+    navigate((params) => {
+      params.set("tab", "work");
+      params.set("actor", nextActor);
     });
   }
 
@@ -130,6 +140,30 @@ export function AnalyticsHeader({ tab, range, mode }: AnalyticsHeaderProps) {
                   )}
                 >
                   {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {tab === "work" ? (
+            <div className="flex items-center gap-2" role="group" aria-label="Session actor">
+              {(
+                [
+                  { value: "owner", label: "My Focus" },
+                  { value: "all", label: "Include Agent" },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={actor === option.value}
+                  onClick={() => switchActor(option.value)}
+                  className={cn(
+                    "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
+                    actor === option.value &&
+                      "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
+                  )}
+                >
+                  {option.label}
                 </button>
               ))}
             </div>

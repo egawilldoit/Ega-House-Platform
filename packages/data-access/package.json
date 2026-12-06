@@ -21,6 +21,7 @@
     "./money/coffee": "./src/money/coffee-repository.ts",
     "./money/obligations": "./src/money/obligations-repository.ts",
     "./execution-evidence": "./src/execution-evidence/repository.ts",
+    "./analytics/work-adapter": "./src/analytics/work-adapter.ts",
     "./operator": "./src/operator/repository.ts",
     "./weekly-review": "./src/weekly-review/repository.ts",
     "./notifications": "./src/notifications/repository.ts",
