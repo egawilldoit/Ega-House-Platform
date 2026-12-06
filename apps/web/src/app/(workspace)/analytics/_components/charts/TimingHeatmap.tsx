@@ -82,29 +82,8 @@ export function TimingHeatmap({
           preserveAspectRatio="none"
           style={{ display: "block" }}
         >
-          {[0, 6, 12, 18, 23].map((hour) => (
-            <text
-              key={hour}
-              x={LABEL_COL + hour * (CELL_W + GAP)}
-              y={12}
-              fontSize={9}
-              fill="#71717A"
-              style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
-            >
-              {String(hour).padStart(2, "0")}
-            </text>
-          ))}
           {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) => (
             <g key={dayLabel}>
-              <text
-                x={0}
-                y={TOP + dayOfWeek * rowHeight + CELL_H - 4}
-                fontSize={9}
-                fill="#71717A"
-                style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
-              >
-                {dayLabel}
-              </text>
               {Array.from({ length: 24 }, (_, hour) => {
                 const cell = bySlot.get(`${dayOfWeek}:${hour}`) ?? { dayOfWeek, hour, value: 0 };
                 const level = getTimingHeatmapLevel(cell.value);
@@ -127,6 +106,37 @@ export function TimingHeatmap({
             </g>
           ))}
         </svg>
+        {/* Day/hour labels are HTML, not SVG <text>: preserveAspectRatio="none"
+            would warp glyphs whenever the container differs from 640px. */}
+        {[0, 6, 12, 18, 23].map((hour) => (
+          <span
+            key={hour}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 text-[9px] text-[#71717A]"
+            style={{
+              left: `${((LABEL_COL + hour * (CELL_W + GAP)) / WIDTH) * 100}%`,
+              fontFamily: "'Geist Mono', ui-monospace, monospace",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {String(hour).padStart(2, "0")}
+          </span>
+        ))}
+        {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) => (
+          <span
+            key={dayLabel}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 text-[9px] text-[#71717A]"
+            style={{
+              top: `${((TOP + dayOfWeek * rowHeight + CELL_H / 2) / height) * 100}%`,
+              transform: "translateY(-50%)",
+              fontFamily: "'Geist Mono', ui-monospace, monospace",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {dayLabel}
+          </span>
+        ))}
         {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) =>
           Array.from({ length: 24 }, (_, hour) => {
             const cell = bySlot.get(`${dayOfWeek}:${hour}`) ?? { dayOfWeek, hour, value: 0 };
@@ -142,12 +152,12 @@ export function TimingHeatmap({
                   height: `${(CELL_H / height) * 100}%`,
                 }}
               >
-                <Tooltip content={label} delayMs={150} className="block h-full w-full">
+                <Tooltip content={label} delayMs={150} triggerClassName="block h-full w-full">
                   <button
                     type="button"
                     aria-label={label}
                     onClick={onSelect ? () => onSelect(cell) : undefined}
-                    className="h-full w-full cursor-pointer rounded-[4px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+                    className={`h-full w-full rounded-[4px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
                   />
                 </Tooltip>
               </div>

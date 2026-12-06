@@ -149,14 +149,14 @@ export function LineAreaChart({
               height: 24,
             }}
           >
-            <Tooltip content={label} delayMs={150} className="block h-full w-full">
+            <Tooltip content={label} delayMs={150} triggerClassName="block h-full w-full">
               <button
                 type="button"
                 aria-label={label}
                 onClick={onSelect ? () => onSelect(datum, index) : undefined}
                 onMouseEnter={() => setHoverIndex(index)}
                 onFocus={() => setHoverIndex(index)}
-                className="h-full w-full cursor-pointer rounded-full bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+                className={`h-full w-full rounded-full bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
               />
             </Tooltip>
           </div>

@@ -104,10 +104,14 @@ describe("AnalyticsHeader canonical URL contract", () => {
     searchString = "tab=money&mode=calendar&range=ytd";
     await renderHeader(<AnalyticsHeader tab="money" range="ytd" mode="calendar" />);
 
-    const tabs = Array.from(container.querySelectorAll('[role="tab"]')).map(
-      (tab) => tab.textContent?.trim(),
-    );
-    expect(tabs).toEqual(["Work", "Money"]);
+    const tabEls = Array.from(container.querySelectorAll('[role="tab"]'));
+    expect(tabEls.map((tab) => tab.textContent?.trim())).toEqual(["Work", "Money"]);
+    // Tab semantics use aria-selected; aria-pressed (toggle-button state)
+    // must never be emitted alongside role="tab".
+    for (const tabEl of tabEls) {
+      expect(tabEl.hasAttribute("aria-selected")).toBe(true);
+      expect(tabEl.hasAttribute("aria-pressed")).toBe(false);
+    }
     expect(buttonByText("YTD")?.getAttribute("aria-pressed")).toBe("true");
     expect(buttonByText("periods")).toBeTruthy();
   });

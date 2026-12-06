@@ -9,10 +9,20 @@ type TooltipProps = {
   children: ReactNode;
   side?: "top" | "bottom" | "left" | "right";
   delayMs?: number;
+  /** Classes for the portaled tooltip content only (never the trigger). */
   className?: string;
+  /** Classes for the trigger wrapper only (never the portaled tooltip). */
+  triggerClassName?: string;
 };
 
-export function Tooltip({ content, children, side = "top", delayMs = 300, className }: TooltipProps) {
+export function Tooltip({
+  content,
+  children,
+  side = "top",
+  delayMs = 300,
+  className,
+  triggerClassName,
+}: TooltipProps) {
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
   const [coords, setCoords] = useState({ x: 0, y: 0 });
@@ -54,7 +64,7 @@ export function Tooltip({ content, children, side = "top", delayMs = 300, classN
         onMouseLeave={hide}
         onFocus={show}
         onBlur={hide}
-        className={cn(className ?? "inline-flex")}
+        className={cn(triggerClassName ?? "inline-flex")}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();

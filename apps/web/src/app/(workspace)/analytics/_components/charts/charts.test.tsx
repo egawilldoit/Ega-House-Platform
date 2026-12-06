@@ -54,6 +54,12 @@ describe("analytics chart primitives", () => {
 
     await focusAndSettle(single!);
     expect(tooltipText()).toContain("Mon: 2");
+    // Regression: trigger sizing classes must not leak onto the portal.
+    const tooltipEl = document.body.querySelector('[role="tooltip"]');
+    expect(tooltipEl?.className).not.toContain("h-full");
+    expect(tooltipEl?.className).not.toContain("w-full");
+    // Axis labels are HTML, never SVG <text> inside the stretched SVG.
+    expect(container.querySelectorAll("svg text")).toHaveLength(0);
 
     await act(async () => {
       single!.click();
@@ -64,6 +70,20 @@ describe("analytics chart primitives", () => {
     const dense = Array.from({ length: 90 }, (_, i) => ({ label: `D${i}`, value: i % 7 }));
     await render(<BarTrendChart data={dense} onSelect={() => undefined} />);
     expect(container.querySelectorAll("button[aria-label]")).toHaveLength(90);
+  });
+
+  it("pins the dashed reference line at the expected plot coordinate", async () => {
+    // PLOT_TOP=12, plotHeight=180, safeMax=max(10, 5)=10 → refY = 12+180-90 = 102.
+    await render(
+      <BarTrendChart data={[{ label: "Mon", value: 10 }]} referenceValue={5} />,
+    );
+    const referenceLine = Array.from(container.querySelectorAll("line")).find(
+      (line) => line.getAttribute("stroke-dasharray"),
+    );
+    expect(referenceLine).toBeTruthy();
+    expect(referenceLine?.getAttribute("y1")).toBe("102");
+    expect(referenceLine?.getAttribute("y2")).toBe("102");
+    expect(referenceLine?.getAttribute("y1")).not.toBe("0");
   });
 
   it("renders a single-point line chart with overlay buttons and no NaN geometry", async () => {
@@ -97,6 +117,8 @@ describe("analytics chart primitives", () => {
     await render(<TimingHeatmap cells={[]} />);
     expect(container.textContent).toContain("No timing data for this period.");
     expect(container.querySelectorAll("svg rect")).toHaveLength(7 * 24);
+    // Day/hour labels are HTML, never SVG <text> in the stretched SVG.
+    expect(container.querySelectorAll("svg text")).toHaveLength(0);
     expect(container.querySelectorAll("button[aria-label]")).toHaveLength(7 * 24);
     expect(container.querySelector('[role="img"] button')).toBeNull();
 

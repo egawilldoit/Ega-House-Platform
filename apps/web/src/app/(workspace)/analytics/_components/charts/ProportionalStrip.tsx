@@ -92,12 +92,12 @@ export function ProportionalStrip({
               className="absolute top-0 h-full"
               style={{ left: `${(x / STRIP_WIDTH) * 100}%`, width: `${(width / STRIP_WIDTH) * 100}%` }}
             >
-              <Tooltip content={label} delayMs={150} className="block h-full w-full">
+              <Tooltip content={label} delayMs={150} triggerClassName="block h-full w-full">
                 <button
                   type="button"
                   aria-label={label}
                   onClick={onSelect ? () => onSelect(segment) : undefined}
-                  className="h-full w-full min-w-[2px] cursor-pointer bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+                  className={`h-full w-full min-w-[2px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
                 />
               </Tooltip>
             </div>

@@ -134,7 +134,7 @@ function RouteLink({
   }
 
   return (
-    <Tooltip content={route.label} side="right" delayMs={100} className="block w-full">
+    <Tooltip content={route.label} side="right" delayMs={100} triggerClassName="block w-full">
       {link}
     </Tooltip>
   );

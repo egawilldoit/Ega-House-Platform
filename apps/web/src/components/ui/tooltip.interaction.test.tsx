@@ -49,6 +49,37 @@ describe("Tooltip interactions", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it("applies triggerClassName only to the trigger wrapper, never the portaled tooltip", async () => {
+    await act(async () => {
+      root.render(
+        <Tooltip
+          content="Sized trigger tip"
+          delayMs={0}
+          triggerClassName="block h-full w-full"
+          className="custom-portal-class"
+        >
+          <button type="button">Trigger</button>
+        </Tooltip>,
+      );
+    });
+
+    const wrapper = container.firstElementChild;
+    expect(wrapper?.className).toContain("h-full");
+    expect(wrapper?.className).toContain("w-full");
+
+    const button = container.querySelector("button");
+    await act(async () => {
+      button?.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const tooltip = document.body.querySelector('[role="tooltip"]');
+    expect(tooltip).not.toBeNull();
+    expect(tooltip?.className).not.toContain("h-full");
+    expect(tooltip?.className).not.toContain("w-full");
+    expect(tooltip?.className).toContain("custom-portal-class");
+  });
+
   it("cleans up its portal on unmount", async () => {
     await act(async () => {
       root.render(

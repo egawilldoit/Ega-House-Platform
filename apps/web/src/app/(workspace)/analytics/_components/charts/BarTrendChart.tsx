@@ -71,6 +71,14 @@ export function BarTrendChart({
   const labelStride = Math.max(1, Math.ceil(data.length / 8));
   const gridValues = [0, 0.25, 0.5, 0.75, 1];
   const baseline = PLOT_TOP + plotHeight;
+  const refY =
+    referenceValue !== undefined
+      ? PLOT_TOP + plotHeight - (referenceValue / safeMax) * plotHeight
+      : null;
+  const labelStyle = {
+    fontFamily: "'Geist Mono', ui-monospace, monospace",
+    fontVariantNumeric: "tabular-nums",
+  } as const;
 
   return (
     <div className="relative" role="group" aria-label={ariaLabel} style={{ height: HEIGHT }}>
@@ -88,32 +96,23 @@ export function BarTrendChart({
         {gridValues.map((ratio) => {
           const y = PLOT_TOP + plotHeight - ratio * plotHeight;
           return (
-            <g key={ratio}>
-              <line
-                x1={PLOT_LEFT}
-                x2={WIDTH - PLOT_RIGHT}
-                y1={y}
-                y2={y}
-                stroke={BAR_TREND_COLORS.gridline}
-                strokeWidth={1}
-              />
-              <text
-                x={PLOT_LEFT + 2}
-                y={y - 3}
-                fontSize={9}
-                fill="#71717A"
-                style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
-              >
-                {formatValue(safeMax * ratio)}
-              </text>
-            </g>
+            <line
+              key={ratio}
+              x1={PLOT_LEFT}
+              x2={WIDTH - PLOT_RIGHT}
+              y1={y}
+              y2={y}
+              stroke={BAR_TREND_COLORS.gridline}
+              strokeWidth={1}
+            />
           );
         })}
-        {referenceValue !== undefined && referenceValue >= 0 ? (
+        {refY !== null && referenceValue !== undefined && referenceValue >= 0 ? (
           <line
             x1={PLOT_LEFT}
             x2={WIDTH - PLOT_RIGHT}
-            y={PLOT_TOP + plotHeight - (referenceValue / safeMax) * plotHeight}
+            y1={refY}
+            y2={refY}
             stroke="#FF6A2B"
             strokeWidth={1}
             strokeDasharray="4 3"
@@ -124,24 +123,57 @@ export function BarTrendChart({
           const x = PLOT_LEFT + index * slot + (slot - barWidth) / 2;
           const y = baseline - barHeight;
           return (
-            <g key={datum.id ?? `${datum.label}-${index}`}>
-              <rect x={x} y={y} width={barWidth} height={barHeight} fill={color} rx={1} />
-              {index % labelStride === 0 ? (
-                <text
-                  x={x + barWidth / 2}
-                  y={HEIGHT - 8}
-                  textAnchor="middle"
-                  fontSize={9}
-                  fill="#71717A"
-                  style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
-                >
-                  {datum.label}
-                </text>
-              ) : null}
-            </g>
+            <rect
+              key={datum.id ?? `${datum.label}-${index}`}
+              x={x}
+              y={y}
+              width={barWidth}
+              height={barHeight}
+              fill={color}
+              rx={1}
+            />
           );
         })}
       </svg>
+      {/* Axis labels are HTML, not SVG <text>: preserveAspectRatio="none"
+          would warp glyphs whenever the container differs from 640px. */}
+      {gridValues.map((ratio) => {
+        const y = PLOT_TOP + plotHeight - ratio * plotHeight;
+        return (
+          <span
+            key={ratio}
+            aria-hidden="true"
+            className="pointer-events-none absolute text-[9px] text-[#71717A]"
+            style={{
+              left: `${((PLOT_LEFT + 2) / WIDTH) * 100}%`,
+              top: `${(y / HEIGHT) * 100}%`,
+              transform: "translateY(-100%)",
+              ...labelStyle,
+            }}
+          >
+            {formatValue(safeMax * ratio)}
+          </span>
+        );
+      })}
+      {data.map((datum, index) => {
+        if (index % labelStride !== 0) return null;
+        const x = PLOT_LEFT + index * slot + slot / 2;
+        return (
+          <span
+            key={datum.id ?? `${datum.label}-${index}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute text-[9px] text-[#71717A]"
+            style={{
+              left: `${(x / WIDTH) * 100}%`,
+              bottom: 6,
+              transform: "translateX(-50%)",
+              ...labelStyle,
+            }}
+          >
+            {datum.label}
+          </span>
+        );
+      })}
       {referenceValue !== undefined ? (
         <span className="sr-only">
           {referenceLabel ?? `Reference: ${formatValue(referenceValue)}`}
@@ -164,12 +196,12 @@ export function BarTrendChart({
               height: `${(overlayHeight / HEIGHT) * 100}%`,
             }}
           >
-            <Tooltip content={label} delayMs={150} className="block h-full w-full">
+            <Tooltip content={label} delayMs={150} triggerClassName="block h-full w-full">
               <button
                 type="button"
                 aria-label={label}
                 onClick={onSelect ? () => onSelect(datum, index) : undefined}
-                className="h-full w-full cursor-pointer rounded-[1px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+                className={`h-full w-full rounded-[1px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
               />
             </Tooltip>
           </div>
