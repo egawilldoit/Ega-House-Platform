@@ -5,6 +5,7 @@ export type CapComparisonRow = {
   label: string;
   actual: number;
   cap: number | null;
+  detail?: string;
 };
 
 function defaultFormat(value: number): string {
@@ -25,7 +26,7 @@ export function CapComparisonBars({
   formatValue?: (value: number) => string;
   emptyLabel?: string;
   ariaLabel?: string;
-  onSelect?: (row: CapComparisonRow) => void;
+  onSelect?: (row: CapComparisonRow, trigger: HTMLButtonElement) => void;
 }) {
   if (rows.length === 0) {
     return (
@@ -55,10 +56,10 @@ export function CapComparisonBars({
                 : "At cap";
         const actualWidth = (Math.min(row.actual, maxValue) / maxValue) * TRACK_WIDTH;
         const capX = row.cap === null ? null : (Math.min(row.cap, maxValue) / maxValue) * TRACK_WIDTH;
-        const rowLabel = `${row.label}: ${formatValue(row.actual)}${row.cap !== null ? ` of ${formatValue(row.cap)} cap` : ""}${delta ? `, ${delta}` : ""}`;
+        const rowLabel = `${row.label}: ${formatValue(row.actual)}${row.cap !== null ? ` of ${formatValue(row.cap)} cap` : ""}${delta ? `, ${delta}` : ""}${row.detail ? `, ${row.detail}` : ""}`;
         const content = (
           <>
-            <span className="w-36 shrink-0 truncate text-sm text-[#27272A]">{row.label}</span>
+            <span className="w-32 max-w-full truncate text-sm text-[#27272A]">{row.label}</span>
             <svg
               viewBox={`0 0 ${TRACK_WIDTH} ${TRACK_HEIGHT}`}
               preserveAspectRatio="none"
@@ -95,6 +96,7 @@ export function CapComparisonBars({
                 {delta}
               </span>
             ) : null}
+            {row.detail && <span className="w-full font-mono text-xs tabular-nums text-[#71717A]">{row.detail}</span>}
           </>
         );
         return (
@@ -102,9 +104,9 @@ export function CapComparisonBars({
             {onSelect ? (
               <button
                 type="button"
-                onClick={() => onSelect(row)}
+                onClick={(event) => onSelect(row, event.currentTarget)}
                 aria-label={rowLabel}
-                className="flex w-full flex-wrap items-center gap-3 rounded-sm px-1 py-1 text-left focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+                className="flex min-h-11 w-full cursor-pointer flex-wrap items-center gap-3 rounded-sm px-1 py-1 text-left focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
               >
                 {content}
               </button>

@@ -43,7 +43,7 @@ export function BarTrendChart({
   formatValue?: (value: number) => string;
   emptyLabel?: string;
   ariaLabel?: string;
-  onSelect?: (datum: BarTrendDatum, index: number) => void;
+  onSelect?: (datum: BarTrendDatum, index: number, trigger: HTMLButtonElement) => void;
 }) {
   if (data.length === 0) {
     return (
@@ -200,7 +200,7 @@ export function BarTrendChart({
               <button
                 type="button"
                 aria-label={label}
-                onClick={onSelect ? () => onSelect(datum, index) : undefined}
+                onClick={onSelect ? (event) => onSelect(datum, index, event.currentTarget) : undefined}
                 className={`h-full w-full rounded-[1px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
               />
             </Tooltip>
