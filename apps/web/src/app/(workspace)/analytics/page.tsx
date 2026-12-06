@@ -38,7 +38,7 @@ export default async function AnalyticsPage({
   return (
     <>
       <WorkspacePageHeader title="Analytics" description="Work and money charts." />
-      <AnalyticsHeader tab={tab} range={range} mode={mode} />
+      <AnalyticsHeader tab={tab} range={range} mode={mode} actor={actor} />
       {tab === "work" ? (
         <section
           aria-label="Work analytics"
