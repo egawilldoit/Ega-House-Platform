@@ -58,6 +58,7 @@
     "./timer/tracked-time": "./src/timer/tracked-time.ts",
     "./analytics/ports": "./src/analytics/ports.ts",
     "./analytics/work-report": "./src/analytics/work-report.ts",
+    "./analytics/money-report": "./src/analytics/money-report.ts",
     "./shared/time-context": "./src/shared/time-context.ts",
     "./shared/duration": "./src/shared/duration.ts",
     "./shared/execution-evidence": "./src/shared/execution-evidence.ts",
