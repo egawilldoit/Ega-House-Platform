@@ -71,6 +71,7 @@ const ROUTE_ICONS: Record<string, LucideIcon> = {
   "/timer": Timer,
   "/review": FileText,
   "/work-analytics": BarChart3,
+  "/analytics": BarChart3,
   "/money": Wallet,
   "/backlog": Lightbulb,
   "/archive": Archive,
@@ -133,7 +134,7 @@ function RouteLink({
   }
 
   return (
-    <Tooltip content={route.label} side="right" delayMs={100} className="block w-full">
+    <Tooltip content={route.label} side="right" delayMs={100} triggerClassName="block w-full">
       {link}
     </Tooltip>
   );

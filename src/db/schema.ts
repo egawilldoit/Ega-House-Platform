@@ -750,6 +750,7 @@ export const taskSessions = pgTable(
   },
   (table) => [
     index("task_sessions_owner_user_id_idx").on(table.ownerUserId),
+    index("task_sessions_owner_started_at_idx").on(table.ownerUserId, table.startedAt.desc()),
     index("task_sessions_owner_work_block_idx")
       .on(table.ownerUserId, table.workBlockId)
       .where(sql`${table.workBlockId} is not null`),

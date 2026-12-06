@@ -69,6 +69,9 @@ export function TabsTrigger({
 }: TabsTriggerProps) {
   const { value: activeValue, onValueChange } = useTabsContext();
   const isActive = value === activeValue;
+  // aria-pressed is a toggle-button state; tab semantics use aria-selected
+  // instead. Never emit both when the caller renders a real tab.
+  const omitPressed = props.role === "tab" || props["aria-selected"] !== undefined;
 
   return (
     <button
@@ -81,7 +84,7 @@ export function TabsTrigger({
         className,
       )}
       onClick={() => onValueChange(value)}
-      aria-pressed={isActive}
+      aria-pressed={omitPressed ? undefined : isActive}
       {...props}
     >
       {children}

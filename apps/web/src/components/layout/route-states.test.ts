@@ -17,6 +17,7 @@ const WORKSPACE_ROUTES = [
   "app/(workspace)/review",
   "app/(workspace)/review/[reviewId]",
   "app/(workspace)/settings",
+  "app/(workspace)/analytics",
 ];
 
 test("every audited workspace route has a loading boundary", () => {

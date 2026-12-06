@@ -23,6 +23,7 @@ test("navigation items include the full route set when the query is empty", () =
     "Tasks",
     "Projects",
     "Money",
+    "Analytics",
     "Review",
     "Goals",
     "Timer",
