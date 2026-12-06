@@ -1,3 +1,7 @@
+import type { ExpenseCategory, ExpenseNeedVsWant, ExpensePaymentMethod } from "@ega/domain/expenses";
+import type { MoneyBudgetAllocations, MoneyCurrency, MoneyDirection, MoneyKind, MoneyPeriodInitialization, MoneyPeriodLifecycle, MoneyPurpose } from "@ega/domain/money";
+import type { ObligationKind, ObligationState } from "@ega/domain/obligations";
+
 import type { RepositoryResult } from "../shared/result";
 import type { AuthenticatedActor } from "../auth/actor";
 
@@ -159,3 +163,136 @@ export type WorkAnalyticsRepository = Readonly<{
 
 export const WORK_DRILLDOWN_MAX_LIMIT = 500;
 export const WORK_ANALYTICS_DEFAULT_LIMIT = 5000;
+
+export type MoneyMode = "periods" | "calendar";
+export type MoneyRange = "3p" | "6p" | "30d" | "90d" | "ytd";
+export type MoneyAnalyticsWindow = Readonly<{
+  timezone: string;
+  localToday: string;
+  endDateExclusive: string;
+}> & (
+  | Readonly<{ mode: "periods"; range: "3p" | "6p" }>
+  | Readonly<{
+      mode: "calendar";
+      range: "30d" | "90d" | "ytd";
+      startDate: string;
+      previousStartDate: string;
+    }>
+);
+
+export type MoneyAnalyticsPeriodRow = Readonly<{
+  id: string;
+  startDate: string;
+  endDate: string;
+  activeDate: string;
+  timezone: string;
+  lifecycle: MoneyPeriodLifecycle;
+  initialization: MoneyPeriodInitialization;
+  openingMovementId: string | null;
+}>;
+
+export type MoneyDrilldownRow = Readonly<{
+  id: string;
+  bookingDate: string;
+  kind: MoneyKind;
+  direction: MoneyDirection;
+  amountMinor: number;
+  category: ExpenseCategory | null;
+  itemLabel: string | null;
+  merchant: string | null;
+  needVsWant: ExpenseNeedVsWant | null;
+  paymentMethod: ExpensePaymentMethod | null;
+  purpose: MoneyPurpose | null;
+  countsInDaily: boolean;
+}>;
+
+export type MoneyAnalyticsMovementRow = MoneyDrilldownRow & Readonly<{
+  currency: MoneyCurrency;
+  periodId: string | null;
+  deletedAtIso: string | null;
+}>;
+
+export type MoneyAnalyticsBudgetPlanRow = Readonly<{
+  id: string;
+  periodId: string;
+  allocations: MoneyBudgetAllocations;
+  savingsTargetMinor: number | null;
+  emergencyTargetMinor: number | null;
+  coffeeWeeklySpendLimitMinor: number | null;
+  coffeeWeeklyVisitLimit: number | null;
+}>;
+
+export type MoneyAnalyticsDayCloseRow = Readonly<{
+  id: string;
+  periodId: string;
+  closeDate: string;
+  snapshot: unknown;
+}>;
+
+export type MoneyAnalyticsCoffeeVisitRow = Readonly<{
+  id: string;
+  localDate: string;
+  timezone: string;
+  note: string | null;
+}>;
+
+export type MoneyAnalyticsCoffeeVisitLineRow = Readonly<{
+  visitId: string;
+  expenseId: string;
+}>;
+
+export type MoneyAnalyticsObligationRow = Readonly<{
+  id: string;
+  kind: ObligationKind;
+  description: string;
+  amountMinor: number;
+  periodStart: string;
+  periodEnd: string;
+  dueDate: string | null;
+  state: ObligationState;
+  category: ExpenseCategory | null;
+  purpose: MoneyPurpose | null;
+  paymentExpenseId: string | null;
+}>;
+
+export type MoneyAnalyticsData = Readonly<{
+  periods: readonly MoneyAnalyticsPeriodRow[];
+  movements: readonly MoneyAnalyticsMovementRow[];
+  budgetPlans: readonly MoneyAnalyticsBudgetPlanRow[];
+  dayCloses: readonly MoneyAnalyticsDayCloseRow[];
+  coffeeVisits: readonly MoneyAnalyticsCoffeeVisitRow[];
+  coffeeVisitLines: readonly MoneyAnalyticsCoffeeVisitLineRow[];
+  obligations: readonly MoneyAnalyticsObligationRow[];
+  truncated: boolean;
+}>;
+
+export type MoneyDrilldownQuery =
+  | Readonly<{ kind: "period"; periodId: string }>
+  | Readonly<{ kind: "day"; localDate: string }>
+  | Readonly<{ kind: "week"; weekStart: string }>
+  | Readonly<{ kind: "category"; category: string }>
+  | Readonly<{ kind: "merchant"; label: string }>;
+
+export type MoneyDrilldownSliceQuery = Readonly<{
+  window: MoneyAnalyticsWindow;
+  drilldown: MoneyDrilldownQuery;
+  limit?: number;
+}>;
+
+export type MoneyDrilldownSlice = Readonly<{
+  rows: readonly MoneyDrilldownRow[];
+  hasMore: boolean;
+}>;
+
+export const MONEY_DRILLDOWN_MAX_LIMIT = 500;
+
+export interface MoneyAnalyticsRepository {
+  listMoneyAnalyticsData(
+    actor: AuthenticatedActor,
+    window: MoneyAnalyticsWindow,
+  ): Promise<RepositoryResult<MoneyAnalyticsData>>;
+  listMoneyDrilldownSlice(
+    actor: AuthenticatedActor,
+    query: MoneyDrilldownSliceQuery,
+  ): Promise<RepositoryResult<MoneyDrilldownSlice>>;
+}
