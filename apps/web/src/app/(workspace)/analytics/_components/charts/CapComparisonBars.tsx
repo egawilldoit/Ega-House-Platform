@@ -11,6 +11,9 @@ function defaultFormat(value: number): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
 }
 
+const TRACK_WIDTH = 320;
+const TRACK_HEIGHT = 12;
+
 export function CapComparisonBars({
   rows,
   formatValue = defaultFormat,
@@ -50,23 +53,33 @@ export function CapComparisonBars({
               : row.actual < row.cap
                 ? `${formatValue(row.cap - row.actual)} under`
                 : "At cap";
-        const actualWidth = `${Math.min(100, (row.actual / maxValue) * 100)}%`;
-        const capLeft = row.cap === null ? null : `${Math.min(100, (row.cap / maxValue) * 100)}%`;
+        const actualWidth = (Math.min(row.actual, maxValue) / maxValue) * TRACK_WIDTH;
+        const capX = row.cap === null ? null : (Math.min(row.cap, maxValue) / maxValue) * TRACK_WIDTH;
+        const rowLabel = `${row.label}: ${formatValue(row.actual)}${row.cap !== null ? ` of ${formatValue(row.cap)} cap` : ""}${delta ? `, ${delta}` : ""}`;
         const content = (
           <>
             <span className="w-36 shrink-0 truncate text-sm text-[#27272A]">{row.label}</span>
-            <span className="relative h-1.5 min-w-0 flex-1 rounded-full bg-[#E8E8EB]" aria-hidden="true">
-              <span
-                className="absolute inset-y-0 left-0 rounded-full"
-                style={{ width: actualWidth, background: overCap ? "#FF6A2B" : "#2F4BFF" }}
+            <svg
+              viewBox={`0 0 ${TRACK_WIDTH} ${TRACK_HEIGHT}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              focusable="false"
+              className="h-3 min-w-0 flex-1"
+              style={{ display: "block" }}
+            >
+              <rect x={0} y={3} width={TRACK_WIDTH} height={6} rx={3} fill="#E8E8EB" />
+              <rect
+                x={0}
+                y={3}
+                width={actualWidth}
+                height={6}
+                rx={3}
+                fill={overCap ? "#FF6A2B" : "#2F4BFF"}
               />
-              {capLeft !== null ? (
-                <span
-                  className="absolute inset-y-[-3px] w-px bg-[#27272A]"
-                  style={{ left: capLeft }}
-                />
+              {capX !== null ? (
+                <line x1={capX} x2={capX} y1={0} y2={TRACK_HEIGHT} stroke="#27272A" strokeWidth={1} />
               ) : null}
-            </span>
+            </svg>
             <span
               className="shrink-0 text-right text-sm tabular-nums"
               style={{ fontVariantNumeric: "tabular-nums", fontFamily: "'Geist Mono', ui-monospace, monospace" }}
@@ -77,17 +90,13 @@ export function CapComparisonBars({
             {delta ? (
               <span
                 className="shrink-0 rounded-full border border-[#E8E8EB] px-1.5 py-0.5 text-[11px] tabular-nums"
-                style={{
-                  color: overCap ? "#FF6A2B" : "#52525B",
-                  fontVariantNumeric: "tabular-nums",
-                }}
+                style={{ color: overCap ? "#FF6A2B" : "#52525B", fontVariantNumeric: "tabular-nums" }}
               >
                 {delta}
               </span>
             ) : null}
           </>
         );
-        const rowLabel = `${row.label}: ${formatValue(row.actual)}${row.cap !== null ? ` of ${formatValue(row.cap)} cap` : ""}${delta ? `, ${delta}` : ""}`;
         return (
           <li key={row.id}>
             {onSelect ? (

@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useState } from "react";
+
+import { Tooltip } from "@/components/ui/tooltip";
 
 export type LineAreaDatum = {
   id?: string;
@@ -67,11 +69,7 @@ export function LineAreaChart({
 
   const plotWidth = WIDTH - PLOT_LEFT - PLOT_RIGHT;
   const plotHeight = HEIGHT - PLOT_TOP - PLOT_BOTTOM;
-  const maxValue = Math.max(
-    0,
-    ...data.map((d) => d.value),
-    ...(comparison ? comparison : []),
-  );
+  const maxValue = Math.max(0, ...data.map((d) => d.value), ...(comparison ? comparison : []));
   const safeMax = maxValue > 0 ? maxValue : 1;
   const values = data.map((d) => d.value);
   const primaryPath = toPath(values, safeMax);
@@ -84,78 +82,86 @@ export function LineAreaChart({
     return { x, y };
   }
 
-  function handleKeyDown(event: KeyboardEvent<SVGCircleElement>, datum: LineAreaDatum, index: number) {
-    if (!onSelect) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onSelect(datum, index);
-    }
-  }
-
   const hovered = hoverIndex !== null ? point(hoverIndex) : null;
 
   return (
-    <svg
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      width="100%"
-      role="img"
+    <div
+      className="relative"
+      role="group"
       aria-label={ariaLabel}
-      preserveAspectRatio="none"
-      style={{ display: "block", height: HEIGHT }}
+      style={{ height: HEIGHT }}
       onMouseLeave={() => setHoverIndex(null)}
     >
-      {[0, 0.5, 1].map((ratio) => {
-        const y = PLOT_TOP + plotHeight - ratio * plotHeight;
-        return (
-          <line
-            key={ratio}
-            x1={PLOT_LEFT}
-            x2={WIDTH - PLOT_RIGHT}
-            y1={y}
-            y2={y}
-            stroke="#E8E8EB"
-            strokeWidth={1}
+      <svg
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        width="100%"
+        height={HEIGHT}
+        aria-hidden="true"
+        focusable="false"
+        preserveAspectRatio="none"
+        style={{ display: "block" }}
+      >
+        {[0, 0.5, 1].map((ratio) => {
+          const y = PLOT_TOP + plotHeight - ratio * plotHeight;
+          return (
+            <line key={ratio} x1={PLOT_LEFT} x2={WIDTH - PLOT_RIGHT} y1={y} y2={y} stroke="#E8E8EB" strokeWidth={1} />
+          );
+        })}
+        {data.length > 1 ? (
+          <path
+            d={`${primaryPath} L${(WIDTH - PLOT_RIGHT).toFixed(2)},${(PLOT_TOP + plotHeight).toFixed(2)} L${PLOT_LEFT.toFixed(2)},${(PLOT_TOP + plotHeight).toFixed(2)} Z`}
+            fill={color}
+            fillOpacity={0.08}
+            stroke="none"
           />
-        );
-      })}
-      {data.length > 1 ? (
-        <path
-          d={`${primaryPath} L${(WIDTH - PLOT_RIGHT).toFixed(2)},${(PLOT_TOP + plotHeight).toFixed(2)} L${PLOT_LEFT.toFixed(2)},${(PLOT_TOP + plotHeight).toFixed(2)} Z`}
-          fill={color}
-          fillOpacity={0.08}
-          stroke="none"
-        />
-      ) : null}
-      {comparisonPath ? (
-        <path d={comparisonPath} fill="none" stroke={comparisonColor} strokeWidth={1.5} />
-      ) : null}
-      <path d={primaryPath} fill="none" stroke={color} strokeWidth={1.5} />
-      {hovered ? (
-        <line x1={hovered.x} x2={hovered.x} y1={PLOT_TOP} y2={PLOT_TOP + plotHeight} stroke="#2F4BFF" strokeWidth={1} />
-      ) : null}
+        ) : null}
+        {comparisonPath ? (
+          <path d={comparisonPath} fill="none" stroke={comparisonColor} strokeWidth={1.5} />
+        ) : null}
+        <path d={primaryPath} fill="none" stroke={color} strokeWidth={1.5} />
+        {hovered ? (
+          <line x1={hovered.x} x2={hovered.x} y1={PLOT_TOP} y2={PLOT_TOP + plotHeight} stroke="#2F4BFF" strokeWidth={1} />
+        ) : null}
+        {data.map((datum, index) => {
+          const { x, y } = point(index);
+          return (
+            <circle
+              key={datum.id ?? `${datum.label}-${index}`}
+              cx={x}
+              cy={y}
+              r={hoverIndex === index ? 4.5 : 2.5}
+              fill={color}
+            />
+          );
+        })}
+      </svg>
       {data.map((datum, index) => {
         const { x, y } = point(index);
         const label = `${datum.label}: ${formatValue(datum.value)}`;
         return (
-          <circle
+          <div
             key={datum.id ?? `${datum.label}-${index}`}
-            cx={x}
-            cy={y}
-            r={hoverIndex === index ? 4.5 : 2.5}
-            fill={color}
-            tabIndex={onSelect ? 0 : undefined}
-            role={onSelect ? "button" : undefined}
-            aria-label={onSelect ? label : undefined}
-            onMouseEnter={() => setHoverIndex(index)}
-            onClick={onSelect ? () => onSelect(datum, index) : undefined}
-            onKeyDown={onSelect ? (event) => handleKeyDown(event, datum, index) : undefined}
-            className={onSelect ? "cursor-pointer focus:outline-none" : undefined}
-            style={{ cursor: onSelect ? "pointer" : undefined }}
+            className="absolute"
+            style={{
+              left: `calc(${(x / WIDTH) * 100}% - 12px)`,
+              top: `calc(${(y / HEIGHT) * 100}% - 12px)`,
+              width: 24,
+              height: 24,
+            }}
           >
-            <title>{label}</title>
-          </circle>
+            <Tooltip content={label} delayMs={150} className="block h-full w-full">
+              <button
+                type="button"
+                aria-label={label}
+                onClick={onSelect ? () => onSelect(datum, index) : undefined}
+                onMouseEnter={() => setHoverIndex(index)}
+                onFocus={() => setHoverIndex(index)}
+                className="h-full w-full cursor-pointer rounded-full bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+              />
+            </Tooltip>
+          </div>
         );
       })}
-    </svg>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export type BarTrendDatum = {
   id?: string;
@@ -70,99 +70,111 @@ export function BarTrendChart({
   const barWidth = Math.max(1, slot * 0.7);
   const labelStride = Math.max(1, Math.ceil(data.length / 8));
   const gridValues = [0, 0.25, 0.5, 0.75, 1];
-
-  function handleKeyDown(event: KeyboardEvent<SVGGElement>, datum: BarTrendDatum, index: number) {
-    if (!onSelect) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onSelect(datum, index);
-    }
-  }
+  const baseline = PLOT_TOP + plotHeight;
 
   return (
-    <svg
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-      width="100%"
-      role="img"
-      aria-label={ariaLabel}
-      preserveAspectRatio="none"
-      style={{ display: "block", height: HEIGHT }}
-    >
-      {gridValues.map((ratio) => {
-        const y = PLOT_TOP + plotHeight - ratio * plotHeight;
-        return (
-          <g key={ratio}>
-            <line
-              x1={PLOT_LEFT}
-              x2={WIDTH - PLOT_RIGHT}
-              y1={y}
-              y2={y}
-              stroke={BAR_TREND_COLORS.gridline}
-              strokeWidth={1}
-            />
-            <text
-              x={PLOT_LEFT + 2}
-              y={y - 3}
-              fontSize={9}
-              fill="#71717A"
-              style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
-            >
-              {formatValue(safeMax * ratio)}
-            </text>
-          </g>
-        );
-      })}
-      {referenceValue !== undefined && referenceValue >= 0 ? (
-        <line
-          x1={PLOT_LEFT}
-          x2={WIDTH - PLOT_RIGHT}
-          y={PLOT_TOP + plotHeight - (referenceValue / safeMax) * plotHeight}
-          stroke="#FF6A2B"
-          strokeWidth={1}
-          strokeDasharray="4 3"
-        >
-          <title>{referenceLabel ?? `Reference: ${formatValue(referenceValue)}`}</title>
-        </line>
-      ) : null}
-      {data.map((datum, index) => {
-        const barHeight = Math.max(0, (datum.value / safeMax) * plotHeight);
-        const x = PLOT_LEFT + index * slot + (slot - barWidth) / 2;
-        const y = PLOT_TOP + plotHeight - barHeight;
-        const label = `${datum.label}: ${formatValue(datum.value)}`;
-        return (
-          <g key={datum.id ?? `${datum.label}-${index}`}>
-            <rect
-              x={x}
-              y={y}
-              width={barWidth}
-              height={barHeight}
-              fill={color}
-              rx={1}
-              tabIndex={onSelect ? 0 : undefined}
-              role={onSelect ? "button" : undefined}
-              aria-label={onSelect ? label : undefined}
-              onClick={onSelect ? () => onSelect(datum, index) : undefined}
-              onKeyDown={onSelect ? (event) => handleKeyDown(event, datum, index) : undefined}
-              className={onSelect ? "cursor-pointer focus:outline-none focus:stroke-[#2F4BFF]" : undefined}
-              style={{ cursor: onSelect ? "pointer" : undefined }}
-            >
-              <title>{label}</title>
-            </rect>
-            {index % labelStride === 0 ? (
+    <div className="relative" role="group" aria-label={ariaLabel} style={{ height: HEIGHT }}>
+      {/* Decorative SVG only: interactive drilldown controls are the overlay
+          buttons below, never descendants of an atomic role="img". */}
+      <svg
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        width="100%"
+        height={HEIGHT}
+        aria-hidden="true"
+        focusable="false"
+        preserveAspectRatio="none"
+        style={{ display: "block" }}
+      >
+        {gridValues.map((ratio) => {
+          const y = PLOT_TOP + plotHeight - ratio * plotHeight;
+          return (
+            <g key={ratio}>
+              <line
+                x1={PLOT_LEFT}
+                x2={WIDTH - PLOT_RIGHT}
+                y1={y}
+                y2={y}
+                stroke={BAR_TREND_COLORS.gridline}
+                strokeWidth={1}
+              />
               <text
-                x={x + barWidth / 2}
-                y={HEIGHT - 8}
-                textAnchor="middle"
+                x={PLOT_LEFT + 2}
+                y={y - 3}
                 fontSize={9}
                 fill="#71717A"
                 style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
               >
-                {datum.label}
+                {formatValue(safeMax * ratio)}
               </text>
-            ) : null}
-          </g>
+            </g>
+          );
+        })}
+        {referenceValue !== undefined && referenceValue >= 0 ? (
+          <line
+            x1={PLOT_LEFT}
+            x2={WIDTH - PLOT_RIGHT}
+            y={PLOT_TOP + plotHeight - (referenceValue / safeMax) * plotHeight}
+            stroke="#FF6A2B"
+            strokeWidth={1}
+            strokeDasharray="4 3"
+          />
+        ) : null}
+        {data.map((datum, index) => {
+          const barHeight = Math.max(0, (datum.value / safeMax) * plotHeight);
+          const x = PLOT_LEFT + index * slot + (slot - barWidth) / 2;
+          const y = baseline - barHeight;
+          return (
+            <g key={datum.id ?? `${datum.label}-${index}`}>
+              <rect x={x} y={y} width={barWidth} height={barHeight} fill={color} rx={1} />
+              {index % labelStride === 0 ? (
+                <text
+                  x={x + barWidth / 2}
+                  y={HEIGHT - 8}
+                  textAnchor="middle"
+                  fontSize={9}
+                  fill="#71717A"
+                  style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
+                >
+                  {datum.label}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      {referenceValue !== undefined ? (
+        <span className="sr-only">
+          {referenceLabel ?? `Reference: ${formatValue(referenceValue)}`}
+        </span>
+      ) : null}
+      {data.map((datum, index) => {
+        const barHeight = Math.max(0, (datum.value / safeMax) * plotHeight);
+        const x = PLOT_LEFT + index * slot + (slot - barWidth) / 2;
+        const overlayHeight = Math.max(barHeight, 12);
+        const overlayTop = baseline - overlayHeight;
+        const label = `${datum.label}: ${formatValue(datum.value)}`;
+        return (
+          <div
+            key={datum.id ?? `${datum.label}-${index}`}
+            className="absolute"
+            style={{
+              left: `${(x / WIDTH) * 100}%`,
+              top: `${(overlayTop / HEIGHT) * 100}%`,
+              width: `${(barWidth / WIDTH) * 100}%`,
+              height: `${(overlayHeight / HEIGHT) * 100}%`,
+            }}
+          >
+            <Tooltip content={label} delayMs={150} className="block h-full w-full">
+              <button
+                type="button"
+                aria-label={label}
+                onClick={onSelect ? () => onSelect(datum, index) : undefined}
+                className="h-full w-full cursor-pointer rounded-[1px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+              />
+            </Tooltip>
+          </div>
         );
       })}
-    </svg>
+    </div>
   );
 }

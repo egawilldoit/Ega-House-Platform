@@ -28,60 +28,66 @@ async function render(node: React.ReactNode) {
   await act(async () => root.render(node));
 }
 
-function keydown(element: Element, key: string) {
-  return element.dispatchEvent(
-    new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-  );
+async function focusAndSettle(element: HTMLElement) {
+  await act(async () => {
+    element.focus();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+}
+
+function tooltipText(): string | null {
+  return document.body.querySelector('[role="tooltip"]')?.textContent ?? null;
 }
 
 describe("analytics chart primitives", () => {
-  it("renders empty, single-point, and dense bar trends with keyboard activation", async () => {
+  it("renders empty, single-point, and dense bar trends with overlay drilldown buttons and focus tooltips", async () => {
     await render(<BarTrendChart data={[]} />);
     expect(container.textContent).toContain("No data for this period.");
 
     const onSelect = vi.fn();
-    await render(
-      <BarTrendChart
-        data={[{ label: "Mon", value: 2 }]}
-        onSelect={onSelect}
-      />,
-    );
-    const single = container.querySelector('rect[role="button"]');
-    expect(single?.getAttribute("tabindex")).toBe("0");
-    expect(single?.getAttribute("aria-label")).toContain("Mon: 2");
+    await render(<BarTrendChart data={[{ label: "Mon", value: 2 }]} onSelect={onSelect} />);
+    const single = container.querySelector<HTMLButtonElement>('button[aria-label^="Mon"]');
+    expect(single).not.toBeNull();
+    // Interactive controls must not live inside an atomic role="img".
+    expect(container.querySelector('[role="img"] button')).toBeNull();
+    expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+
+    await focusAndSettle(single!);
+    expect(tooltipText()).toContain("Mon: 2");
+
     await act(async () => {
-      keydown(single!, "Enter");
+      single!.click();
     });
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect.mock.calls[0][0]).toEqual({ label: "Mon", value: 2 });
 
     const dense = Array.from({ length: 90 }, (_, i) => ({ label: `D${i}`, value: i % 7 }));
     await render(<BarTrendChart data={dense} onSelect={() => undefined} />);
-    expect(container.querySelectorAll('rect[role="button"]')).toHaveLength(90);
+    expect(container.querySelectorAll("button[aria-label]")).toHaveLength(90);
   });
 
-  it("renders a single-point line chart without NaN geometry", async () => {
-    const onSelect = vi.fn();
+  it("renders a single-point line chart with overlay buttons and no NaN geometry", async () => {
     await render(<LineAreaChart data={[]} />);
     expect(container.textContent).toContain("No data for this period.");
 
-    await render(
-      <LineAreaChart data={[{ label: "Only", value: 3 }]} onSelect={onSelect} />,
-    );
-    const point = container.querySelector('circle[role="button"]');
-    expect(point?.getAttribute("tabindex")).toBe("0");
+    const onSelect = vi.fn();
+    await render(<LineAreaChart data={[{ label: "Only", value: 3 }]} onSelect={onSelect} />);
     expect(container.innerHTML).not.toContain("NaN");
+    const point = container.querySelector<HTMLButtonElement>('button[aria-label^="Only"]');
+    expect(point).not.toBeNull();
+    await focusAndSettle(point!);
+    expect(tooltipText()).toContain("Only: 3");
     await act(async () => {
-      keydown(point!, " ");
+      point!.click();
     });
     expect(onSelect).toHaveBeenCalledTimes(1);
 
     const dense = Array.from({ length: 60 }, (_, i) => ({ label: `P${i}`, value: i }));
     await render(<LineAreaChart data={dense} onSelect={() => undefined} />);
-    expect(container.querySelectorAll('circle[role="button"]')).toHaveLength(60);
+    expect(container.querySelectorAll("button[aria-label]")).toHaveLength(60);
   });
 
-  it("keeps the timing heatmap on a deterministic fixed scale and activates cells by keyboard", async () => {
+  it("keeps the timing heatmap on a fixed scale with overlay buttons and focus tooltips", async () => {
     expect(getTimingHeatmapLevel(0)).toBe(0);
     expect(getTimingHeatmapLevel(10)).toBe(1);
     expect(getTimingHeatmapLevel(31)).toBe(2);
@@ -90,24 +96,25 @@ describe("analytics chart primitives", () => {
 
     await render(<TimingHeatmap cells={[]} />);
     expect(container.textContent).toContain("No timing data for this period.");
-    expect(container.querySelectorAll("rect")).toHaveLength(7 * 24);
+    expect(container.querySelectorAll("svg rect")).toHaveLength(7 * 24);
+    expect(container.querySelectorAll("button[aria-label]")).toHaveLength(7 * 24);
+    expect(container.querySelector('[role="img"] button')).toBeNull();
 
     const onSelect = vi.fn();
     await render(
-      <TimingHeatmap
-        cells={[{ dayOfWeek: 0, hour: 9, value: 45 }]}
-        onSelect={onSelect}
-      />,
+      <TimingHeatmap cells={[{ dayOfWeek: 0, hour: 9, value: 45 }]} onSelect={onSelect} />,
     );
-    const cell = container.querySelector('rect[aria-label^="Mon 09"]');
-    expect(cell?.getAttribute("tabindex")).toBe("0");
+    const cell = container.querySelector<HTMLButtonElement>('button[aria-label^="Mon 09"]');
+    expect(cell).not.toBeNull();
+    await focusAndSettle(cell!);
+    expect(tooltipText()).toContain("Mon 09:00");
     await act(async () => {
-      keydown(cell!, "Enter");
+      cell!.click();
     });
     expect(onSelect).toHaveBeenCalledWith({ dayOfWeek: 0, hour: 9, value: 45 });
   });
 
-  it("flags over-cap rows and activates them as native buttons", async () => {
+  it("flags over-cap rows with SVG marks and activates them as native buttons", async () => {
     await render(<CapComparisonBars rows={[]} />);
     expect(container.textContent).toContain("No data for this period.");
 
@@ -119,8 +126,12 @@ describe("analytics chart primitives", () => {
       />,
     );
     expect(container.textContent).toContain("over");
-    // jsdom serializes the tangerine fill to rgb(255, 106, 43).
-    expect(container.innerHTML).toContain("rgb(255, 106, 43)");
+    // Visual mark is a real SVG rect (tangerine over cap), not a CSS width.
+    const overRect = Array.from(container.querySelectorAll("svg rect")).find(
+      (rect) => rect.getAttribute("fill") === "#FF6A2B",
+    );
+    expect(overRect).toBeTruthy();
+    expect(container.querySelector("svg line")).not.toBeNull();
     const button = container.querySelector<HTMLButtonElement>('button[aria-label^="Food"]');
     expect(button).not.toBeNull();
     await act(async () => {
@@ -129,7 +140,7 @@ describe("analytics chart primitives", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it("renders proportional segments with exact percentages and an empty state", async () => {
+  it("renders proportional SVG segments with exact percentages and overlay buttons", async () => {
     await render(<ProportionalStrip segments={[{ id: "x", label: "X", value: 0 }]} />);
     expect(container.textContent).toContain("No data for this period.");
 
@@ -145,8 +156,13 @@ describe("analytics chart primitives", () => {
     );
     expect(container.textContent).toContain("75.0%");
     expect(container.textContent).toContain("25.0%");
+    // Segment marks are SVG rects, not CSS-width divs.
+    expect(container.querySelectorAll("svg rect")).toHaveLength(3);
+    expect(container.querySelector('[role="img"] button')).toBeNull();
     const button = container.querySelector<HTMLButtonElement>('button[aria-label^="Need"]');
     expect(button).not.toBeNull();
+    await focusAndSettle(button!);
+    expect(tooltipText()).toContain("Need: 75.0%");
     await act(async () => {
       button!.click();
     });

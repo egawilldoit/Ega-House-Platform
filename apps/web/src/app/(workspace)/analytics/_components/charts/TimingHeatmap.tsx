@@ -1,6 +1,6 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export type TimingHeatmapCell = {
   /** 0 = Monday .. 6 = Sunday */
@@ -65,82 +65,96 @@ export function TimingHeatmap({
     bySlot.set(`${cell.dayOfWeek}:${cell.hour}`, cell);
   }
 
-  function handleKeyDown(event: KeyboardEvent<SVGRectElement>, cell: TimingHeatmapCell) {
-    if (!onSelect) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onSelect(cell);
-    }
-  }
-
   const rowHeight = CELL_H + GAP;
   const height = TOP + TIMING_DAY_LABELS.length * rowHeight + 4;
 
   return (
     <div>
-      <svg
-        viewBox={`0 0 ${WIDTH} ${height}`}
-        width="100%"
-        role="img"
-        aria-label={ariaLabel}
-        preserveAspectRatio="none"
-        style={{ display: "block" }}
-      >
-        {[0, 6, 12, 18, 23].map((hour) => (
-          <text
-            key={hour}
-            x={LABEL_COL + hour * (CELL_W + GAP)}
-            y={12}
-            fontSize={9}
-            fill="#71717A"
-            style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
-          >
-            {String(hour).padStart(2, "0")}
-          </text>
-        ))}
-        {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) => (
-          <g key={dayLabel}>
+      {/* Decorative SVG only: drilldown controls are the overlay buttons
+          below, never descendants of an atomic role="img". */}
+      <div className="relative" role="group" aria-label={ariaLabel} style={{ height }}>
+        <svg
+          viewBox={`0 0 ${WIDTH} ${height}`}
+          width="100%"
+          height={height}
+          aria-hidden="true"
+          focusable="false"
+          preserveAspectRatio="none"
+          style={{ display: "block" }}
+        >
+          {[0, 6, 12, 18, 23].map((hour) => (
             <text
-              x={0}
-              y={TOP + dayOfWeek * rowHeight + CELL_H - 4}
+              key={hour}
+              x={LABEL_COL + hour * (CELL_W + GAP)}
+              y={12}
               fontSize={9}
               fill="#71717A"
               style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
             >
-              {dayLabel}
+              {String(hour).padStart(2, "0")}
             </text>
-            {Array.from({ length: 24 }, (_, hour) => {
-              const cell = bySlot.get(`${dayOfWeek}:${hour}`) ?? { dayOfWeek, hour, value: 0 };
-              const level = getTimingHeatmapLevel(cell.value);
-              const style = LEVEL_FILLS[level];
-              const label = `${dayLabel} ${String(hour).padStart(2, "0")}:00 — ${formatValue(cell.value)} ${unitLabel}`;
-              return (
-                <rect
-                  key={hour}
-                  x={LABEL_COL + hour * (CELL_W + GAP)}
-                  y={TOP + dayOfWeek * rowHeight}
-                  width={CELL_W}
-                  height={CELL_H}
-                  rx={4}
-                  fill={style.fill}
-                  fillOpacity={style.fillOpacity}
-                  stroke="#E8E8EB"
-                  strokeWidth={1}
-                  tabIndex={onSelect ? 0 : undefined}
-                  role={onSelect ? "button" : undefined}
-                  aria-label={onSelect ? label : undefined}
-                  onClick={onSelect ? () => onSelect(cell) : undefined}
-                  onKeyDown={onSelect ? (event) => handleKeyDown(event, cell) : undefined}
-                  className={onSelect ? "cursor-pointer focus:outline-none focus:stroke-[#2F4BFF]" : undefined}
-                  style={{ cursor: onSelect ? "pointer" : undefined }}
-                >
-                  <title>{label}</title>
-                </rect>
-              );
-            })}
-          </g>
-        ))}
-      </svg>
+          ))}
+          {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) => (
+            <g key={dayLabel}>
+              <text
+                x={0}
+                y={TOP + dayOfWeek * rowHeight + CELL_H - 4}
+                fontSize={9}
+                fill="#71717A"
+                style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontVariantNumeric: "tabular-nums" }}
+              >
+                {dayLabel}
+              </text>
+              {Array.from({ length: 24 }, (_, hour) => {
+                const cell = bySlot.get(`${dayOfWeek}:${hour}`) ?? { dayOfWeek, hour, value: 0 };
+                const level = getTimingHeatmapLevel(cell.value);
+                const style = LEVEL_FILLS[level];
+                return (
+                  <rect
+                    key={hour}
+                    x={LABEL_COL + hour * (CELL_W + GAP)}
+                    y={TOP + dayOfWeek * rowHeight}
+                    width={CELL_W}
+                    height={CELL_H}
+                    rx={4}
+                    fill={style.fill}
+                    fillOpacity={style.fillOpacity}
+                    stroke="#E8E8EB"
+                    strokeWidth={1}
+                  />
+                );
+              })}
+            </g>
+          ))}
+        </svg>
+        {TIMING_DAY_LABELS.map((dayLabel, dayOfWeek) =>
+          Array.from({ length: 24 }, (_, hour) => {
+            const cell = bySlot.get(`${dayOfWeek}:${hour}`) ?? { dayOfWeek, hour, value: 0 };
+            const label = `${dayLabel} ${String(hour).padStart(2, "0")}:00 — ${formatValue(cell.value)} ${unitLabel}`;
+            return (
+              <div
+                key={`${dayOfWeek}:${hour}`}
+                className="absolute"
+                style={{
+                  left: `${((LABEL_COL + hour * (CELL_W + GAP)) / WIDTH) * 100}%`,
+                  top: `${((TOP + dayOfWeek * rowHeight) / height) * 100}%`,
+                  width: `${(CELL_W / WIDTH) * 100}%`,
+                  height: `${(CELL_H / height) * 100}%`,
+                }}
+              >
+                <Tooltip content={label} delayMs={150} className="block h-full w-full">
+                  <button
+                    type="button"
+                    aria-label={label}
+                    onClick={onSelect ? () => onSelect(cell) : undefined}
+                    className="h-full w-full cursor-pointer rounded-[4px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]"
+                  />
+                </Tooltip>
+              </div>
+            );
+          }),
+        )}
+      </div>
       {cells.length === 0 ? (
         <p className="mt-2 text-sm text-[#71717A]" role="note">
           {emptyLabel}

@@ -6,37 +6,84 @@ import { useTransition } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
-  MONEY_RANGES,
+  DEFAULT_MONEY_CALENDAR_RANGE,
+  DEFAULT_MONEY_MODE,
+  DEFAULT_MONEY_PERIOD_RANGE,
+  DEFAULT_WORK_RANGE,
+  MONEY_CALENDAR_RANGES,
+  MONEY_PERIOD_RANGES,
   WORK_RANGES,
   type AnalyticsRange,
   type AnalyticsTab,
+  type MoneyMode,
 } from "./analytics-controls";
 
 type AnalyticsHeaderProps = {
   tab: AnalyticsTab;
   range: AnalyticsRange;
+  mode: MoneyMode;
 };
 
 /**
- * URL-backed analytics controls. Tab and range live in the query string so
- * views are shareable; navigation runs in a transition so the previous
- * panel stays on screen (with pending feedback) instead of flashing.
+ * URL-backed analytics controls implementing the canonical contract:
+ * - Work: `?tab=work&range=7d|30d|90d|ytd` (default 30d); `actor` is
+ *   preserved untouched in the URL (its UI lands in a later issue).
+ * - Money: `?tab=money&mode=periods|calendar` (default periods) with
+ *   `range=3p|6p` in periods mode (default 6p) or `range=30d|90d|ytd`
+ *   in calendar mode (default 30d).
+ * Navigation runs in a transition so the previous panel stays on screen
+ * (with pending feedback) instead of flashing.
  */
-export function AnalyticsHeader({ tab, range }: AnalyticsHeaderProps) {
+export function AnalyticsHeader({ tab, range, mode }: AnalyticsHeaderProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  function navigate(nextTab: AnalyticsTab, nextRange: AnalyticsRange) {
+  function navigate(mutate: (params: URLSearchParams) => void) {
     const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", nextTab);
-    params.set("range", nextRange);
+    mutate(params);
     startTransition(() => {
       router.push(`/analytics?${params.toString()}`, { scroll: false });
     });
   }
 
-  const rangeOptions = tab === "money" ? MONEY_RANGES : WORK_RANGES;
+  function switchTab(nextTab: AnalyticsTab) {
+    navigate((params) => {
+      params.set("tab", nextTab);
+      if (nextTab === "money") {
+        params.set("mode", DEFAULT_MONEY_MODE);
+        params.set("range", DEFAULT_MONEY_PERIOD_RANGE);
+      } else {
+        params.delete("mode");
+        params.set("range", DEFAULT_WORK_RANGE);
+      }
+    });
+  }
+
+  function switchMode(nextMode: MoneyMode) {
+    navigate((params) => {
+      params.set("mode", nextMode);
+      params.set(
+        "range",
+        nextMode === "calendar"
+          ? DEFAULT_MONEY_CALENDAR_RANGE
+          : DEFAULT_MONEY_PERIOD_RANGE,
+      );
+    });
+  }
+
+  function switchRange(nextRange: AnalyticsRange) {
+    navigate((params) => {
+      params.set("range", nextRange);
+    });
+  }
+
+  const rangeOptions =
+    tab === "money"
+      ? mode === "calendar"
+        ? MONEY_CALENDAR_RANGES
+        : MONEY_PERIOD_RANGES
+      : WORK_RANGES;
 
   return (
     <div
@@ -44,17 +91,7 @@ export function AnalyticsHeader({ tab, range }: AnalyticsHeaderProps) {
       className={cn("flex flex-col gap-3 transition-opacity", isPending && "opacity-60")}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs
-          value={tab}
-          onValueChange={(value) => {
-            const nextTab = value === "money" ? "money" : "work";
-            // Switching domains falls back to that domain's default window
-            // unless the carried range is valid for it (periods is money-only).
-            const carryRange =
-              nextTab === "work" && range === "periods" ? "30D" : range;
-            navigate(nextTab, carryRange as AnalyticsRange);
-          }}
-        >
+        <Tabs value={tab} onValueChange={(value) => switchTab(value === "money" ? "money" : "work")}>
           <TabsList
             role="tablist"
             aria-label="Analytics domain"
@@ -78,24 +115,44 @@ export function AnalyticsHeader({ tab, range }: AnalyticsHeaderProps) {
             </TabsTrigger>
           </TabsList>
         </Tabs>
-        <div className="flex items-center gap-2" role="group" aria-label="Time range">
-          {rangeOptions.map((option) => {
-            const active = option.value === range;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => navigate(tab, option.value)}
-                className={cn(
-                  "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
-                  active && "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
-                )}
-              >
-                {option.label}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === "money" ? (
+            <div className="flex items-center gap-2" role="group" aria-label="Money range mode">
+              {(["periods", "calendar"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={mode === option}
+                  onClick={() => switchMode(option)}
+                  className={cn(
+                    "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
+                    mode === option && "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
+                  )}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex items-center gap-2" role="group" aria-label="Time range">
+            {rangeOptions.map((option) => {
+              const active = option.value === range;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => switchRange(option.value)}
+                  className={cn(
+                    "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
+                    active && "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
       <span role="status" className="min-h-5 text-sm text-[#71717A]">
