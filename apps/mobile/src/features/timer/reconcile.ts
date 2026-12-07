@@ -43,6 +43,12 @@ export async function reconcileTimerWorkspace(
     try {
       await dependencies.stopSession(pendingStop.sessionId);
       await dependencies.clearPendingStop();
+      if (workspace.activeSession?.sessionId === pendingStop.sessionId) {
+        // The cached workspace is stale: the session we just stopped is still
+        // in it, so do not re-post its notification.
+        dependencies.dismissNotification();
+        return "dismissed";
+      }
     } catch {
       // Keep the notification and the pending marker so a later foreground
       // retry or the Stop action can finish the stop.

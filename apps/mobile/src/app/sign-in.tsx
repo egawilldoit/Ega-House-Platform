@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 
 import { AppText, Button, Input, Screen } from "../components/ui";
 import { EgaApiError, getApiClient, unwrapApiResult } from "../lib/api";
@@ -48,13 +48,25 @@ export default function SignInScreen() {
 
   return (
     <Screen>
-      <View style={{ flex: 1, justifyContent: "center", gap: spacing.lg }}>
-        <View style={{ gap: spacing.xs }}>
-          <AppText variant="page">EGA House</AppText>
-          <AppText variant="body" color={colors.muted}>
-            Sign in to reach your tasks, timer, and notifications.
-          </AppText>
-        </View>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: "center",
+            gap: spacing.lg,
+            paddingVertical: spacing.lg,
+          }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={{ gap: spacing.xs }}>
+            <AppText variant="page">EGA House</AppText>
+            <AppText variant="body" color={colors.muted}>
+              Sign in to reach your tasks, timer, and notifications.
+            </AppText>
+          </View>
 
         <Input
           label="Email"
@@ -93,12 +105,13 @@ export default function SignInScreen() {
           </View>
         ) : null}
 
-        <Button
-          label={login.isPending ? "Signing in…" : "Sign in"}
-          disabled={!email.trim() || password.length === 0 || login.isPending}
-          onPress={() => login.mutate()}
-        />
-      </View>
+          <Button
+            label={login.isPending ? "Signing in…" : "Sign in"}
+            disabled={!email.trim() || password.length === 0 || login.isPending}
+            onPress={() => login.mutate()}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Screen>
   );
 }

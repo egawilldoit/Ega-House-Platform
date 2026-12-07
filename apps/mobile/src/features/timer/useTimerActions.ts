@@ -7,6 +7,7 @@ import {
   handleNotificationStopAction,
   timerNotificationService,
 } from "../notifications/timerNotificationService";
+import { resolveTimerTaskAction } from "./actions";
 import { TIMER_QUERY_KEY } from "./useTimer";
 
 async function invalidateTimerAndTasks(): Promise<void> {
@@ -38,11 +39,11 @@ export function useTimerActions() {
   const switchTask = useMutation({
     mutationFn: async (taskId: string): Promise<TimerStartResponse> => {
       const workspace = queryClient.getQueryData<TimerWorkspaceState>(TIMER_QUERY_KEY);
-      const sessionId = workspace?.activeSession?.sessionId;
-      if (!sessionId) {
-        return unwrapApiResult(await getApiClient().timer.start(taskId));
+      const action = resolveTimerTaskAction(taskId, workspace?.activeSession?.sessionId);
+      if (action.kind === "start") {
+        return unwrapApiResult(await getApiClient().timer.start(action.taskId));
       }
-      return unwrapApiResult(await getApiClient().timer.switch({ taskId, sessionId }));
+      return unwrapApiResult(await getApiClient().timer.switch(action.input));
     },
     retry: 0,
     onSuccess: async (result) => {

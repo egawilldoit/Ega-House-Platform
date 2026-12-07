@@ -1,7 +1,7 @@
 import type { MobileTaskListItem } from "@ega/contracts/mobile";
 import { Circle, CircleCheck, Play } from "lucide-react-native";
 import { memo } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppText, Chip, IconButton } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
@@ -41,12 +41,16 @@ export const TaskRow = memo(function TaskRow({
         )}
       </IconButton>
 
-      <View style={styles.copy}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${task.title}`}
+        style={styles.copy}
+        onPress={() => onPress(task)}
+      >
         <AppText
           variant="bodyLarge"
           color={completed ? colors.muted : colors.foreground}
           style={completed ? styles.completed : undefined}
-          onPress={() => onPress(task)}
         >
           {task.title}
         </AppText>
@@ -55,7 +59,7 @@ export const TaskRow = memo(function TaskRow({
           {task.dueDate ? <Chip label={task.dueDate} /> : null}
           {task.project?.name ? <Chip label={task.project.name} /> : null}
         </View>
-      </View>
+      </Pressable>
 
       <IconButton accessibilityLabel={`Start timer for ${task.title}`} onPress={() => onStartTimer(task)}>
         <Play color={colors.accent} size={22} />

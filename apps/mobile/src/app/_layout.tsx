@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { addTimerStopListener } from "../../modules/ega-timer-notification";
+import { timerStopSessionId } from "../lib/deep-link";
 import {
   configureFocusManager,
   configureOnlineManager,
@@ -16,6 +17,7 @@ import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
 import { handleNotificationStopAction } from "../features/notifications/timerNotificationService";
 import { registerForPushNotifications } from "../features/notifications/pushRegistration";
+import { useTimerWorkspace } from "../features/timer/useTimer";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -58,10 +60,8 @@ function AuthGate() {
   const url = Linking.useURL();
   useEffect(() => {
     if (!url || status !== "authenticated") return;
-    const parsed = Linking.parse(url);
-    if (parsed.path !== "timer") return;
-    const stopSessionId = parsed.queryParams?.stopSessionId;
-    if (typeof stopSessionId === "string" && stopSessionId) {
+    const stopSessionId = timerStopSessionId(Linking.parse(url));
+    if (stopSessionId) {
       void handleNotificationStopAction(stopSessionId);
     }
   }, [url, status]);
@@ -76,6 +76,13 @@ function AuthGate() {
     }
   }, [status, segments, router]);
 
+  // Mounted on every authenticated tab so foreground refetch can reconcile
+  // the active timer and retry a persisted pending stop.
+  return status === "authenticated" ? <TimerReconciler /> : null;
+}
+
+function TimerReconciler() {
+  useTimerWorkspace();
   return null;
 }
 

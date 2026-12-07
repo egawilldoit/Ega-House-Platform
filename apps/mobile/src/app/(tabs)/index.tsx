@@ -47,9 +47,11 @@ export default function TasksScreen() {
 
   const startTimer = useCallback(
     (task: MobileTaskListItem) => {
-      timer.start.mutate(task.id);
+      // Switching handles both cases: no active session starts, an active one
+      // switches instead of failing with a 409.
+      timer.switchTask.mutate(task.id);
     },
-    [timer.start],
+    [timer.switchTask],
   );
 
   const tasks = tasksQuery.data?.tasks ?? [];
@@ -95,6 +97,11 @@ export default function TasksScreen() {
             {tasksQuery.error ? (
               <AppText variant="meta" color={colors.danger}>
                 {tasksQuery.error.message}
+              </AppText>
+            ) : null}
+            {timer.switchTask.error ? (
+              <AppText variant="meta" color={colors.danger}>
+                {timer.switchTask.error.message}
               </AppText>
             ) : null}
           </View>

@@ -43,9 +43,19 @@ export function TaskFormSheet({
   const archiveTask = useArchiveTask();
   const createReminder = useCreateTaskReminder();
   const cancelReminder = useCancelTaskReminder();
+  const resetCreateTask = createTask.reset;
+  const resetUpdateTask = updateTask.reset;
+  const resetArchiveTask = archiveTask.reset;
+  const resetCreateReminder = createReminder.reset;
+  const resetCancelReminder = cancelReminder.reset;
 
   useEffect(() => {
     if (!visible) return;
+    resetCreateTask();
+    resetUpdateTask();
+    resetArchiveTask();
+    resetCreateReminder();
+    resetCancelReminder();
     setTitle(task?.title ?? "");
     setPriority(task?.priority ?? "medium");
     setDueDate(task?.dueDate ?? "");
@@ -53,7 +63,16 @@ export function TaskFormSheet({
     setProjectId(task?.project.id ?? projects[0]?.id ?? null);
     setRemindAt("");
     setReminderError(null);
-  }, [task, visible, projects]);
+  }, [
+    task,
+    visible,
+    projects,
+    resetCreateTask,
+    resetUpdateTask,
+    resetArchiveTask,
+    resetCreateReminder,
+    resetCancelReminder,
+  ]);
 
   const saving = createTask.isPending || updateTask.isPending;
   const canSave = title.trim().length > 0 && (task !== null || projectId !== null);

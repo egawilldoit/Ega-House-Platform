@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { TimerWorkspaceState } from "@ega/contracts/mobile";
 
+import { resolveTimerTaskAction } from "../src/features/timer/actions";
 import { computeElapsedMs, formatElapsed } from "../src/features/timer/elapsed";
 import { reconcileTimerWorkspace } from "../src/features/timer/reconcile";
 
@@ -95,6 +96,34 @@ test("a failed pending stop keeps the marker and the notification", async () => 
   assert.equal(outcome, "pending-failed");
   assert.equal(cleared, 0);
   assert.equal(dismissed, 0);
+});
+
+test("starting a task with an active timer resolves to switch, not start", () => {
+  assert.deepEqual(resolveTimerTaskAction("task-2", "session-1"), {
+    kind: "switch",
+    input: { taskId: "task-2", sessionId: "session-1" },
+  });
+  assert.deepEqual(resolveTimerTaskAction("task-2", null), { kind: "start", taskId: "task-2" });
+});
+
+test("a pending stop for the still-cached active session dismisses without re-posting", async () => {
+  let dismissed = 0;
+  let shown = 0;
+  const outcome = await reconcileTimerWorkspace(workspace(true), {
+    getPendingStop: async () => ({ sessionId: "session-1", stoppedAtMs: 123 }),
+    stopSession: async () => {},
+    clearPendingStop: async () => {},
+    showNotification: () => {
+      shown += 1;
+    },
+    dismissNotification: () => {
+      dismissed += 1;
+    },
+  });
+
+  assert.equal(outcome, "dismissed");
+  assert.equal(dismissed, 1);
+  assert.equal(shown, 0);
 });
 
 test("a successful pending stop clears the marker before reconciling", async () => {
