@@ -74,6 +74,7 @@ const WORKSPACES = [
     dir: 'apps/server',
     name: '@ega/server',
     version: '0.1.0',
+    entry: './src/exports.ts',
     dependencies: {
       '@ega/application': '0.1.0',
       '@ega/contracts': '0.1.0',
@@ -84,7 +85,6 @@ const WORKSPACES = [
       '@supabase/supabase-js': '^2.103.0',
       hono: '^4',
     },
-    entry: './src/index.ts',
   },
 ];
 

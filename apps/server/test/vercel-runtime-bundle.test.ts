@@ -11,6 +11,10 @@ const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, "..");
 const generatedEntrypoint = path.join(serverRoot, "index.js");
+const hijackableEntrypoints = [
+  path.join(serverRoot, "index.ts"),
+  path.join(serverRoot, "src", "index.ts"),
+];
 const configPath = path.join(serverRoot, "vercel.json");
 const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
 
@@ -24,11 +28,18 @@ function restoreEnv(name: string, value: string | undefined): void {
 
 test("Vercel production build emits a self-contained JavaScript entrypoint", async () => {
   const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), "ega-server-vercel-bundle-"));
-  const isolatedEntrypoint = path.join(isolatedDir, "index.mjs");
+  const isolatedEntrypoint = path.join(isolatedDir, "index.js");
   const previousUrl = process.env.SUPABASE_URL;
   const previousAnon = process.env.SUPABASE_ANON_KEY;
 
   try {
+    for (const hijackable of hijackableEntrypoints) {
+      assert.equal(
+        fs.existsSync(hijackable),
+        false,
+        `${path.relative(serverRoot, hijackable)} must not exist: the Hono preset would compile it instead of the self-contained bundle`,
+      );
+    }
     fs.rmSync(generatedEntrypoint, { force: true });
 
     await execFileAsync(npmCommand, ["run", "build:vercel"], {
@@ -60,7 +71,13 @@ test("Vercel production build emits a self-contained JavaScript entrypoint", asy
       "the production server bundle must stay on lightweight PostgREST + direct Auth fetch without bundling full Supabase SDK subsystems",
     );
 
+    fs.writeFileSync(path.join(isolatedDir, "package.json"), JSON.stringify({ type: "module" }));
     fs.copyFileSync(generatedEntrypoint, isolatedEntrypoint);
+    assert.equal(
+      fs.existsSync(path.join(isolatedDir, "node_modules")),
+      false,
+      "the isolated runtime proof must have zero node_modules",
+    );
     process.env.SUPABASE_URL = SUPABASE_PLACEHOLDER_URL;
     process.env.SUPABASE_ANON_KEY = SUPABASE_PLACEHOLDER_KEY;
 

@@ -42,7 +42,14 @@ export function Button({
         typeof style === "function" ? style(state) : style,
       ]}
     >
-      <AppText variant="bodyLarge" color={textColor} style={styles.label}>
+      <AppText
+        variant="bodyLarge"
+        color={textColor}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.9}
+        style={styles.label}
+      >
         {label}
       </AppText>
     </Pressable>
@@ -56,5 +63,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  label: { fontWeight: "600" },
+  label: { fontWeight: "600", flexShrink: 0, textAlign: "center" },
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createApp, type ServerDependencies } from "../src/index";
+import { createApp, type ServerDependencies } from "../src/exports";
 
 type QueryResult = { data: unknown; error: { code?: string; message?: string } | null };
 type ChainStep = { method: string; args: unknown[] };

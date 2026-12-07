@@ -1,4 +1,4 @@
-import { createProductionApp } from "./src/app";
+import { createProductionApp } from "./app";
 
 const app = createProductionApp();
 

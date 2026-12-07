@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { obligationReceiptFingerprint } from "@ega/application";
 
-import { createApp } from "../src/index";
+import { createApp } from "../src/exports";
 
 type QueryResult = {
   data: unknown;

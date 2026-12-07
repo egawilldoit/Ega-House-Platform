@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { createApp, type ServerDependencies } from "../src/index";
+import { createApp, type ServerDependencies } from "../src/exports";
 
 /**
  * Controlled transport tests. The app receives a fake token verifier and a

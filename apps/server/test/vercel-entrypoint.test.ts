@@ -12,23 +12,23 @@ const execFileAsync = promisify(execFile);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, "..");
-const entrypointPath = path.join(serverRoot, "index.ts");
+const entrypointPath = path.join(serverRoot, "src", "vercel.ts");
 
-// Vercel's native Hono preset is zero-config: the project root (or src/index)
-// default-exports the Hono application. It must not be routed through an
-// api/index generic function rewrite.
-test("native Hono deployment uses the project-root index.ts entrypoint", () => {
+// The Vercel build source default-exports the Hono application. esbuild turns
+// it into the self-contained project-root index.js that the native Hono preset
+// loads; it must not be routed through an api/index generic function rewrite.
+test("Vercel build source is src/vercel.ts", () => {
   assert.equal(
     fs.existsSync(entrypointPath),
     true,
-    "apps/server/index.ts must exist for the native Hono preset",
+    "apps/server/src/vercel.ts must exist as the bundled Vercel entrypoint source",
   );
 });
 
 // Production contract: the deployed module refuses to initialize without the
 // Supabase env pair. Proven in a child process because env vars are read at
 // module scope and must be absent there.
-test("index.ts fails fast without SUPABASE_URL/SUPABASE_ANON_KEY", async () => {
+test("src/vercel.ts fails fast without SUPABASE_URL/SUPABASE_ANON_KEY", async () => {
   const candidates = [
     path.join(serverRoot, "..", "..", "node_modules", ".bin", "tsx"),
     path.join(serverRoot, "..", "..", "..", "node_modules", ".bin", "tsx"),
