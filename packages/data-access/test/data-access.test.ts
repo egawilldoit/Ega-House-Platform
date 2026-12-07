@@ -1088,12 +1088,12 @@ test("active goal list excludes archived project ancestry", async () => {
   const fake = fakeSupabase();
   fake.pushResult("projects", { data: [{ id: ARCHIVE_PROJECT_ID }], error: null });
   fake.pushResult("goals", { data: [], error: null });
-  fake.pushResult("goals", { data: [], error: null });
 
   const result = await goalsRepository(fake).listGoals(ACTOR, "active");
 
   assert.deepEqual(result, { ok: true, value: [] });
-  const listSteps = stepsFor(fake, 2);
+  assert.deepEqual(fake.calls.map((call) => call.table), ["projects", "goals"]);
+  const listSteps = stepsFor(fake, 1);
   assert.ok(listSteps.some((step) => step.method === "neq" && step.args[1] === "archived"));
   assert.deepEqual(
     listSteps.find((step) => step.method === "not")?.args,

@@ -80,6 +80,7 @@ const WORKSPACES = [
       '@ega/data-access': '0.1.0',
       '@ega/domain': '0.1.0',
       '@hono/node-server': '^2.0.11',
+      '@supabase/postgrest-js': '^2.105.4',
       '@supabase/supabase-js': '^2.103.0',
       hono: '^4',
     },
