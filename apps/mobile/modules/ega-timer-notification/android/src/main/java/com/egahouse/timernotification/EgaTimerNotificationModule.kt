@@ -4,8 +4,8 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * Phase 0 stub. Phase 3 implements the ongoing timer notification with the
- * Android NotificationManager and a foreground service.
+ * Phase 0 stub. Phase 3 implements a plain ongoing chronometer notification
+ * with the Android NotificationManager, driven by the session start time.
  */
 class EgaTimerNotificationModule : Module() {
   override fun definition() = ModuleDefinition {

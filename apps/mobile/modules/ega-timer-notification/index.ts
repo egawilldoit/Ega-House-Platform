@@ -1,10 +1,13 @@
-import { requireNativeModule } from "expo-modules-core";
+import { requireOptionalNativeModule } from "expo-modules-core";
+import { Platform } from "react-native";
 
+/** Count-up payload for the ongoing focus-timer notification. */
 export type TimerNotificationPayload = {
-  timerId: string;
+  sessionId: string;
   title: string;
   body: string;
-  endsAt: number;
+  /** Epoch milliseconds when the focus session started. */
+  startedAtMs: number;
 };
 
 export type EgaTimerNotificationNativeModule = {
@@ -14,23 +17,25 @@ export type EgaTimerNotificationNativeModule = {
 };
 
 /**
- * Local Expo module for the timer foreground/ongoing notification.
- * Phase 3 implements the Android side; the JS surface is fixed now so feature
- * code has one stable contract.
+ * Local Expo module for the timer chronometer notification. Optional on
+ * purpose: iOS, web, Expo Go, and unit tests have no Android native module, so
+ * every call is a safe no-op there. Phase 3 implements the Android side.
  */
 const EgaTimerNotification =
-  requireNativeModule<EgaTimerNotificationNativeModule>("EgaTimerNotification");
+  Platform.OS === "android"
+    ? requireOptionalNativeModule<EgaTimerNotificationNativeModule>("EgaTimerNotification")
+    : null;
 
 export function showTimerNotification(payload: TimerNotificationPayload): void {
-  EgaTimerNotification.showTimerNotification(payload);
+  EgaTimerNotification?.showTimerNotification(payload);
 }
 
 export function updateTimerNotification(payload: TimerNotificationPayload): void {
-  EgaTimerNotification.updateTimerNotification(payload);
+  EgaTimerNotification?.updateTimerNotification(payload);
 }
 
 export function dismissTimerNotification(): void {
-  EgaTimerNotification.dismissTimerNotification();
+  EgaTimerNotification?.dismissTimerNotification();
 }
 
 export default EgaTimerNotification;

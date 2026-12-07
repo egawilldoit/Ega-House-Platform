@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { EgaApiError, unwrapApiResult } from "../src/lib/api";
+import { EgaApiError, handleAuthError, unwrapApiResult } from "../src/lib/api";
 
 function captureApiError(run: () => void): EgaApiError {
   try {
@@ -29,6 +29,36 @@ test("unwrapApiResult throws a typed EgaApiError for an error envelope", () => {
   assert.equal(error.code, "VALIDATION");
   assert.equal(error.status, 400);
   assert.equal(error.message, "Title is required.");
+});
+
+test("auth errors clear both tokens and query caches", async () => {
+  const cleared: string[] = [];
+
+  await handleAuthError({
+    clearSession: async () => {
+      cleared.push("session");
+    },
+    clearQueryCaches: async () => {
+      cleared.push("query-cache");
+    },
+  });
+
+  assert.deepEqual(cleared.sort(), ["query-cache", "session"]);
+});
+
+test("a failing token cleanup does not skip the query cache cleanup", async () => {
+  let queryCleared = 0;
+
+  await handleAuthError({
+    clearSession: async () => {
+      throw new Error("secure store unavailable");
+    },
+    clearQueryCaches: async () => {
+      queryCleared += 1;
+    },
+  });
+
+  assert.equal(queryCleared, 1);
 });
 
 test("transport failures keep their NETWORK/TIMEOUT classification", () => {

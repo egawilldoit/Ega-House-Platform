@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createRefreshRequest,
   createSingleFlightRefresh,
+  REFRESH_TIMEOUT_MS,
   type RefreshOutcome,
   type TokenPair,
   type TokenStorage,
@@ -126,6 +128,26 @@ test("a missing refresh token does not call the server", async () => {
 
   assert.equal(await refresh(), false);
   assert.equal(calls, 0);
+});
+
+test("refresh keeps the HTTP transport's 15 second bound", () => {
+  assert.equal(REFRESH_TIMEOUT_MS, 15_000);
+});
+
+test("a stalled refresh times out as unavailable instead of hanging", async () => {
+  const refresh = createRefreshRequest({
+    timeoutMs: 20,
+    fetch: (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      }),
+  });
+
+  assert.deepEqual(await refresh("refresh-1"), { status: "unavailable" });
 });
 
 test("a rejected refresh resolves false and releases the lock", async () => {

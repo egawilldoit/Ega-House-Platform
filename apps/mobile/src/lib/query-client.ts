@@ -77,8 +77,13 @@ export function configureFocusManager(): () => void {
   };
 }
 
-/** Logout: drop in-memory queries, the persisted cache, and both tokens. */
-export async function clearAllMobileCaches(): Promise<void> {
+/** Drop in-memory queries and the AsyncStorage-persisted cache. */
+export async function clearQueryCaches(): Promise<void> {
   queryClient.clear();
-  await Promise.all([AsyncStorage.removeItem(QUERY_CACHE_KEY), clearSession()]);
+  await AsyncStorage.removeItem(QUERY_CACHE_KEY);
+}
+
+/** Logout: drop query caches and both tokens. */
+export async function clearAllMobileCaches(): Promise<void> {
+  await Promise.all([clearQueryCaches(), clearSession()]);
 }

@@ -12,6 +12,7 @@ import { API_BASE_URL } from "./config";
  */
 export const ACCESS_TOKEN_KEY = "ega.auth.access_token";
 export const REFRESH_TOKEN_KEY = "ega.auth.refresh_token";
+export const REFRESH_TIMEOUT_MS = 15_000;
 
 export type TokenPair = {
   accessToken: string;
@@ -38,51 +39,117 @@ export type RefreshDependencies = {
   requestRefresh: RefreshRequest;
 };
 
+/** Narrow fetch surface so tests can drive refresh without a native runtime. */
+export type RefreshFetch = (
+  input: string,
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  },
+) => Promise<Response>;
+
+export type RefreshRequestOptions = {
+  baseUrl?: string;
+  timeoutMs?: number;
+  fetch?: RefreshFetch;
+};
+
+export type SessionChangeReason = "signed-in" | "signed-out";
+export type SessionChangeEvent = { reason: SessionChangeReason };
+export type SessionChangeListener = (event: SessionChangeEvent) => void;
+
+const sessionChangeListeners = new Set<SessionChangeListener>();
+
+/**
+ * Subscribe to local session transitions (sign-in, sign-out, or a terminal
+ * 401 cleanup) so navigation can react without polling SecureStore.
+ */
+export function subscribeSessionChange(listener: SessionChangeListener): () => void {
+  sessionChangeListeners.add(listener);
+  return () => {
+    sessionChangeListeners.delete(listener);
+  };
+}
+
+function emitSessionChange(reason: SessionChangeReason): void {
+  for (const listener of [...sessionChangeListeners]) {
+    try {
+      listener({ reason });
+    } catch {
+      // One broken listener must not block the others or the caller.
+    }
+  }
+}
+
 async function defaultStorage(): Promise<TokenStorage> {
   // Lazy so pure unit tests never load the native SecureStore module.
   const { secureStoreTokenStorage } = await import("./secure-store");
   return secureStoreTokenStorage;
 }
 
-async function defaultRefreshRequest(refreshToken: string): Promise<RefreshOutcome> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
-    });
-  } catch {
-    // Offline or transport failure: keep the session, do not sign the user out.
-    return { status: "unavailable" };
-  }
+/**
+ * Build the refresh request with a bounded timeout, matching the HTTP
+ * transport. A stalled network can therefore never hang the single-flight
+ * refresh forever.
+ */
+export function createRefreshRequest(options: RefreshRequestOptions = {}): RefreshRequest {
+  const baseUrl = options.baseUrl ?? API_BASE_URL;
+  const timeoutMs = options.timeoutMs ?? REFRESH_TIMEOUT_MS;
+  const fetchImpl: RefreshFetch =
+    options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
-  if (response.status === 400 || response.status === 401) {
-    return { status: "expired" };
-  }
-  if (!response.ok) {
-    return { status: "unavailable" };
-  }
+  return async (refreshToken) => {
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    if (timeoutMs > 0) {
+      timeout = setTimeout(() => controller.abort(new Error("Refresh timed out.")), timeoutMs);
+    }
 
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    return { status: "unavailable" };
-  }
+    try {
+      const response = await fetchImpl(`${baseUrl}/api/auth/refresh`, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+        signal: controller.signal,
+      });
 
-  if (!isMobileAuthRefreshResponse(body)) {
-    return { status: "unavailable" };
-  }
+      if (response.status === 400 || response.status === 401) {
+        return { status: "expired" };
+      }
+      if (!response.ok) {
+        return { status: "unavailable" };
+      }
 
-  return {
-    status: "refreshed",
-    tokens: {
-      accessToken: body.session.accessToken,
-      refreshToken: body.session.refreshToken,
-    },
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        return { status: "unavailable" };
+      }
+
+      if (!isMobileAuthRefreshResponse(body)) {
+        return { status: "unavailable" };
+      }
+
+      return {
+        status: "refreshed",
+        tokens: {
+          accessToken: body.session.accessToken,
+          refreshToken: body.session.refreshToken,
+        },
+      };
+    } catch {
+      // Offline, aborted, or timed out: keep the session for a later retry.
+      return { status: "unavailable" };
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+    }
   };
 }
+
+const defaultRefreshRequest = createRefreshRequest();
 
 /**
  * Build a single-flight refresh function. Every caller awaiting the same
@@ -143,9 +210,14 @@ export async function getRefreshToken(): Promise<string | null> {
 
 export async function saveSession(tokens: TokenPair): Promise<void> {
   await (await defaultStorage()).setTokens(tokens);
+  emitSessionChange("signed-in");
 }
 
-/** Logout/local sign-out: removes both token entries. */
+/** Logout/local sign-out: removes both token entries and notifies listeners. */
 export async function clearSession(): Promise<void> {
-  await (await defaultStorage()).clear();
+  try {
+    await (await defaultStorage()).clear();
+  } finally {
+    emitSessionChange("signed-out");
+  }
 }

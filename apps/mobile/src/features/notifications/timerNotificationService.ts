@@ -10,17 +10,17 @@ import {
  * facade; it never imports the native module or expo-notifications directly.
  */
 export type TimerNotificationState = {
-  timerId: string;
+  sessionId: string;
   title: string;
-  endsAt: number;
+  startedAtMs: number;
 };
 
 function toPayload(state: TimerNotificationState): TimerNotificationPayload {
   return {
-    timerId: state.timerId,
+    sessionId: state.sessionId,
     title: state.title,
     body: `${state.title} is running`,
-    endsAt: state.endsAt,
+    startedAtMs: state.startedAtMs,
   };
 }
 

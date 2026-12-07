@@ -10,7 +10,7 @@ import {
   persistOptions,
   queryClient,
 } from "../lib/query-client";
-import { getAccessToken } from "../lib/session";
+import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
@@ -34,6 +34,14 @@ function AuthGate() {
       active = false;
     };
   }, []);
+
+  useEffect(
+    () =>
+      subscribeSessionChange((event) => {
+        setStatus(event.reason === "signed-in" ? "authenticated" : "anonymous");
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (status === "loading") return;

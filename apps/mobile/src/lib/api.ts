@@ -8,6 +8,33 @@ import {
 import { API_BASE_URL } from "./config";
 import { clearSession, getAccessToken, refreshAccessToken } from "./session";
 
+export type AuthErrorDependencies = {
+  clearSession: () => Promise<void>;
+  clearQueryCaches: () => Promise<void>;
+};
+
+const defaultAuthErrorDependencies: AuthErrorDependencies = {
+  clearSession,
+  async clearQueryCaches() {
+    // Lazy: tests and non-cache callers never load AsyncStorage/expo-network.
+    const { clearQueryCaches } = await import("./query-client");
+    await clearQueryCaches();
+  },
+};
+
+/**
+ * Terminal auth failure: clear both SecureStore tokens and the in-memory plus
+ * persisted TanStack Query caches. Dependencies are injectable for tests.
+ */
+export async function handleAuthError(
+  dependencies: AuthErrorDependencies = defaultAuthErrorDependencies,
+): Promise<void> {
+  await Promise.allSettled([
+    dependencies.clearSession(),
+    dependencies.clearQueryCaches(),
+  ]);
+}
+
 /** Typed error thrown at the TanStack Query boundary. */
 export class EgaApiError extends Error {
   readonly code: ApiErrorPayload["code"];
@@ -36,7 +63,7 @@ export function createEgaApiClient(): EgaApiClient {
     getAccessToken: () => getAccessToken(),
     refreshAccessToken: () => refreshAccessToken(),
     onAuthError: () => {
-      void clearSession();
+      void handleAuthError();
     },
   });
 }
