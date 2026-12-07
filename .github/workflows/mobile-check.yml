@@ -1,0 +1,45 @@
+name: Mobile JS Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &mobile_paths
+      - 'apps/mobile/**'
+      - 'packages/api-client/**'
+      - 'packages/contracts/**'
+      - 'packages/domain/**'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-check.yml'
+  push:
+    branches: [main]
+    paths: *mobile_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check:architecture
+      - name: Typecheck, test and inspect the Expo workspace
+        run: |
+          if [[ ! -f apps/mobile/package.json ]]; then
+            echo 'Skipping mobile JS checks because apps/mobile/package.json is absent.'
+            exit 0
+          fi
+
+          npm run mobile:typecheck
+          npm run mobile:test
+          npx --yes --prefix apps/mobile expo-doctor apps/mobile

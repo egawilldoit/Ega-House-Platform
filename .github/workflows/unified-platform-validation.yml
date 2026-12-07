@@ -14,6 +14,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web_changed: ${{ steps.paths.outputs.web_changed }}
+      db_changed: ${{ steps.paths.outputs.db_changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Detect changes that need platform validation
+        id: paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Use the pre-push SHA for multi-commit pushes. If it is unavailable, run both jobs.
+          run_full=true
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null ||
+             { [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] && git fetch --no-tags --depth=1 origin "$BASE_SHA"; }; then
+            git diff --name-only --no-renames -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/validation-paths"
+            run_full=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                apps/mobile/*|*.md) ;;
+                *) run_full=true; break ;;
+              esac
+            done < "$RUNNER_TEMP/validation-paths"
+          fi
+          echo "web_changed=$run_full" >> "$GITHUB_OUTPUT"
+          echo "db_changed=$run_full" >> "$GITHUB_OUTPUT"
+
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -56,39 +87,65 @@ jobs:
           npm exec -- vp run test:ega-runner-pr-loop
 
   web:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Report why web validation is skipped
+        if: needs.changes.result != 'success' || needs.changes.outputs.web_changed != 'true'
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEB_CHANGED: ${{ needs.changes.outputs.web_changed }}
+        run: |
+          if [[ "$CHANGES_RESULT" != success || "$WEB_CHANGED" != false ]]; then
+            echo '::error::Web change detection did not produce a result.'
+            exit 1
+          fi
+          echo 'Skipping web validation because the diff contains only mobile or Markdown changes.'
       - uses: actions/checkout@v5
+        if: needs.changes.outputs.web_changed == 'true'
       - uses: actions/setup-node@v6
+        if: needs.changes.outputs.web_changed == 'true'
         with:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+        if: needs.changes.outputs.web_changed == 'true'
       - run: npm exec -- vp run web:typecheck
+        if: needs.changes.outputs.web_changed == 'true'
       - run: npm exec -- vp run check:font-egress
+        if: needs.changes.outputs.web_changed == 'true'
       - run: npm exec -- vp run web:test
+        if: needs.changes.outputs.web_changed == 'true'
       - uses: supabase/setup-cli@v1
+        if: needs.changes.outputs.web_changed == 'true'
         with:
           version: 2.118.0
       - run: node scripts/e2e/local-backend.mjs start
+        if: needs.changes.outputs.web_changed == 'true'
       - name: Verify Money MCP against the disposable ledger
+        if: needs.changes.outputs.web_changed == 'true'
         env:
           MONEY_PURCHASE_E2E: "1"
         run: npm test --workspace @ega/web -- src/lib/mcp/money-purchase-workflows.integration.test.ts
       - run: node scripts/e2e/with-env.mjs npm run web:build
+        if: needs.changes.outputs.web_changed == 'true'
       - run: npm run smoke:web
-      - if: always() && hashFiles('.e2e-local/supabase/config.toml') != ''
+        if: needs.changes.outputs.web_changed == 'true'
+      - if: always() && needs.changes.outputs.web_changed == 'true' && hashFiles('.e2e-local/supabase/config.toml') != ''
         run: node scripts/e2e/local-backend.mjs stop
 
   database:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       PROOF_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/ega_proof
     services:
       postgres:
-        image: postgres:16
+        image: ${{ needs.changes.result == 'success' && needs.changes.outputs.db_changed == 'true' && 'postgres:16' || '' }}
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: ega_proof
@@ -100,67 +157,109 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      - name: Report why database validation is skipped
+        if: needs.changes.result != 'success' || needs.changes.outputs.db_changed != 'true'
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DB_CHANGED: ${{ needs.changes.outputs.db_changed }}
+        run: |
+          if [[ "$CHANGES_RESULT" != success || "$DB_CHANGED" != false ]]; then
+            echo '::error::Database change detection did not produce a result.'
+            exit 1
+          fi
+          echo 'Skipping database validation because the diff contains only mobile or Markdown changes.'
       - name: Checkout
+        if: needs.changes.outputs.db_changed == 'true'
         uses: actions/checkout@v5
       - name: Set up Node 22
+        if: needs.changes.outputs.db_changed == 'true'
         uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+        if: needs.changes.outputs.db_changed == 'true'
       - name: Prove task_sessions single-open invariant through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/timer-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MCP receipt and domain-fencing invariants through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/mcp-receipt-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove archived project purge invariants through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/project-purge-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove archive reconciliation, RLS scope and ancestry invariants through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/archive-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove project-template creation is atomic and idempotent through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/project-template-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task_status_events ledger and completed_at invariant through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/task-status-events-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove agent identity and attribution invariants through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/agent-actor-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task comment ownership, idempotency and reaction invariants through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/task-comments-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task activity attribution and producer coverage through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/task-activity-attribution-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task dependency ownership, cycle and date-window invariants through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/task-dependencies-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove task attachment metadata and Storage ownership through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/task-attachments-rls-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove Areas owner isolation and cross-owner assignment refusal through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/areas-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove Calendar sync scan-page commit and queue recovery through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node --import tsx scripts/db/calendar-sync-commit-scan-page-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove Calendar sync legacy job provenance across an account switch before 0109
+        if: needs.changes.outputs.db_changed == 'true'
         run: node --import tsx scripts/db/calendar-sync-legacy-provenance-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MCP upgrade from the current-main 0049 baseline with legacy grants
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/mcp-receipt-invariant-verify.mjs --url "$PROOF_DATABASE_URL" --upgrade-from 0049_operator_proposals
       - name: Prove unknown pre-0050 permission shapes fail closed atomically
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/mcp-receipt-invariant-verify.mjs --url "$PROOF_DATABASE_URL" --upgrade-from 0049_operator_proposals --expect-unknown-shape-failure
       - name: Prove user preference defaults, enum checks and owner RLS through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/user-preferences-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove personal expense ledger checks, RLS and soft delete through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/personal-expenses-invariant-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove personal expense Hono CRUD, idempotency and owner isolation against Postgres
+        if: needs.changes.outputs.db_changed == 'true'
         run: node --import tsx scripts/db/personal-expenses-api-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-01 finance grant profiles and grant-scoped Money RLS through the migration journal
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-01-finance-grants-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-05 budget plans, category taxonomy, counted coffee visits and grant-scoped RLS
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-05-budgets-coffee-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-06 obligation recurrence, lifecycle, full-payment links and RLS
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-06-obligations-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-07 atomic obligation payment, correction, undo and coherence
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-07-payments-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-08 day-start baselines, policy revisions and owner isolation
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-08-day-start-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-09 durable day close, replay, rollback and final-day boundary
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-09-day-close-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-10 close-snapshot reconciliation, atomic rollover and correction bridge
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-10-rollover-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-001-A optional day close and reviewed finalization with unverified days
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-001-a-optional-close-rollover-verify.mjs --url "$PROOF_DATABASE_URL"
       - name: Prove MONEY-001-A period continuity, supersession and successor adoption
+        if: needs.changes.outputs.db_changed == 'true'
         run: node scripts/db/money-001-a-period-continuity-verify.mjs --url "$PROOF_DATABASE_URL"
