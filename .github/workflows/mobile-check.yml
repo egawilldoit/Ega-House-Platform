@@ -42,4 +42,4 @@ jobs:
 
           npm run mobile:typecheck
           npm run mobile:test
-          npx --yes --prefix apps/mobile expo-doctor apps/mobile
+          (cd apps/mobile && npx --yes expo-doctor)
