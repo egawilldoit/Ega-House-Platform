@@ -1,0 +1,288 @@
+import type { MobileTaskListItem, MobileTaskProject } from "@ega/contracts/mobile";
+import type { TaskPriority } from "@ega/domain";
+import { X } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { Modal, ScrollView, StyleSheet, View } from "react-native";
+
+import { AppText, Button, Chip, IconButton, Input } from "../../components/ui";
+import { useTheme } from "../../theme/tokens";
+import {
+  useArchiveTask,
+  useCancelTaskReminder,
+  useCreateTask,
+  useCreateTaskReminder,
+  useUpdateTask,
+} from "./mutations";
+
+const PRIORITIES: TaskPriority[] = ["low", "medium", "high", "urgent"];
+
+export function TaskFormSheet({
+  visible,
+  task,
+  projects,
+  onArchived,
+  onClose,
+}: {
+  visible: boolean;
+  task: MobileTaskListItem | null;
+  projects: MobileTaskProject[];
+  onArchived?: (task: MobileTaskListItem) => void;
+  onClose: () => void;
+}) {
+  const { colors, spacing, radius } = useTheme();
+  const [title, setTitle] = useState("");
+  const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [dueDate, setDueDate] = useState("");
+  const [completed, setCompleted] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [remindAt, setRemindAt] = useState("");
+  const [reminderError, setReminderError] = useState<string | null>(null);
+
+  const createTask = useCreateTask();
+  const updateTask = useUpdateTask();
+  const archiveTask = useArchiveTask();
+  const createReminder = useCreateTaskReminder();
+  const cancelReminder = useCancelTaskReminder();
+  const resetCreateTask = createTask.reset;
+  const resetUpdateTask = updateTask.reset;
+  const resetArchiveTask = archiveTask.reset;
+  const resetCreateReminder = createReminder.reset;
+  const resetCancelReminder = cancelReminder.reset;
+
+  useEffect(() => {
+    if (!visible) return;
+    resetCreateTask();
+    resetUpdateTask();
+    resetArchiveTask();
+    resetCreateReminder();
+    resetCancelReminder();
+    setTitle(task?.title ?? "");
+    setPriority(task?.priority ?? "medium");
+    setDueDate(task?.dueDate ?? "");
+    setCompleted(task?.status === "done");
+    setProjectId(task?.project.id ?? projects[0]?.id ?? null);
+    setRemindAt("");
+    setReminderError(null);
+  }, [
+    task,
+    visible,
+    projects,
+    resetCreateTask,
+    resetUpdateTask,
+    resetArchiveTask,
+    resetCreateReminder,
+    resetCancelReminder,
+  ]);
+
+  const saving = createTask.isPending || updateTask.isPending;
+  const canSave = title.trim().length > 0 && (task !== null || projectId !== null);
+  const error =
+    createTask.error ?? updateTask.error ?? archiveTask.error ?? createReminder.error ?? cancelReminder.error;
+  const pendingReminders = task?.reminders.filter((reminder) => reminder.status === "pending") ?? [];
+
+  function save() {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) return;
+
+    if (task) {
+      updateTask.mutate(
+        {
+          taskId: task.id,
+          input: {
+            status: completed ? "done" : task.status === "done" ? "todo" : task.status,
+            priority,
+            dueDate: dueDate.trim() || null,
+          },
+        },
+        { onSuccess: onClose },
+      );
+      return;
+    }
+
+    if (!projectId) return;
+    createTask.mutate(
+      {
+        title: trimmedTitle,
+        projectId,
+        goalId: null,
+        description: null,
+        blockedReason: null,
+        status: completed ? "done" : "todo",
+        priority,
+        dueDate: dueDate.trim() || null,
+        estimateMinutes: null,
+      },
+      { onSuccess: onClose },
+    );
+  }
+
+  function addReminder() {
+    if (!task) return;
+    const timestamp = Date.parse(remindAt);
+    if (!Number.isFinite(timestamp)) {
+      setReminderError("Use an ISO date/time, e.g. 2026-12-08T09:00.");
+      return;
+    }
+    setReminderError(null);
+    createReminder.mutate(
+      { taskId: task.id, remindAt: new Date(timestamp).toISOString() },
+      { onSuccess: () => setRemindAt("") },
+    );
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+          ]}
+        >
+          <View style={[styles.header, { borderBottomColor: colors.border, padding: spacing.lg }]}>
+            <AppText variant="title">{task ? "Edit task" : "New task"}</AppText>
+            <IconButton accessibilityLabel="Close task form" onPress={onClose}>
+              <X color={colors.muted} size={22} />
+            </IconButton>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
+            <Input label="Title" value={title} onChangeText={setTitle} placeholder="What needs to happen?" />
+
+            <View style={{ gap: spacing.sm }}>
+              <AppText variant="label" color={colors.muted}>
+                Priority
+              </AppText>
+              <View style={styles.wrap}>
+                {PRIORITIES.map((value) => (
+                  <Chip
+                    key={value}
+                    label={value}
+                    selected={priority === value}
+                    onPress={() => setPriority(value)}
+                  />
+                ))}
+              </View>
+            </View>
+
+            <View style={{ gap: spacing.sm }}>
+              <AppText variant="label" color={colors.muted}>
+                Completion
+              </AppText>
+              <View style={styles.wrap}>
+                <Chip label="Open" selected={!completed} onPress={() => setCompleted(false)} />
+                <Chip label="Done" selected={completed} onPress={() => setCompleted(true)} />
+              </View>
+            </View>
+
+            <Input
+              label="Due date"
+              value={dueDate}
+              onChangeText={setDueDate}
+              placeholder="YYYY-MM-DD"
+              autoCapitalize="none"
+            />
+
+            <View style={{ gap: spacing.sm }}>
+              <AppText variant="label" color={colors.muted}>
+                Project
+              </AppText>
+              <View style={styles.wrap}>
+                {projects.map((project) => (
+                  <Chip
+                    key={project.id}
+                    label={project.name}
+                    selected={projectId === project.id}
+                    onPress={task ? undefined : () => setProjectId(project.id)}
+                  />
+                ))}
+              </View>
+              {projects.length === 0 ? (
+                <AppText variant="meta" color={colors.muted}>
+                  Create a project on the web before adding tasks.
+                </AppText>
+              ) : null}
+            </View>
+
+            {task ? (
+              <View style={{ gap: spacing.sm }}>
+                <AppText variant="label" color={colors.muted}>
+                  Reminder
+                </AppText>
+                {pendingReminders.map((reminder) => (
+                  <View key={reminder.id} style={styles.reminderRow}>
+                    <AppText variant="meta" style={{ flex: 1 }}>
+                      {new Date(reminder.remindAt).toLocaleString()}
+                    </AppText>
+                    <Button
+                      label="Cancel"
+                      variant="ghost"
+                      onPress={() =>
+                        cancelReminder.mutate({ taskId: task.id, reminderId: reminder.id })
+                      }
+                    />
+                  </View>
+                ))}
+                <View style={styles.reminderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Input
+                      label="New reminder"
+                      value={remindAt}
+                      onChangeText={setRemindAt}
+                      placeholder="2026-12-08T09:00"
+                      autoCapitalize="none"
+                    />
+                  </View>
+                  <Button label="Add" variant="secondary" onPress={addReminder} />
+                </View>
+                {reminderError ? (
+                  <AppText variant="meta" color={colors.danger}>
+                    {reminderError}
+                  </AppText>
+                ) : null}
+              </View>
+            ) : null}
+
+            {error ? (
+              <AppText variant="meta" color={colors.danger}>
+                {error instanceof Error ? error.message : "Something went wrong."}
+              </AppText>
+            ) : null}
+
+            <Button label={saving ? "Saving…" : "Save task"} disabled={!canSave || saving} onPress={save} />
+
+            {task ? (
+              <Button
+                label={archiveTask.isPending ? "Archiving…" : "Archive task"}
+                variant="secondary"
+                disabled={archiveTask.isPending}
+                onPress={() => {
+                  if (!task) return;
+                  archiveTask.mutate(task.id, {
+                    onSuccess: () => {
+                      onArchived?.(task);
+                      onClose();
+                    },
+                  });
+                }}
+              />
+            ) : null}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: "flex-end" },
+  sheet: { maxHeight: "92%", borderTopWidth: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  reminderRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+});

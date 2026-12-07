@@ -18,6 +18,8 @@ export const ALLOWED_LEAF_SOURCES = new Map(
 
 export const AUDIT_TIMEOUT_MS = 120_000;
 export const AUDIT_ATTEMPTS = 2;
+/** Lowest ws release carrying the patched automatic-pong handling. */
+export const EXPECTED_WS_VERSION = '8.23.1';
 
 export function isValidReviewByFormat(dateStr) {
   if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -226,11 +228,11 @@ export function evaluateAuditReport(report, options = {}) {
     try {
       if (fsModule.existsSync(wsPackageJsonPath)) {
         const ws = JSON.parse(fsModule.readFileSync(wsPackageJsonPath, 'utf8')).version;
-        if (ws !== '8.21.3') {
-          blocking.push({ name: 'ws', reason: `expected remediated ws@8.21.3, got ${ws}` });
+        if (ws !== EXPECTED_WS_VERSION) {
+          blocking.push({ name: 'ws', reason: `expected remediated ws@${EXPECTED_WS_VERSION}, got ${ws}` });
         }
       } else {
-        blocking.push({ name: 'ws', reason: `expected remediated ws@8.21.3, file not found: ${wsPackageJsonPath}` });
+        blocking.push({ name: 'ws', reason: `expected remediated ws@${EXPECTED_WS_VERSION}, file not found: ${wsPackageJsonPath}` });
       }
     } catch (err) {
       blocking.push({ name: 'ws', reason: `failed reading ws package.json: ${err.message}` });
