@@ -130,7 +130,11 @@ assert(web.dependencies?.next === '16.4.6', 'Next API compatibility pin 16.4.6')
 assert(web.dependencies?.react === web.dependencies?.['react-dom'], 'web React and ReactDOM pins match');
 assert(web.dependencies?.react === web.dependencies?.['react-server-dom-webpack'], 'web React and React Server Components pins match');
 assert(web.scripts?.build === 'vp build' && web.scripts?.dev === 'vp dev', 'web uses Vite+ for development and production builds');
-assert(Object.keys(lock.packages).every((entry) => !/(^|\/)(apps\/mobile|node_modules\/(?:expo(?:-router)?|react-native|@playwright\/test|playwright(?:-core)?))$/.test(entry)), 'native app and retired browser runner absent from the lockfile');
+assert(lock.packages?.['apps/mobile']?.name === '@ega/mobile', 'lock owns apps/mobile (@ega/mobile)');
+assert(
+  Object.keys(lock.packages).every((entry) => !/(^|\/)node_modules\/(?:@playwright\/test|playwright(?:-core)?)$/.test(entry)),
+  'retired browser runner absent from the lockfile'
+);
 
 // ---------------------------------------------------------------------------
 // 4. Per-workspace identity + dependency expectations
