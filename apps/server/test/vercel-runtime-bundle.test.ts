@@ -11,11 +11,23 @@ const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, "..");
 const generatedEntrypoint = path.join(serverRoot, "index.js");
+const shimEntrypoint = path.join(serverRoot, "server.js");
 const hijackableEntrypoints = [
   path.join(serverRoot, "index.ts"),
   path.join(serverRoot, "src", "index.ts"),
+  path.join(serverRoot, "src", "app.ts"),
 ];
+// Same detection contract as vercel/packages/hono/src/build.ts.
+const HONO_ENTRYPOINT_PATTERN = /(?:from|require|import)\s*(?:\(\s*)?["']hono["']/;
+const RECOGNIZED_BASES = ["app", "index", "server", "src/app", "src/index", "src/server"];
+const RECOGNIZED_EXTENSIONS = ["js", "cjs", "mjs", "ts", "cts", "mts"];
 const configPath = path.join(serverRoot, "vercel.json");
+
+function recognizedEntrypoints(): string[] {
+  return RECOGNIZED_BASES.flatMap((base) =>
+    RECOGNIZED_EXTENSIONS.map((extension) => path.join(serverRoot, `${base}.${extension}`)),
+  ).filter((file) => fs.existsSync(file));
+}
 const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
 
 const SUPABASE_PLACEHOLDER_URL = "https://example.supabase.co";
@@ -78,6 +90,16 @@ test("Vercel production build emits a self-contained JavaScript entrypoint", asy
       false,
       "the isolated runtime proof must have zero node_modules",
     );
+
+    const matchingEntrypoints = recognizedEntrypoints().filter((file) =>
+      HONO_ENTRYPOINT_PATTERN.test(fs.readFileSync(file, "utf8")),
+    );
+    assert.deepEqual(
+      matchingEntrypoints,
+      [shimEntrypoint],
+      "Vercel's Hono preset must detect only the shim that delegates to the self-contained bundle",
+    );
+    assert.match(fs.readFileSync(shimEntrypoint, "utf8"), /export \{ default \} from "\.\/index\.js"/);
     process.env.SUPABASE_URL = SUPABASE_PLACEHOLDER_URL;
     process.env.SUPABASE_ANON_KEY = SUPABASE_PLACEHOLDER_KEY;
 

@@ -90,7 +90,7 @@ assert(requestDataLeaks === 0, `no actor identity derived from request data acro
 // 2. Standalone server bearer verification chain
 // ---------------------------------------------------------------------------
 console.log('\n[2] standalone server bearer proof');
-const serverApp = fs.readFileSync('apps/server/src/app.ts', 'utf8');
+const serverApp = fs.readFileSync('apps/server/src/app/index.ts', 'utf8');
 assert(serverApp.includes('extractBearerToken'), 'apps/server: extracts bearer token');
 assert(serverApp.includes('dependencies.verifyToken(token)'), 'apps/server: verifies bearer token server-side');
 assert(serverApp.includes('createAuthenticatedActorFromIdentity({ id: userId })'), 'apps/server: actor derives from verified identity');

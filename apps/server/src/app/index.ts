@@ -18,25 +18,25 @@ import {
   signInWithPasswordDirect,
   signOutDirect,
   verifyAccessTokenDirect,
-} from "./auth";
-import { getSupabaseEnv } from "./env";
-import { createAuthRoutes } from "./routes/auth";
-import { createExpensesRoutes } from "./routes/expenses";
-import { createMoneyRoutes } from "./routes/money";
-import { createCheckinsRoutes } from "./routes/checkins";
-import { createFrictionRoutes } from "./routes/friction";
-import { createGoalsRoutes } from "./routes/goals";
-import { createHealthRoutes } from "./routes/health";
-import { createInboxRoutes } from "./routes/inbox";
-import { createNotificationsRoutes } from "./routes/notifications";
-import { createOperatorRoutes } from "./routes/operator";
-import { createProjectsRoutes } from "./routes/projects";
-import { createTasksRoutes } from "./routes/tasks";
-import { createTaskCommentsRoutes } from "./routes/task-comments";
-import { createTimeContextRoutes } from "./routes/time-context";
-import { createTimerRoutes } from "./routes/timer";
-import { createTodayRoutes } from "./routes/today";
-import { createWeeklyReviewRoutes } from "./routes/weekly-review";
+} from "../auth";
+import { getSupabaseEnv } from "../env";
+import { createAuthRoutes } from "../routes/auth";
+import { createExpensesRoutes } from "../routes/expenses";
+import { createMoneyRoutes } from "../routes/money";
+import { createCheckinsRoutes } from "../routes/checkins";
+import { createFrictionRoutes } from "../routes/friction";
+import { createGoalsRoutes } from "../routes/goals";
+import { createHealthRoutes } from "../routes/health";
+import { createInboxRoutes } from "../routes/inbox";
+import { createNotificationsRoutes } from "../routes/notifications";
+import { createOperatorRoutes } from "../routes/operator";
+import { createProjectsRoutes } from "../routes/projects";
+import { createTasksRoutes } from "../routes/tasks";
+import { createTaskCommentsRoutes } from "../routes/task-comments";
+import { createTimeContextRoutes } from "../routes/time-context";
+import { createTimerRoutes } from "../routes/timer";
+import { createTodayRoutes } from "../routes/today";
+import { createWeeklyReviewRoutes } from "../routes/weekly-review";
 
 export type AuthOutcome =
   | {
