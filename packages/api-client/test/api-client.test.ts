@@ -593,7 +593,7 @@ test("missing token short-circuits to UNAUTHENTICATED without fetching", async (
   assert.equal(calls.length, 0);
 });
 
-test("network failures map to INTERNAL", async () => {
+test("network failures map to NETWORK", async () => {
   const { client } = makeHarness({
     networkError: new Error("ECONNREFUSED"),
   });
@@ -602,7 +602,7 @@ test("network failures map to INTERNAL", async () => {
 
   assert.deepEqual(result, {
     ok: false,
-    error: { code: "INTERNAL", message: "Network request failed.", status: 0 },
+    error: { code: "NETWORK", message: "Network request failed.", status: 0 },
   });
 });
 

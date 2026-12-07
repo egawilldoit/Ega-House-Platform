@@ -69,6 +69,20 @@ export const BOUNDARY_RULES = [
       REPO_PATH("src/db/"),
     ],
   },
+  {
+    id: "mobile-client",
+    from: ["apps/mobile/"],
+    forbidden: [
+      PACKAGE("@ega/application"),
+      PACKAGE("@ega/data-access"),
+      PACKAGE("drizzle-orm"),
+      PACKAGE("@supabase/supabase-js"),
+      PACKAGE("@supabase/ssr"),
+      REPO_PATH("apps/web/"),
+      REPO_PATH("apps/server/"),
+      REPO_PATH("src/db/"),
+    ],
+  },
 ];
 
 function normalizeRepoPath(value) {

@@ -44,6 +44,44 @@ test("api client may not import app internals through repo paths", () => {
   );
 });
 
+test("mobile may import the shared client, contracts, and domain", () => {
+  assert.deepEqual(
+    diagnostics(
+      "apps/mobile/src/lib/api.ts",
+      'import { createEgaApiClient } from "@ega/api-client";\nimport type { MobileSessionPayload } from "@ega/contracts/mobile";\nimport { TASK_STATUS_VALUES } from "@ega/domain";',
+    ),
+    [],
+  );
+});
+
+test("mobile may not import application, data access, Supabase, or Drizzle", () => {
+  assert.deepEqual(
+    diagnostics(
+      "apps/mobile/src/lib/forbidden.ts",
+      'import { createProject } from "@ega/application";\nimport { SupabaseProjectsRepository } from "@ega/data-access";\nimport { createClient } from "@supabase/supabase-js";\nimport { drizzle } from "drizzle-orm";',
+    ),
+    [
+      'apps/mobile/src/lib/forbidden.ts: forbidden import "@ega/application" [mobile-client]',
+      'apps/mobile/src/lib/forbidden.ts: forbidden import "@ega/data-access" [mobile-client]',
+      'apps/mobile/src/lib/forbidden.ts: forbidden import "@supabase/supabase-js" [mobile-client]',
+      'apps/mobile/src/lib/forbidden.ts: forbidden import "drizzle-orm" [mobile-client]',
+    ],
+  );
+});
+
+test("mobile may not import web, server, or database internals", () => {
+  assert.deepEqual(
+    diagnostics(
+      "apps/mobile/src/lib/forbidden.ts",
+      'import { readJsonBody } from "../../../../apps/server/src/app";\nimport { db } from "../../../../src/db/client";',
+    ),
+    [
+      'apps/mobile/src/lib/forbidden.ts: forbidden import "../../../../apps/server/src/app" [mobile-client]',
+      'apps/mobile/src/lib/forbidden.ts: forbidden import "../../../../src/db/client" [mobile-client]',
+    ],
+  );
+});
+
 test("contracts may not import Next", () => {
   assert.deepEqual(
     diagnostics("packages/contracts/src/mobile.ts", 'export { NextResponse } from "next/server";'),

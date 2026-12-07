@@ -14,7 +14,11 @@ export type ApiErrorCode =
   | "NOT_FOUND"
   | "CONFLICT"
   | "FORBIDDEN"
-  | "INTERNAL";
+  | "INTERNAL"
+  /** Transport could not reach the server (offline, DNS, connection reset). */
+  | "NETWORK"
+  /** The request exceeded its bounded timeout or was aborted by the caller. */
+  | "TIMEOUT";
 
 export type ApiErrorPayload = {
   code: ApiErrorCode;
@@ -50,6 +54,8 @@ const DEFAULT_MESSAGES: Record<ApiErrorCode, string> = {
   CONFLICT: "The request conflicts with current state.",
   FORBIDDEN: "You do not have permission to perform this action.",
   INTERNAL: "Internal server error.",
+  NETWORK: "Network request failed.",
+  TIMEOUT: "Request timed out.",
 };
 
 /** Code implied by the HTTP status when the body carries no usable envelope. */
