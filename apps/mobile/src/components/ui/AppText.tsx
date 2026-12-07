@@ -2,7 +2,7 @@ import { StyleSheet, Text, type TextProps } from "react-native";
 
 import { useAppTheme } from "../../theme/ThemeProvider";
 
-export type AppTextVariant = "body" | "bodyLarge" | "title" | "page" | "meta" | "label";
+export type AppTextVariant = "micro" | "body" | "bodyLarge" | "title" | "page" | "meta" | "label";
 
 export function AppText({
   variant = "body",

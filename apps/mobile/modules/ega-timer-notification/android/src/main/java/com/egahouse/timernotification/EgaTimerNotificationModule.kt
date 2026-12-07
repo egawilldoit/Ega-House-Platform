@@ -1,20 +1,138 @@
 package com.egahouse.timernotification
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * Phase 0 stub. Phase 3 implements a plain ongoing chronometer notification
- * with the Android NotificationManager, driven by the session start time.
+ * Ongoing chronometer notification for the focus timer.
+ *
+ * Deliberately NOT a foreground service: a plain ongoing notification avoids
+ * Android 14-16 FGS type and timeout failures. The countdown is rendered by the
+ * platform from `startedAtMs`, so JS never ticks the notification.
  */
 class EgaTimerNotificationModule : Module() {
+  private val context: Context?
+    get() = appContext.reactContext
+
   override fun definition() = ModuleDefinition {
     Name("EgaTimerNotification")
+    Events("onTimerStopPressed")
 
-    Function("showTimerNotification") { _: Map<String, Any?> -> }
+    OnCreate { activeModule = this@EgaTimerNotificationModule }
+    OnDestroy {
+      if (activeModule === this@EgaTimerNotificationModule) activeModule = null
+    }
 
-    Function("updateTimerNotification") { _: Map<String, Any?> -> }
+    Function("showTimerNotification") { payload: Map<String, Any?> ->
+      context?.let { postTimerNotification(it, payload) }
+    }
 
-    Function("dismissTimerNotification") { }
+    Function("updateTimerNotification") { payload: Map<String, Any?> ->
+      context?.let { postTimerNotification(it, payload) }
+    }
+
+    Function("dismissTimerNotification") {
+      context?.let { NotificationManagerCompat.from(it).cancel(NOTIFICATION_ID) }
+    }
+  }
+
+  private fun postTimerNotification(context: Context, payload: Map<String, Any?>) {
+    ensureChannel(context)
+
+    val sessionId = payload["sessionId"] as? String ?: return
+    val title = payload["title"] as? String ?: "Focus timer"
+    val body = payload["body"] as? String ?: title
+    val startedAtMs = (payload["startedAtMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+
+    val openIntent = PendingIntent.getActivity(
+      context,
+      0,
+      launchIntent(context, "egahouse://timer"),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val stopIntent = PendingIntent.getBroadcast(
+      context,
+      1,
+      Intent(context, TimerStopReceiver::class.java).apply {
+        action = ACTION_STOP_TIMER
+        putExtra(EXTRA_SESSION_ID, sessionId)
+      },
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+      .setSmallIcon(smallIcon(context))
+      .setContentTitle(title)
+      .setContentText(body)
+      .setUsesChronometer(true)
+      .setChronometerCountDown(false)
+      .setWhen(startedAtMs)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+      .setSilent(true)
+      .setContentIntent(openIntent)
+      .addAction(0, "Stop", stopIntent)
+      .build()
+
+    NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+  }
+
+  private fun ensureChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+
+    val channel = NotificationChannel(
+      CHANNEL_ID,
+      "Active timer",
+      NotificationManager.IMPORTANCE_LOW,
+    ).apply {
+      description = "Ongoing focus timer"
+      setSound(null, null)
+      enableVibration(false)
+      setShowBadge(false)
+    }
+    manager.createNotificationChannel(channel)
+  }
+
+  private fun launchIntent(context: Context, uri: String): Intent {
+    val parsed = Uri.parse(uri)
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+      ?: Intent(Intent.ACTION_VIEW, parsed)
+    intent.data = parsed
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    return intent
+  }
+
+  private fun smallIcon(context: Context): Int {
+    val custom = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
+    return if (custom != 0) custom else android.R.drawable.ic_menu_recent_history
+  }
+
+  companion object {
+    const val NOTIFICATION_ID = 40192
+    const val CHANNEL_ID = "ega_active_timer"
+    const val ACTION_STOP_TIMER = "com.egahouse.timernotification.ACTION_STOP_TIMER"
+    const val EXTRA_SESSION_ID = "sessionId"
+
+    @Volatile
+    private var activeModule: EgaTimerNotificationModule? = null
+
+    /** Returns false when no JS runtime is active, so the receiver can deep-link. */
+    fun dispatchStop(sessionId: String): Boolean {
+      val module = activeModule ?: return false
+      module.sendEvent("onTimerStopPressed", mapOf("sessionId" to sessionId))
+      return true
+    }
   }
 }

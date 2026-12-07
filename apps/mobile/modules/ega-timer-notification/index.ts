@@ -14,6 +14,10 @@ export type EgaTimerNotificationNativeModule = {
   showTimerNotification(payload: TimerNotificationPayload): void;
   updateTimerNotification(payload: TimerNotificationPayload): void;
   dismissTimerNotification(): void;
+  addListener(
+    eventName: "onTimerStopPressed",
+    listener: (event: { sessionId: string }) => void,
+  ): { remove(): void };
 };
 
 /**
@@ -36,6 +40,15 @@ export function updateTimerNotification(payload: TimerNotificationPayload): void
 
 export function dismissTimerNotification(): void {
   EgaTimerNotification?.dismissTimerNotification();
+}
+
+/** Subscribe to the notification Stop action; no-op outside Android. */
+export function addTimerStopListener(listener: (sessionId: string) => void): () => void {
+  if (!EgaTimerNotification) return () => {};
+  const subscription = EgaTimerNotification.addListener("onTimerStopPressed", (event) =>
+    listener(event.sessionId),
+  );
+  return () => subscription.remove();
 }
 
 export default EgaTimerNotification;

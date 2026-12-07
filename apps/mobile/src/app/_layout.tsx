@@ -1,9 +1,11 @@
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import * as Linking from "expo-linking";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { addTimerStopListener } from "../../modules/ega-timer-notification";
 import {
   configureFocusManager,
   configureOnlineManager,
@@ -12,6 +14,8 @@ import {
 } from "../lib/query-client";
 import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
+import { handleNotificationStopAction } from "../features/notifications/timerNotificationService";
+import { registerForPushNotifications } from "../features/notifications/pushRegistration";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -42,6 +46,25 @@ function AuthGate() {
       }),
     [],
   );
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    void registerForPushNotifications();
+    return addTimerStopListener((sessionId) => {
+      void handleNotificationStopAction(sessionId);
+    });
+  }, [status]);
+
+  const url = Linking.useURL();
+  useEffect(() => {
+    if (!url || status !== "authenticated") return;
+    const parsed = Linking.parse(url);
+    if (parsed.path !== "timer") return;
+    const stopSessionId = parsed.queryParams?.stopSessionId;
+    if (typeof stopSessionId === "string" && stopSessionId) {
+      void handleNotificationStopAction(stopSessionId);
+    }
+  }, [url, status]);
 
   useEffect(() => {
     if (status === "loading") return;

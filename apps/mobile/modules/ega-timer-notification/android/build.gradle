@@ -7,3 +7,7 @@ version = '0.1.0'
 android {
   namespace 'com.egahouse.timernotification'
 }
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.13.1'
+}

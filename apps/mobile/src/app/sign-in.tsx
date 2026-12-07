@@ -1,13 +1,50 @@
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText, Button, Input, Screen } from "../components/ui";
+import { EgaApiError, getApiClient, unwrapApiResult } from "../lib/api";
+import { saveSession } from "../lib/session";
 import { useTheme } from "../theme/tokens";
+
+function signInMessage(error: unknown): string | null {
+  if (!error) return null;
+  if (error instanceof EgaApiError) {
+    switch (error.code) {
+      case "UNAUTHENTICATED":
+        return "Email or password is incorrect.";
+      case "VALIDATION":
+        return error.message;
+      case "NETWORK":
+        return "You appear to be offline. Check your connection and retry.";
+      case "TIMEOUT":
+        return "The request timed out. Try again.";
+      default:
+        return error.message;
+    }
+  }
+  return error instanceof Error ? error.message : "Sign in failed.";
+}
 
 export default function SignInScreen() {
   const { colors, spacing } = useTheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
+  const login = useMutation({
+    mutationFn: async () =>
+      unwrapApiResult(await getApiClient().auth.login(email.trim(), password)),
+    retry: 0,
+    onSuccess: async (session) => {
+      await saveSession({
+        accessToken: session.session.accessToken,
+        refreshToken: session.session.refreshToken,
+      });
+      setPassword("");
+    },
+  });
+
+  const errorMessage = signInMessage(login.error);
 
   return (
     <Screen>
@@ -35,12 +72,32 @@ export default function SignInScreen() {
           secureTextEntry
           autoComplete="current-password"
           placeholder="Password"
+          onSubmitEditing={() => {
+            if (email.trim() && password) login.mutate();
+          }}
         />
 
-        <Button label="Sign in" disabled onPress={() => {}} />
-        <AppText variant="meta" color={colors.muted}>
-          Authentication and Tasks CRUD arrive in Phase 2.
-        </AppText>
+        {errorMessage ? (
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: colors.danger,
+              backgroundColor: colors.dangerSoft,
+              borderRadius: 12,
+              padding: spacing.md,
+            }}
+          >
+            <AppText variant="meta" color={colors.danger}>
+              {errorMessage}
+            </AppText>
+          </View>
+        ) : null}
+
+        <Button
+          label={login.isPending ? "Signing in…" : "Sign in"}
+          disabled={!email.trim() || password.length === 0 || login.isPending}
+          onPress={() => login.mutate()}
+        />
       </View>
     </Screen>
   );
