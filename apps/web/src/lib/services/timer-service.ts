@@ -1521,7 +1521,7 @@ async function loadSessionsOverlappingWindow(
   for (;;) {
     let query = supabase
       .from("task_sessions")
-      .select("id, task_id, started_at, ended_at, duration_seconds")
+      .select("id, task_id, started_at, ended_at, duration_seconds, tasks(id, title)")
       .lt("started_at", window.endIso)
       .or(`ended_at.gte.${window.startIso},ended_at.is.null`)
       .order("id", { ascending: true })
@@ -1569,19 +1569,15 @@ export async function getTimerWorkspaceData(options?: {
     ).startUtcIso,
     endIso: nowIso,
   };
-  const weeklySessionsWindow = {
-    startIso:
-      Date.parse(weekWindow.weekStartUtcIso) <= Date.parse(sevenDayWindow.startIso)
-        ? weekWindow.weekStartUtcIso
-        : sevenDayWindow.startIso,
-    endIso: nowIso,
-  };
+  const aggregateStartIso =
+    Date.parse(weekWindow.weekStartUtcIso) <= Date.parse(sevenDayWindow.startIso)
+      ? weekWindow.weekStartUtcIso
+      : sevenDayWindow.startIso;
 
   const [
     tasksResult,
     openSessionsResult,
     completedSessionsResult,
-    todaySessionsResult,
     weeklySessionsResult,
   ] = await Promise.all([
       (async () => {
@@ -1616,26 +1612,10 @@ export async function getTimerWorkspaceData(options?: {
         .not("ended_at", "is", null)
         .order("started_at", { ascending: false })
         .limit(50),
-      (async () => {
-        const sessions: TimerAggregateSessionRow[] = [];
-        let afterId: string | null = null;
-        for (;;) {
-          let query = supabase.from("task_sessions")
-            .select("id, task_id, started_at, ended_at, duration_seconds, tasks(id, title)")
-            .lt("started_at", nextDayStartIso)
-            .or(`ended_at.gte.${todayWindow.startIso},ended_at.is.null`)
-            .order("id", { ascending: true }).limit(500);
-          if (afterId !== null) query = query.gt("id", afterId);
-          const result = await query;
-          if (result.error) return { data: [], error: result.error };
-          const page = result.data ?? [];
-          sessions.push(...page);
-          if (page.length < 500) break;
-          afterId = page[page.length - 1].id;
-        }
-        return { data: sessions, error: null };
-      })(),
-      loadSessionsOverlappingWindow(supabase, weeklySessionsWindow),
+      loadSessionsOverlappingWindow(supabase, {
+        startIso: aggregateStartIso,
+        endIso: nextDayStartIso,
+      }),
     ]);
 
   if (tasksResult.error) {
@@ -1647,9 +1627,6 @@ export async function getTimerWorkspaceData(options?: {
   if (completedSessionsResult.error) {
     throw new Error(`Failed to load completed sessions: ${completedSessionsResult.error.message}`);
   }
-  if (todaySessionsResult.error) {
-    throw new Error(`Failed to load today's sessions: ${todaySessionsResult.error.message}`);
-  }
   if (weeklySessionsResult.errorMessage || !weeklySessionsResult.data) {
     throw new Error(
       `Failed to load weekly sessions: ${
@@ -1658,18 +1635,29 @@ export async function getTimerWorkspaceData(options?: {
     );
   }
 
+  // The aggregate scan already covers the whole local day.
+  const weeklySessionRows = weeklySessionsResult.data;
+  const todayStartMs = Date.parse(todayWindow.startIso);
+  const nextDayStartMs = Date.parse(nextDayStartIso);
+  const todaySessions = weeklySessionRows.filter((session) => {
+    const startedMs = Date.parse(session.started_at);
+    if (!Number.isFinite(startedMs) || startedMs >= nextDayStartMs) return false;
+    if (session.ended_at === null) return true;
+    const endedMs = Date.parse(session.ended_at);
+    return Number.isFinite(endedMs) && endedMs >= todayStartMs;
+  });
+
   const taskIds = [
     ...new Set([
       ...tasksResult.data.map((task) => task.id),
       ...openSessionsResult.data.map((session) => session.task_id),
       ...completedSessionsResult.data.map((session) => session.tasks?.id).filter(Boolean),
-      ...todaySessionsResult.data.map((session) => session.task_id),
-      ...weeklySessionsResult.data.map((session) => session.task_id),
+      ...weeklySessionRows.map((session) => session.task_id),
     ]),
   ] as string[];
   const taskTotalDurations = await getTaskTotalDurationMap(supabase, taskIds, nowIso);
 
-  const aggregateSummary = calculateTimerAggregates(todaySessionsResult.data, {
+  const aggregateSummary = calculateTimerAggregates(todaySessions, {
     nowIso,
     todayWindow,
     timezone: options?.timezone,
@@ -1698,7 +1686,6 @@ export async function getTimerWorkspaceData(options?: {
   // Window sums are clipped per session by the canonical evidence rule, so a
   // session crossing a boundary contributes only its in-window seconds and is
   // never double-counted inside either KPI.
-  const weeklySessionRows = weeklySessionsResult.data;
   const weekEvidence = calculateExecutionEvidenceForWindow(
     weeklySessionRows,
     { startIso: weekWindow.weekStartUtcIso, endIso: nowIso },

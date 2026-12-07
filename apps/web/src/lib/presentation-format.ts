@@ -25,13 +25,23 @@ const DISPLAY_TIME_ZONE = "UTC";
  * relying on module-level state, which is shared across requests.
  */
 let displayTimezoneOverride: string | null = null;
+const displayTimezoneListeners = new Set<() => void>();
+
+export function subscribeDisplayTimezone(listener: () => void): () => void {
+  displayTimezoneListeners.add(listener);
+  return () => {
+    displayTimezoneListeners.delete(listener);
+  };
+}
 
 /**
  * Set the default display timezone for absolute timestamps. Intended for the
  * client session bootstrap only; explicit per-call timezones always win.
  */
 export function setDisplayTimezone(timezone: string | null): void {
+  if (displayTimezoneOverride === timezone) return;
   displayTimezoneOverride = timezone;
+  for (const listener of displayTimezoneListeners) listener();
 }
 
 /**

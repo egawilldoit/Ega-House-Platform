@@ -38,14 +38,15 @@ export async function getGoalsReadModel(
   repository: GoalsRepository,
   view: GoalViewFilter,
 ): Promise<ApplicationResult<GoalsReadModel>> {
+  const canDeriveStatuses = view === "all";
   const [projectsResult, goalsResult, tasksResult, statusesResult] = await Promise.all([
     repository.listProjectOptions(actor),
     repository.listGoals(actor, view),
     repository.listGoalTasks(actor),
-    repository.listGoalStatuses(actor),
+    canDeriveStatuses ? Promise.resolve(null) : repository.listGoalStatuses(actor),
   ]);
 
-  if (!projectsResult.ok || !goalsResult.ok || !tasksResult.ok || !statusesResult.ok) {
+  if (!projectsResult.ok || !goalsResult.ok || !tasksResult.ok || (statusesResult && !statusesResult.ok)) {
     return applicationFailure("Unable to load goals right now.");
   }
 
@@ -78,7 +79,7 @@ export async function getGoalsReadModel(
     };
   });
 
-  const statuses = statusesResult.value;
+  const statuses = statusesResult ? statusesResult.value : goalsResult.value.map((goal) => goal.status);
   return applicationSuccess({
     projects: projectsResult.value,
     goals,

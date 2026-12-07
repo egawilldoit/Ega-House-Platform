@@ -103,6 +103,15 @@ async function loadArchivedIds(
   };
 }
 
+export async function loadArchivedProjectIds(
+  supabase: SupabaseClient,
+  ownerUserId?: string,
+): Promise<RepositoryResult<string[]>> {
+  const projects = await loadArchivedIds(supabase, "projects", ownerUserId);
+  if (projects.error) return { ok: false, error: { code: "unknown" } };
+  return { ok: true, value: projects.ids };
+}
+
 export async function loadArchivedAncestorScope(
   supabase: SupabaseClient,
   ownerUserId?: string,

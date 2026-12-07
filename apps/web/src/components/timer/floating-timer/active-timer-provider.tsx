@@ -43,6 +43,7 @@ import {
   supportsDocumentPictureInPicture,
 } from "@/lib/timer/popout-window";
 import {
+  FOCUS_REFRESH_COOLDOWN_MS,
   MIN_AUTOMATIC_REFRESH_INTERVAL_MS,
   REALTIME_DEBOUNCE_MS,
   REFRESH_TIMEOUT_MS,
@@ -156,6 +157,7 @@ export function ActiveTimerProvider({
   const stopInFlightRef = useRef<string | null>(null);
   const requestSequenceRef = useRef(0);
   const lastAttemptAtRef = useRef<number | null>(null);
+  const hiddenAtRef = useRef<number | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const trailingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshRef = useRef<(options?: { force?: boolean }) => void>(() => {});
@@ -699,14 +701,33 @@ export function ActiveTimerProvider({
 
   // Network and focus transitions. Timer state never polls on a clock.
   useEffect(() => {
-    const handleFocus = () => {
+    const resumeIfNeeded = () => {
       if (typeof document !== "undefined" && document.hidden) {
         return;
       }
-      void refresh();
+      const hasDeferredRealtime = hiddenPendingRef.current;
+      const awayMs = hiddenAtRef.current !== null ? Date.now() - hiddenAtRef.current : 0;
+      hiddenPendingRef.current = false;
+      hiddenAtRef.current = null;
+
+      if (hasDeferredRealtime) {
+        void refresh({ force: true });
+        return;
+      }
+      if (
+        lastAttemptAtRef.current !== null &&
+        Date.now() - lastAttemptAtRef.current < FOCUS_REFRESH_COOLDOWN_MS
+      ) {
+        return;
+      }
+      void refresh({ force: awayMs >= FOCUS_REFRESH_COOLDOWN_MS });
+    };
+    const handleFocus = () => {
+      resumeIfNeeded();
     };
     const handleOnline = () => {
       hiddenPendingRef.current = false;
+      hiddenAtRef.current = null;
       void refresh({ force: true });
     };
     const handleOffline = () => {
@@ -722,12 +743,10 @@ export function ActiveTimerProvider({
     };
     const handleVisibility = () => {
       if (typeof document !== "undefined" && document.hidden) {
-        hiddenPendingRef.current = true;
+        hiddenAtRef.current ??= Date.now();
         return;
       }
-      const wasHidden = hiddenPendingRef.current;
-      hiddenPendingRef.current = false;
-      void refresh({ force: wasHidden });
+      resumeIfNeeded();
     };
 
     window.addEventListener("focus", handleFocus);

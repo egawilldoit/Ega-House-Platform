@@ -16,6 +16,7 @@ import type {
 
 /** Minimum gap between automatic canonical refreshes. */
 export const MIN_AUTOMATIC_REFRESH_INTERVAL_MS = 1500;
+export const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 export const REALTIME_DEBOUNCE_MS = 750;
 export const REFRESH_TIMEOUT_MS = 10_000;
 export const TIMEOUT_MESSAGE = "Timer sync timed out. Showing the last known state.";

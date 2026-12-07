@@ -60,30 +60,31 @@ describe("reconcileTimerSurface", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
-  it("confirms the timer surface and revalidates /timer", async () => {
-    mocks.getTimerWorkspaceData.mockResolvedValue({
-      openSessions: [{ id: "session-1" }],
+  it("confirms the timer surface with lightweight active-session read and revalidates /timer", async () => {
+    mocks.getActiveTimerSession.mockResolvedValue({
+      data: { sessionId: "session-1" },
+      errorMessage: null,
     });
 
     const result = await reconcileTimerSurface("timer");
 
     expect(result).toMatchObject({ ok: true, activeSessionId: "session-1" });
-    expect(mocks.getWebTimeContext).toHaveBeenCalledTimes(1);
-    expect(mocks.getTimerWorkspaceData).toHaveBeenCalledWith({
-      timezone: "Africa/Casablanca",
-    });
+    expect(mocks.getActiveTimerSession).toHaveBeenCalledTimes(1);
+    expect(mocks.getTimerWorkspaceData).not.toHaveBeenCalled();
+    expect(mocks.getWebTimeContext).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/timer");
   });
 
-  it("falls back to an unscoped workspace read when the time context fails", async () => {
-    mocks.getWebTimeContext.mockRejectedValue(new Error("No time context"));
-    mocks.getTimerWorkspaceData.mockResolvedValue({ openSessions: [] });
+  it("returns unavailable without revalidating when the timer read reports an error", async () => {
+    mocks.getActiveTimerSession.mockResolvedValue({
+      data: null,
+      errorMessage: "Could not load the active timer right now.",
+    });
 
     const result = await reconcileTimerSurface("timer");
 
-    expect(result).toMatchObject({ ok: true, activeSessionId: null });
-    expect(mocks.getTimerWorkspaceData).toHaveBeenCalledWith(undefined);
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/timer");
+    expect(result).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("maps only the known today surface, never an arbitrary path", async () => {

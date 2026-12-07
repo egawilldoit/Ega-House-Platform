@@ -212,61 +212,78 @@ export async function getTasksReadModel(
   options?: Readonly<{ now?: Date; localDate?: string }>,
 ): Promise<ApplicationResult<MobileTaskListResponse>> {
   const requested = query ?? {};
-  const [projectsResult, goalsResult] = await Promise.all([
-    repository.listProjectOptions(actor),
-    repository.listGoalOptions(actor),
-  ]);
-  if (!projectsResult.ok || !goalsResult.ok) {
-    return applicationFailure("Unable to load tasks right now.");
-  }
-
-  // Echo-back resolution mirrors the mobile contract: unknown project/goal
-  // filters are dropped instead of yielding an empty page.
-  const activeProjectId =
-    requested.projectId &&
-    projectsResult.value.some((project) => project.id === requested.projectId)
-      ? requested.projectId
-      : null;
-  const visibleGoals = activeProjectId
-    ? goalsResult.value.filter((goal) => goal.projectId === activeProjectId)
-    : goalsResult.value;
-  const activeGoalId =
-    requested.goalId && visibleGoals.some((goal) => goal.id === requested.goalId)
-      ? requested.goalId
-      : null;
-
-  // Unknown project/goal filter values are dropped before they reach SQL, the
-  // same echo-back rule the legacy scalar filters use.
-  const scopedView = requested.view
-    ? scopeTaskViewToAvailableOptions(requested.view, {
-        projectIds: projectsResult.value.map((project) => project.id),
-        goalIds: visibleGoals.map((goal) => goal.id),
-      })
-    : requested.view;
-
   const localDate = options?.localDate?.trim() || "";
   if (!localDate) {
     return applicationFailure("Unable to resolve the local day right now.");
   }
 
-  const result = await repository.listTasks(actor, {
-    ...requested,
-    projectId: activeProjectId,
-    goalId: activeGoalId,
-    today: localDate,
-    view: scopedView,
-  });
-  if (!result.ok) return applicationFailure("Unable to load tasks right now.");
+  const hasScopeFilters = Boolean(
+    requested.projectId ||
+    requested.goalId ||
+    requested.view?.filters.some((filter) => filter.field === "project" || filter.field === "goal")
+  );
 
-  const countResult = repository.countTasks && scopedView && canExactlyCountTaskViewFilters(scopedView.filters)
-    ? await repository.countTasks(actor, {
-        ...requested,
-        projectId: activeProjectId,
-        goalId: activeGoalId,
-        today: localDate,
-        view: scopedView,
-      })
-    : null;
+  let projectsResult;
+  let goalsResult;
+  let activeProjectId: string | null = null;
+  let activeGoalId: string | null = null;
+  let scopedView = requested.view;
+  let result;
+  let countResult;
+
+  if (!hasScopeFilters) {
+    const taskQuery = { ...requested, projectId: null, goalId: null, today: localDate, view: scopedView };
+    const shouldCount = Boolean(
+      repository.countTasks && scopedView && canExactlyCountTaskViewFilters(scopedView.filters)
+    );
+    [projectsResult, goalsResult, result, countResult] = await Promise.all([
+      repository.listProjectOptions(actor),
+      repository.listGoalOptions(actor),
+      repository.listTasks(actor, taskQuery),
+      shouldCount ? repository.countTasks!(actor, taskQuery) : Promise.resolve(null),
+    ]);
+    if (!projectsResult.ok || !goalsResult.ok || !result.ok) {
+      return applicationFailure("Unable to load tasks right now.");
+    }
+  } else {
+    [projectsResult, goalsResult] = await Promise.all([
+      repository.listProjectOptions(actor),
+      repository.listGoalOptions(actor),
+    ]);
+    if (!projectsResult.ok || !goalsResult.ok) {
+      return applicationFailure("Unable to load tasks right now.");
+    }
+
+    activeProjectId =
+      requested.projectId &&
+      projectsResult.value.some((project) => project.id === requested.projectId)
+        ? requested.projectId
+        : null;
+    const visibleGoals = activeProjectId
+      ? goalsResult.value.filter((goal) => goal.projectId === activeProjectId)
+      : goalsResult.value;
+    activeGoalId =
+      requested.goalId && visibleGoals.some((goal) => goal.id === requested.goalId)
+        ? requested.goalId
+        : null;
+
+    scopedView = requested.view
+      ? scopeTaskViewToAvailableOptions(requested.view, {
+          projectIds: projectsResult.value.map((project) => project.id),
+          goalIds: visibleGoals.map((goal) => goal.id),
+        })
+      : requested.view;
+
+    const taskQuery = { ...requested, projectId: activeProjectId, goalId: activeGoalId, today: localDate, view: scopedView };
+    const shouldCount = Boolean(
+      repository.countTasks && scopedView && canExactlyCountTaskViewFilters(scopedView.filters)
+    );
+    [result, countResult] = await Promise.all([
+      repository.listTasks(actor, taskQuery),
+      shouldCount ? repository.countTasks!(actor, taskQuery) : Promise.resolve(null),
+    ]);
+    if (!result.ok) return applicationFailure("Unable to load tasks right now.");
+  }
 
   const view = buildMobileTaskListView({
     records: result.value,

@@ -32,5 +32,6 @@
   },
   "dependencies": {
     "@ega/domain": "0.1.0"
-  }
+  },
+  "sideEffects": false
 }

@@ -17,7 +17,7 @@ import {
   mcpOperationIdentity,
   sanitizeSupabaseError,
 } from "../supabase/errors";
-import { loadArchivedAncestorScope } from "../tasks/archived-ancestry";
+import { loadArchivedProjectIds } from "../tasks/archived-ancestry";
 import { hasOpenTaskSessionForScope } from "../tasks/open-session";
 
 const GOAL_SELECT =
@@ -109,14 +109,10 @@ export class SupabaseGoalsRepository implements GoalsRepository {
       // project is not active work, even when the goal itself was never
       // archived. Restoring the project makes it visible again without
       // touching the goal's own archive state.
-      const ancestorScope = await loadArchivedAncestorScope(this.supabase, actor.userId);
-      if (!ancestorScope.ok) return { ok: false, error: ancestorScope.error };
-      if (ancestorScope.value.projectIds.length > 0) {
-        query = query.not(
-          "project_id",
-          "in",
-          `(${ancestorScope.value.projectIds.join(",")})`,
-        );
+      const archivedProjectIds = await loadArchivedProjectIds(this.supabase, actor.userId);
+      if (!archivedProjectIds.ok) return { ok: false, error: archivedProjectIds.error };
+      if (archivedProjectIds.value.length > 0) {
+        query = query.not("project_id", "in", `(${archivedProjectIds.value.join(",")})`);
       }
     } else if (view === "archived") {
       query = query.eq("status", "archived");

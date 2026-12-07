@@ -49,6 +49,36 @@ export function toAuthenticatedIdentity(user: User): AuthenticatedIdentity {
  */
 const getUserForClient = cache(
   async (supabase: SupabaseServerClient): Promise<User | null> => {
+    // Official Supabase SSR fast path: verify asymmetric JWT locally against
+    // cached JWKS (getClaims) with zero Auth server network RTT when available.
+    const auth = supabase.auth as typeof supabase.auth & {
+      getClaims?: () => Promise<{
+        data: { claims?: Record<string, unknown> } | null;
+        error: unknown;
+      }>;
+    };
+    if (typeof auth.getClaims === "function") {
+      const { data: claimsData, error: claimsError } = await auth.getClaims();
+      const claims = claimsData?.claims;
+      if (!claimsError && claims && typeof claims.sub === "string" && claims.sub.length > 0) {
+        return {
+          id: claims.sub,
+          email: typeof claims.email === "string" ? claims.email : undefined,
+          role: typeof claims.role === "string" ? claims.role : undefined,
+          aud: typeof claims.aud === "string" ? claims.aud : "authenticated",
+          app_metadata:
+            claims.app_metadata && typeof claims.app_metadata === "object"
+              ? (claims.app_metadata as Record<string, unknown>)
+              : {},
+          user_metadata:
+            claims.user_metadata && typeof claims.user_metadata === "object"
+              ? (claims.user_metadata as Record<string, unknown>)
+              : {},
+          created_at: "",
+        } as User;
+      }
+    }
+
     const { data, error } = await supabase.auth.getUser();
 
     return error ? null : data.user;

@@ -49,6 +49,17 @@ test("Vercel production build emits a self-contained JavaScript entrypoint", asy
       "the production bundle must not retain runtime imports of internal @ega workspaces",
     );
 
+    const bundleBytes = Buffer.byteLength(bundle, "utf8");
+    assert.ok(
+      bundleBytes < 750_000,
+      `apps/server production bundle exceeded 750 KB budget (${bundleBytes} bytes)`,
+    );
+    assert.doesNotMatch(
+      bundle,
+      /RealtimeClient|StorageClient|GoTrueClient/,
+      "the production server bundle must stay on lightweight PostgREST + direct Auth fetch without bundling full Supabase SDK subsystems",
+    );
+
     fs.copyFileSync(generatedEntrypoint, isolatedEntrypoint);
     process.env.SUPABASE_URL = SUPABASE_PLACEHOLDER_URL;
     process.env.SUPABASE_ANON_KEY = SUPABASE_PLACEHOLDER_KEY;

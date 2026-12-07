@@ -215,7 +215,7 @@ describe("TimerSyncStatus", () => {
     mount();
     await fire(() => window.dispatchEvent(new Event("focus")));
     expect(reconcileTimerSurface).toHaveBeenCalledTimes(1);
-    expect(text()).toContain("Checking the timer with the server");
+    expect(text()).not.toContain("Checking the timer with the server");
 
     await act(async () => {
       vi.advanceTimersByTime(10_000);
@@ -241,7 +241,7 @@ describe("TimerSyncStatus", () => {
     expect(link?.getAttribute("href")).toBe("/login?next=/today");
   });
 
-  it("dedupes automatic focus/visibility/online bursts to one attempt per second", async () => {
+  it("dedupes automatic focus/visibility bursts to one attempt per 30s cooldown", async () => {
     mount();
 
     await fire(() => {
@@ -251,11 +251,11 @@ describe("TimerSyncStatus", () => {
     });
     expect(reconcileTimerSurface).toHaveBeenCalledTimes(1);
 
-    now = 10_999;
+    now = 39_999;
     await fire(() => window.dispatchEvent(new Event("focus")));
     expect(reconcileTimerSurface).toHaveBeenCalledTimes(1);
 
-    now = 11_000;
+    now = 40_000;
     await fire(() => window.dispatchEvent(new Event("focus")));
     expect(reconcileTimerSurface).toHaveBeenCalledTimes(2);
   });
@@ -310,8 +310,9 @@ describe("TimerSyncStatus", () => {
     reconcileTimerSurface.mockReturnValue(pending.promise);
 
     mount("owner-a");
+    // Background focus check stays silent when already synced (no yellow banner flash)
     await fire(() => window.dispatchEvent(new Event("focus")));
-    expect(text()).toContain("Checking the timer with the server");
+    expect(text()).not.toContain("Checking the timer with the server");
 
     // Account switch: the new server render owns the state from here.
     act(() => {
@@ -335,7 +336,7 @@ describe("TimerSyncStatus", () => {
     reconcileTimerSurface.mockReturnValue(pending.promise);
 
     mount();
-    await fire(() => window.dispatchEvent(new Event("focus")));
+    await fire(() => window.dispatchEvent(new Event("online")));
 
     const status = document.querySelector('[role="status"]');
     expect(status?.getAttribute("aria-live")).toBe("polite");

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/services/auth-service";
 import { getWeekBounds } from "@/lib/review-week";
 import { getLocalDateInTimezone } from "@ega/domain";
-import { SupabaseTimeContextRepository } from "@ega/data-access";
+import { getRequestTimeContextRepository } from "@/lib/request-time-context";
 import { createAuthenticatedActor } from "@ega/application/auth/actor";
 
 export type WorkspaceShellPrioritySignal =
@@ -202,9 +202,7 @@ async function getWorkspaceShellMetricsResultUncached(): Promise<WorkspaceShellM
     try {
       const user = await getSessionUser();
       if (user) {
-        const repo = new SupabaseTimeContextRepository(
-          supabase as unknown as import("@supabase/supabase-js").SupabaseClient,
-        );
+        const repo = await getRequestTimeContextRepository();
         const actor = createAuthenticatedActor(user.id);
         const tzResult = await repo.getTimezone(actor);
         const effectiveTz = tzResult.ok && tzResult.value ? tzResult.value : "UTC";
@@ -324,6 +322,48 @@ export const getWorkspaceShellMetricsResult = cache(getWorkspaceShellMetricsResu
 
 // Request-level memoization only — not cross-navigation persistence.
 // See docs/ui-web-v2/SHELL-PERSISTENCE-EVALUATION.md for precise claims.
+
+/**
+ * Lightweight request-memoized overdue count for surfaces (like /today) that
+ * only need the single global overdue number without running the full 6-query
+ * shell metrics bundle (timer, blocked, due-today, week_reviews, notifications).
+ */
+export const getWorkspaceOverdueTaskCount = cache(async (): Promise<number> => {
+  try {
+    const supabase = await createClient();
+    const user = await getSessionUser();
+    const now = new Date();
+    let today = getLocalDateInTimezone(now, "UTC");
+    if (user?.id) {
+      try {
+        const tzRepo = await getRequestTimeContextRepository();
+        const tzResult = await tzRepo.getTimezone(createAuthenticatedActor(user.id));
+        if (tzResult.ok && tzResult.value) {
+          today = getLocalDateInTimezone(now, tzResult.value);
+        }
+      } catch {
+        // UTC fallback
+      }
+    }
+    return await getActiveTaskCountOrThrow(
+      (includeArchiveFilter) => {
+        const query = supabase
+          .from("tasks")
+          .select("id", { count: "exact", head: true })
+          .neq("status", "done")
+          .lt("due_date", today);
+        return includeArchiveFilter ? query.is("archived_at", null) : query;
+      },
+      "Failed to load overdue task count.",
+    );
+  } catch (error) {
+    if (isNextDynamicServerError(error)) {
+      throw error;
+    }
+    return 0;
+  }
+});
+
 export async function getWorkspaceShellMetrics(): Promise<WorkspaceShellMetrics> {
   return (await getWorkspaceShellMetricsResult()).metrics;
 }

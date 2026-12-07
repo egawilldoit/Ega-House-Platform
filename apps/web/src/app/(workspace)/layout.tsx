@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getShellIdentity, getSessionUser } from "@/lib/workspace-shell";
 import { getActiveTimerSession } from "@/lib/services/timer-service";
+import { getWebTimeContext } from "@/lib/services/time-context-service";
+import { DisplayTimezoneBootstrap } from "@/lib/hooks/display-timezone-bootstrap";
 
 import { ActiveTimerProvider } from "@/components/timer/floating-timer/active-timer-provider";
 import { FloatingTimerChip } from "@/components/timer/floating-timer/floating-timer-chip";
@@ -59,6 +61,7 @@ async function readInitialActiveTimer(): Promise<ActiveTimerReadResult> {
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const identityPromise = getShellIdentity();
   const timerPromise = readInitialActiveTimer();
+  const timezonePromise = getWebTimeContext().then((ctx) => ctx.timezone).catch(() => null);
 
   // minimal unread notification badge; started with identity/timer, not sequential
   const unreadCountPromise = (async () => {
@@ -85,10 +88,11 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     }
   })();
 
-  const [identity, initialActiveTimer, unreadNotificationCount] = await Promise.all([
+  const [identity, initialActiveTimer, unreadNotificationCount, displayTimezone] = await Promise.all([
     identityPromise,
     timerPromise,
     unreadCountPromise,
+    timezonePromise,
   ]);
 
   const metrics = {
@@ -107,6 +111,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
 
   return (
     <ToastProvider>
+      <DisplayTimezoneBootstrap initialTimezone={displayTimezone} />
       <ActiveTimerProvider
         key={identity.id ?? "unauthenticated"}
         ownerUserId={identity.id}

@@ -41,5 +41,6 @@
     "@ega/application": "0.1.0",
     "@supabase/supabase-js": "^2.103.0",
     "google-auth-library": "^9.15.0"
-  }
+  },
+  "sideEffects": false
 }

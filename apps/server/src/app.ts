@@ -9,10 +9,15 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  TimezoneCache,
+  VerifiedTokenCache,
   createAuthenticatedClient,
   createStatelessClient,
   extractBearerToken,
-  verifyAccessToken,
+  refreshSessionDirect,
+  signInWithPasswordDirect,
+  signOutDirect,
+  verifyAccessTokenDirect,
 } from "./auth";
 import { getSupabaseEnv } from "./env";
 import { createAuthRoutes } from "./routes/auth";
@@ -204,37 +209,36 @@ export function createProductionApp(
 ): Hono<{ Variables: ServerVariables }> {
   const env = getSupabaseEnv();
   const stateless = createStatelessClient(env.url, env.anonKey);
+  const tokenCache = new VerifiedTokenCache();
+  const timezoneCache = new TimezoneCache();
 
   return createApp({
     verifyToken:
       dependencies.verifyToken ??
-      (async (token) => {
-        const client = createAuthenticatedClient(env.url, env.anonKey, token);
-        return verifyAccessToken(client, token);
-      }),
+      ((token) => verifyAccessTokenDirect(env.url, env.anonKey, token, tokenCache)),
     createRequestClient:
       dependencies.createRequestClient ??
-      ((token) => createAuthenticatedClient(env.url, env.anonKey, token)),
+      ((token) => createAuthenticatedClient(env.url, env.anonKey, token, timezoneCache)),
     authenticateWithPassword:
       dependencies.authenticateWithPassword ??
       (async (email, password) => {
-        const { data, error } = await stateless.auth.signInWithPassword({ email, password });
-        const session = data.session ? mapSessionPayload(data.session) : null;
-        if (error || !session) {
+        const data = await signInWithPasswordDirect(env.url, env.anonKey, email, password);
+        const session = data ? mapSessionPayload(data) : null;
+        if (!data || !session) {
           return { ok: false, message: "Email or password is incorrect." };
         }
         return {
           ok: true,
-          user: mapAuthUser(data.user),
+          user: data.user ? mapAuthUser(data.user) : undefined,
           session,
         };
       }),
     refreshAuthSession:
       dependencies.refreshAuthSession ??
       (async (refreshToken) => {
-        const { data, error } = await stateless.auth.refreshSession({ refresh_token: refreshToken });
-        const session = data.session ? mapSessionPayload(data.session) : null;
-        if (error || !session) {
+        const data = await refreshSessionDirect(env.url, env.anonKey, refreshToken);
+        const session = data ? mapSessionPayload(data) : null;
+        if (!data || !session) {
           return { ok: false, message: "Session expired. Sign in again." };
         }
         return {
@@ -246,9 +250,8 @@ export function createProductionApp(
     signOutToken:
       dependencies.signOutToken ??
       (async (token) => {
-        const scoped = createAuthenticatedClient(env.url, env.anonKey, token);
-        const { error } = await scoped.auth.signOut();
-        if (error) throw new Error(`Sign-out failed: ${error.message}`);
+        tokenCache.invalidate(token);
+        await signOutDirect(env.url, env.anonKey, token);
       }),
     checkReadiness:
       dependencies.checkReadiness ??

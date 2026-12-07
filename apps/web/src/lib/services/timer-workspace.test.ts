@@ -27,7 +27,7 @@ function createWorkspaceSupabase(
   sessions: MockSession[],
   taskEstimates: Record<string, number | null> = {},
 ) {
-  const counters = { todayPages: 0, windowPages: 0 };
+  const counters = { windowPages: 0 };
   const taskQuery: unknown[][] = [];
   const projectId = "00000000-0000-0000-0000-000000000001";
   const goalId = "00000000-0000-0000-0000-000000000002";
@@ -166,10 +166,7 @@ function createWorkspaceSupabase(
         };
 
         function execute() {
-          const isTodayQuery = columns.includes("tasks(id, title)");
-          const isWindowQuery = !columns.includes("tasks(");
-          if (isTodayQuery) counters.todayPages += 1;
-          if (isWindowQuery && filters.taskIds === null) counters.windowPages += 1;
+          if (filters.endedGte !== null && filters.taskIds === null) counters.windowPages += 1;
 
           let rows = sessions.filter((session) => {
             if (filters.endedIsNull && session.ended_at !== null) return false;
@@ -268,7 +265,7 @@ test("Timer Today includes more than 80 sessions and every query page", async ()
   });
   assert.equal(result.todayTotalDurationSeconds, 501);
   assert.equal(result.todayTaskBreakdown[0]?.durationSeconds, 501);
-  assert.equal(counters.todayPages, 2);
+  assert.equal(counters.windowPages, 2);
   // History is deliberately bounded; totals must be independent of that bound.
   assert.equal(result.sessionHistory.length, 50);
 });

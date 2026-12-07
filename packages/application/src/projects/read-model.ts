@@ -45,18 +45,19 @@ export async function getProjectsReadModel(
   view: ProjectViewFilter,
   areaFilter: AreaFilter = null,
 ): Promise<ApplicationResult<ProjectsReadModel>> {
+  const canDeriveStatuses = view === "all" && areaFilter === null;
   const [projectsResult, statusesResult, areasResult] = await Promise.all([
     repository.listProjects(actor, view, areaFilter),
-    repository.listProjectStatuses(actor),
+    canDeriveStatuses ? Promise.resolve(null) : repository.listProjectStatuses(actor),
     repository.listAreas(actor),
   ]);
 
-  if (!projectsResult.ok || !statusesResult.ok || !areasResult.ok) {
+  if (!projectsResult.ok || (statusesResult && !statusesResult.ok) || !areasResult.ok) {
     return applicationFailure("Unable to load projects right now.");
   }
 
   const projects = projectsResult.value;
-  const statuses = statusesResult.value;
+  const statuses = statusesResult ? statusesResult.value : projects.map((project) => project.status);
   const areas = areasResult.value;
   const summary = {
     total: statuses.length,

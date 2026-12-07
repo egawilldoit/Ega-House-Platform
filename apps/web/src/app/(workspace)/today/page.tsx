@@ -59,7 +59,7 @@ import {
   getActiveOperatorProposalData,
   getOperatorProposalData,
 } from "@/lib/services/operator-proposal-service";
-import { getWorkspaceShellMetrics } from "@/lib/workspace-shell";
+import { getWorkspaceOverdueTaskCount } from "@/lib/workspace-shell";
 import type { TodayPlannerTask } from "@/lib/services/today-planner-service";
 import { CalendarCheck2, CheckCircle2, ListChecks } from "lucide-react";
 
@@ -165,14 +165,23 @@ export default async function TodayPage({
   const startupSkipped = resolvedSearchParams.startup === "skipped";
   const startupRetryIds = parseStartupRetryIds(resolvedSearchParams.startupRetry);
 
-  // Only the canonical plan, identity, and shell metrics are eager. Identity and
-  // shell metrics are request-memoized, so the workspace layout, Today, and the
-  // operator snapshot share one verification and one metrics query per request.
   const snapshotClock = new Date();
-  const [todayResult, user, shellMetrics] = await Promise.all([
+  const drawerReadsPromise = selectedTaskId
+    ? Promise.all([
+        getTaskDrawerDetail(selectedTaskId),
+        getTaskDrawerPlanning(selectedTaskId),
+        listTaskSubtasks(selectedTaskId),
+        getTaskActivity(selectedTaskId, { limit: 8 }),
+        getTaskCommentThread(selectedTaskId),
+        listTaskAttachments(selectedTaskId),
+      ])
+    : null;
+  // The drawer can reject before the snapshot finishes. The success path awaits it below.
+  void drawerReadsPromise?.catch(() => undefined);
+  const [todayResult, user, globalOverdueCount] = await Promise.all([
     getOperatorSnapshotData({ includeDailySchedule: true, now: snapshotClock }),
     getCurrentUser(),
-    getWorkspaceShellMetrics(),
+    getWorkspaceOverdueTaskCount(),
   ]);
 
   if (todayResult.errorMessage || !todayResult.data) {
@@ -185,11 +194,20 @@ export default async function TodayPage({
   }
 
   const snapshot = todayResult.data;
+  const activeTimer = snapshot.activeTimer;
+  const activeTask = activeTimer
+    ? [
+        ...snapshot.focus.queue,
+        ...snapshot.sections.planned,
+        ...snapshot.sections.inProgress,
+        ...snapshot.sections.blocked,
+        ...snapshot.sections.completed,
+      ].find((task) => task.id === activeTimer.taskId)
+    : null;
 
-  // Secondary work is contextual: the startup panel is always cheap, the
-  // proposal read happens only for an explicit plan surface, and the check-in
-  // read happens only after the user opens Finish day.
-  const [morningStartup, proposalResult, checkinResult] = await Promise.all([
+  // Secondary work is contextual: run startup, proposal, check-in, and any
+  // off-board active timer detail in one parallel round.
+  const [morningStartup, proposalResult, checkinResult, activeTaskDetail] = await Promise.all([
     getMorningStartupData(snapshot, {
       skipped: startupSkipped,
       retryIds: startupRetryIds,
@@ -200,6 +218,9 @@ export default async function TodayPage({
           () => ({ checkin: null, errorMessage: "Check-in is unavailable right now." }),
         )
       : Promise.resolve({ checkin: null, errorMessage: null }),
+    activeTimer && !activeTask
+      ? getTaskById(activeTimer.taskId).then((res) => res.data)
+      : Promise.resolve(null),
   ]);
 
   const now = Date.now();
@@ -213,25 +234,13 @@ export default async function TodayPage({
   const blockTasks = [...snapshot.sections.inProgress, ...snapshot.sections.planned]
     .filter((task) => workBlock && assignments.get(task.id) === workBlock.id && !isTaskCompletedStatus(task.status));
   const startHere = workBlock ? blockTasks[0] : snapshot.focus.startHere;
-  const activeTimer = snapshot.activeTimer;
   const runningWorkBlockId = activeTimer?.workBlockId;
   const blockBudget = workBlock ? snapshot.workBlockBudgets?.byBlock[workBlock.id] : null;
   const taskTitles = Object.fromEntries([
     ...(snapshot.dailySchedule?.assignments.map(({ task }) => task) ?? []),
     ...snapshot.sections.planned, ...snapshot.sections.inProgress, ...snapshot.sections.completed, ...snapshot.sections.blocked,
   ].map(({ id, title }) => [id, title]));
-  const activeTask = activeTimer
-    ? [
-        ...snapshot.focus.queue,
-        ...snapshot.sections.planned,
-        ...snapshot.sections.inProgress,
-        ...snapshot.sections.blocked,
-        ...snapshot.sections.completed,
-      ].find((task) => task.id === activeTimer.taskId)
-    : null;
-  const activeTaskDetail = activeTimer && !activeTask
-    ? (await getTaskById(activeTimer.taskId)).data
-    : null;
+
   const focusTask = activeTimer
     ? {
         id: activeTimer.taskId,
@@ -264,16 +273,7 @@ export default async function TodayPage({
   // found-only call), so detail, planning, subtasks, activity, comments and
   // attachments all run in one parallel group instead of two sequential
   // rounds keyed off the detail result.
-  const drawerReads = selectedTaskId
-    ? await Promise.all([
-        getTaskDrawerDetail(selectedTaskId),
-        getTaskDrawerPlanning(selectedTaskId),
-        listTaskSubtasks(selectedTaskId),
-        getTaskActivity(selectedTaskId, { limit: 8 }),
-        getTaskCommentThread(selectedTaskId),
-        listTaskAttachments(selectedTaskId),
-      ])
-    : null;
+  const drawerReads = drawerReadsPromise ? await drawerReadsPromise : null;
   const selectedTaskResult = drawerReads?.[0] ?? null;
   const selectedTask = selectedTaskResult?.kind === "found" ? selectedTaskResult.task : null;
   // Preserve the previous found-only planning prop exactly.
@@ -455,7 +455,7 @@ export default async function TodayPage({
               summary={todayData.summary}
               hasActiveTimer={Boolean(activeTimer)}
               timerStatus={snapshot.timerStatus}
-              globalOverdueCount={shellMetrics.overdueTaskCount}
+              globalOverdueCount={globalOverdueCount}
               workTargetMinutes={morningStartup.workTargetMinutes}
               workTargetLabel={morningStartup.workTargetLabel}
               routineBudget={snapshot.workBlockBudgets}
