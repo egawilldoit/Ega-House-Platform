@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { createApp } from "../src/index";
+import { createApp } from "../src/exports";
 
 type QueryResult = { data: unknown; error: { code?: string; message?: string } | null; count?: number | null };
 type Step = { method: string; args: unknown[] };

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { createApp } from "../src/index";
+import { createApp } from "../src/exports";
 import {
   PARITY_TODAY,
   parityGoalRows,

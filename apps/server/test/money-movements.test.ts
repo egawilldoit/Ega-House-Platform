@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { movementReceiptFingerprint } from "@ega/application";
 import { parseCreateMovementInput } from "@ega/domain/money";
 
-import { createApp } from "../src/index";
+import { createApp } from "../src/exports";
 
 type QueryResult = {
   data: unknown;
