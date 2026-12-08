@@ -47,7 +47,7 @@ export function MiniTimerBar() {
       </Press>
       <IconButton
         tone="danger"
-        size={44}
+        size={48}
         haptic="medium"
         accessibilityLabel="Stop timer"
         disabled={timer.stop.isPending}

@@ -32,6 +32,10 @@ test("timer payload is count-up and never repeats the task title in the body", (
     buildTimerNotificationPayload(state, "Stop failed — tap to retry").body,
     "Stop failed — tap to retry",
   );
+  assert.equal(
+    buildTimerNotificationPayload({ ...state, projectName: "SAAS", stopFailed: true }).body,
+    "Stop failed — tap to retry",
+  );
 });
 
 test("swipe-away suppresses re-posting until a new session or an explicit dismiss", async () => {

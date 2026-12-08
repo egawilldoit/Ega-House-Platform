@@ -23,10 +23,14 @@ import { useTimerWorkspace } from "../../features/timer/useTimer";
 
 function useOnline(): boolean {
   return useSyncExternalStore(
-    (onChange) => onlineManager.subscribe(onChange),
+    subscribeToOnline,
     () => onlineManager.isOnline(),
     () => true,
   );
+}
+
+function subscribeToOnline(onChange: () => void): () => void {
+  return onlineManager.subscribe(onChange);
 }
 
 function formatStartedAt(startedAt: string): string {
@@ -160,6 +164,7 @@ export default function TimerScreen() {
                   ) : (
                     <IconButton
                       accessibilityLabel={`Start ${task.title}`}
+                      haptic="light"
                       disabled={busy}
                       onPress={() =>
                         activeSession ? timer.switchTask.mutate(task.id) : timer.start.mutate(task.id)

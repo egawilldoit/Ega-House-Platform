@@ -126,6 +126,40 @@ test("a pending stop for the still-cached active session dismisses without re-po
   assert.equal(shown, 0);
 });
 
+test("a failed pending stop keeps the retry body instead of a normal chronometer body", async () => {
+  const shown: Array<{ sessionId: string; stopFailed?: boolean }> = [];
+  const outcome = await reconcileTimerWorkspace(workspace(true), {
+    getPendingStop: async () => ({ sessionId: "session-1", stoppedAtMs: 123 }),
+    stopSession: async () => {
+      throw new Error("offline");
+    },
+    clearPendingStop: async () => {},
+    showNotification: (state) => shown.push(state),
+    dismissNotification: () => assert.fail("must not dismiss while a stop is pending"),
+  });
+
+  assert.equal(outcome, "pending-failed");
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0]?.stopFailed, true);
+});
+
+test("a failed pending stop for an older session does not flag the new session", async () => {
+  const shown: Array<{ sessionId: string; stopFailed?: boolean }> = [];
+  await reconcileTimerWorkspace(workspace(true), {
+    getPendingStop: async () => ({ sessionId: "session-old", stoppedAtMs: 123 }),
+    stopSession: async () => {
+      throw new Error("offline");
+    },
+    clearPendingStop: async () => {},
+    showNotification: (state) => shown.push(state),
+    dismissNotification: () => assert.fail("must not dismiss"),
+  });
+
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0]?.sessionId, "session-1");
+  assert.equal(shown[0]?.stopFailed, undefined);
+});
+
 test("a successful pending stop clears the marker before reconciling", async () => {
   const order: string[] = [];
   const outcome = await reconcileTimerWorkspace(workspace(false), {

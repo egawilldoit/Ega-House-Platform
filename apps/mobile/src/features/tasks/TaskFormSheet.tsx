@@ -1,7 +1,7 @@
 import type { MobileTaskListItem, MobileTaskProject } from "@ega/contracts/mobile";
 import type { TaskPriority } from "@ega/domain";
 import { ChevronDown, X } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
 import { AppText, Button, Chip, IconButton, Input, Press } from "../../components/ui";
@@ -52,6 +52,7 @@ export function TaskFormSheet({
   const [completed, setCompleted] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const projectTouched = useRef(false);
   const [remindAt, setRemindAt] = useState("");
   const [reminderError, setReminderError] = useState<string | null>(null);
 
@@ -79,13 +80,14 @@ export function TaskFormSheet({
     setCompleted(task?.status === "done");
     setProjectId(task?.project.id ?? projects[0]?.id ?? null);
     setProjectPickerOpen(false);
+    projectTouched.current = false;
     setRemindAt("");
     setReminderError(null);
 
     if (task) return;
     let cancelled = false;
     void getLastProjectId().then((lastProjectId) => {
-      if (cancelled || !lastProjectId) return;
+      if (cancelled || !lastProjectId || projectTouched.current) return;
       if (projects.some((project) => project.id === lastProjectId)) setProjectId(lastProjectId);
     });
     return () => {
@@ -349,7 +351,12 @@ export function TaskFormSheet({
               </AppText>
             ) : null}
 
-            <Button label={saving ? "Saving…" : "Save task"} disabled={!canSave || saving} onPress={save} />
+            <Button
+              label={saving ? "Saving…" : "Save task"}
+              disabled={!canSave || saving}
+              onPress={save}
+              style={{ minHeight: 52 }}
+            />
 
             {task ? (
               <Button
@@ -374,7 +381,10 @@ export function TaskFormSheet({
           visible={projectPickerOpen}
           projects={projects}
           selectedId={projectId}
-          onSelect={setProjectId}
+          onSelect={(projectId) => {
+            projectTouched.current = true;
+            setProjectId(projectId);
+          }}
           onClose={() => setProjectPickerOpen(false)}
         />
       </View>

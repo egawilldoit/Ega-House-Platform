@@ -17,7 +17,7 @@ import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
 import { handleNotificationStopAction, markNotificationDismissed } from "../features/notifications/timerNotificationService";
 import { registerForPushNotifications } from "../features/notifications/pushRegistration";
-import { useTimerWorkspace } from "../features/timer/useTimer";
+import { useTimerReconciliation } from "../features/timer/useTimer";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -89,7 +89,7 @@ function AuthGate() {
 }
 
 function TimerReconciler() {
-  useTimerWorkspace();
+  useTimerReconciliation();
   return null;
 }
 

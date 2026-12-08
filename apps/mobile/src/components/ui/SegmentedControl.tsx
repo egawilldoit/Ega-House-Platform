@@ -35,6 +35,7 @@ export function SegmentedControl<T extends string>({
           <Press
             key={option.value}
             haptic="selection"
+            hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             onPress={() => onChange(option.value)}

@@ -69,11 +69,12 @@ export function getNextMondayIso(todayIso: string): string {
 
 /** `Today`, `Tomorrow`, `Yesterday`, or `Dec 8` (with year when it differs). */
 export function formatShortDate(dueDateIso: string, todayIso: string): string {
-  if (dueDateIso === todayIso) return "Today";
-  if (dueDateIso === addDaysIso(todayIso, 1)) return "Tomorrow";
-  if (dueDateIso === addDaysIso(todayIso, -1)) return "Yesterday";
+  const dueIso = dueDateIso.slice(0, 10);
+  if (dueIso === todayIso) return "Today";
+  if (dueIso === addDaysIso(todayIso, 1)) return "Tomorrow";
+  if (dueIso === addDaysIso(todayIso, -1)) return "Yesterday";
 
-  const due = parseLocalIsoDate(dueDateIso);
+  const due = parseLocalIsoDate(dueIso);
   const today = parseLocalIsoDate(todayIso);
   if (!due) return dueDateIso;
   const short = `${MONTHS[due.getMonth()]} ${due.getDate()}`;
@@ -97,9 +98,10 @@ export function groupActiveTasks(
   const noDate: MobileTaskListItem[] = [];
 
   for (const task of tasks) {
-    if (!task.dueDate) noDate.push(task);
-    else if (task.dueDate < todayIso) overdue.push(task);
-    else if (task.dueDate === todayIso) today.push(task);
+    const dueDate = task.dueDate?.slice(0, 10) ?? null;
+    if (!dueDate) noDate.push(task);
+    else if (dueDate < todayIso) overdue.push(task);
+    else if (dueDate === todayIso) today.push(task);
     else upcoming.push(task);
   }
 

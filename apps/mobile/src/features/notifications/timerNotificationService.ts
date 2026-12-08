@@ -10,6 +10,8 @@ export type TimerNotificationState = {
   title: string;
   startedAtMs: number;
   projectName?: string;
+  /** Keep the retry message visible while a pending stop keeps failing. */
+  stopFailed?: boolean;
 };
 
 let lastState: TimerNotificationState | null = null;
@@ -36,7 +38,11 @@ function syncDismissedSession(sessionId: string): void {
 
 export function buildTimerNotificationPayload(
   state: TimerNotificationState,
-  body = state.projectName ? `${state.projectName} · Focus session` : "Focus session",
+  body = state.stopFailed
+    ? "Stop failed — tap to retry"
+    : state.projectName
+      ? `${state.projectName} · Focus session`
+      : "Focus session",
 ): TimerNotificationPayload {
   return {
     sessionId: state.sessionId,

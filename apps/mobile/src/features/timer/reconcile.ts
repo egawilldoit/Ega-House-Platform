@@ -7,6 +7,8 @@ export type TimerNotificationState = {
   title: string;
   startedAtMs: number;
   projectName?: string;
+  /** Keep the retry message visible while a pending stop keeps failing. */
+  stopFailed?: boolean;
 };
 
 export type ReconcileOutcome = "shown" | "dismissed" | "pending-failed";
@@ -59,9 +61,13 @@ export async function reconcileTimerWorkspace(
       }
     } catch {
       // Keep the notification and the pending marker so a later foreground
-      // retry or the Stop action can finish the stop.
+      // retry or the Stop action can finish the stop. Never overwrite a
+      // "Stop failed" message with a normal chronometer body.
       const state = toNotificationState(workspace, dependencies.resolveProjectName);
-      if (state) dependencies.showNotification(state);
+      if (state) {
+        const belongsToActive = workspace.activeSession?.sessionId === pendingStop.sessionId;
+        dependencies.showNotification(belongsToActive ? { ...state, stopFailed: true } : state);
+      }
       return "pending-failed";
     }
   }

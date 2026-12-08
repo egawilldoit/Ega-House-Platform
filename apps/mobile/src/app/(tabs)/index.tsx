@@ -152,27 +152,30 @@ export default function TasksScreen() {
       {archived ? (
         <UndoBanner
           task={archived}
+          bottomOffset={activeSession ? 76 : 16}
           onUndo={() => unarchiveTask(archived.id, { onSuccess: () => setArchived(null) })}
           onDismiss={() => setArchived(null)}
         />
       ) : null}
 
-      <Press
-        haptic="light"
-        accessibilityRole="button"
-        accessibilityLabel="Add task"
-        onPress={openCreate}
-        style={[
-          styles.fab,
-          {
-            backgroundColor: colors.accent,
-            borderRadius: radius.pill,
-            bottom: activeSession ? 84 : 20,
-          },
-        ]}
-      >
-        <Plus color={colors.onAccent} size={26} />
-      </Press>
+      {archived ? null : (
+        <Press
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel="Add task"
+          onPress={openCreate}
+          style={[
+            styles.fab,
+            {
+              backgroundColor: colors.accent,
+              borderRadius: radius.pill,
+              bottom: activeSession ? 84 : 20,
+            },
+          ]}
+        >
+          <Plus color={colors.onAccent} size={26} />
+        </Press>
+      )}
 
       <TaskFormSheet
         visible={sheetOpen}

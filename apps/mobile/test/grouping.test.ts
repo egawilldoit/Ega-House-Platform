@@ -56,6 +56,7 @@ test("short dates use relative words and add the year only when different", () =
   assert.equal(formatShortDate("2026-12-07", today), "Yesterday");
   assert.equal(formatShortDate("2026-12-20", today), "Dec 20");
   assert.equal(formatShortDate("2027-01-05", today), "Jan 5, 2027");
+  assert.equal(formatShortDate("2026-12-08T09:30:00.000Z", today), "Today");
 });
 
 test("active tasks group into overdue, today, sorted upcoming, and no date", () => {
