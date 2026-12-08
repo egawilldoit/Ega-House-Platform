@@ -24,6 +24,7 @@ export type NormalizedTaskRow = {
   scheduled_end_at: string | null;
   calendar_sync_enabled: boolean;
   calendar_reminder_minutes: number;
+  calendar_event_id?: string | null;
   updated_at: string;
   completed_at: string | null;
   project_id: string;
@@ -133,7 +134,8 @@ function isMissingTasksCalendarColumn(
 ) {
   return (
     isMissingSupabaseColumn(error, "public.tasks", "calendar_sync_enabled") ||
-    isMissingSupabaseColumn(error, "public.tasks", "calendar_reminder_minutes")
+    isMissingSupabaseColumn(error, "public.tasks", "calendar_reminder_minutes") ||
+    isMissingSupabaseColumn(error, "public.tasks", "calendar_event_id")
   );
 }
 
@@ -142,7 +144,7 @@ function getTaskSelect(variant: TaskReadSelectVariant) {
     ...TASK_BASE_SELECT_COLUMNS.slice(0, 5),
     ...(variant.startDate ? TASK_BASE_SELECT_COLUMNS.slice(5, 6) : []),
     ...TASK_BASE_SELECT_COLUMNS.slice(6, 8),
-    ...(variant.calendar ? TASK_BASE_SELECT_COLUMNS.slice(8, 10) : []),
+    ...(variant.calendar ? [...TASK_BASE_SELECT_COLUMNS.slice(8, 10), "calendar_event_id"] : []),
     ...TASK_BASE_SELECT_COLUMNS.slice(10, 11),
     ...(variant.blockedReason ? ["blocked_reason"] : []),
     ...TASK_BASE_SELECT_COLUMNS.slice(11),
@@ -215,6 +217,7 @@ export function normalizeTaskRow(row: RawTaskRow): NormalizedTaskRow {
     scheduled_end_at: row.scheduled_end_at ?? null,
     calendar_sync_enabled: row.calendar_sync_enabled ?? false,
     calendar_reminder_minutes: row.calendar_reminder_minutes ?? 10,
+    calendar_event_id: row.calendar_event_id ?? null,
     updated_at: row.updated_at,
     completed_at: row.completed_at ?? null,
     project_id: row.project_id,
