@@ -15,6 +15,8 @@ import {
   SheetHandle,
 } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
+import { classifyOutboxFailure, enqueueOutboxEntry } from "../../lib/outbox";
+import { useOnlineStatus } from "../../lib/useOnline";
 import {
   addDaysIso,
   getLocalTodayIso,
@@ -57,6 +59,7 @@ export function TaskFormSheet({
 }) {
   const { colors, spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
+  const online = useOnlineStatus();
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [dueDate, setDueDate] = useState("");
@@ -66,6 +69,7 @@ export function TaskFormSheet({
   const projectTouched = useRef(false);
   const [remindAt, setRemindAt] = useState("");
   const [reminderError, setReminderError] = useState<string | null>(null);
+  const [queueing, setQueueing] = useState(false);
 
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
@@ -94,6 +98,7 @@ export function TaskFormSheet({
     projectTouched.current = false;
     setRemindAt("");
     setReminderError(null);
+    setQueueing(false);
 
     if (task) return;
     let cancelled = false;
@@ -118,7 +123,7 @@ export function TaskFormSheet({
   const todayIso = getLocalTodayIso();
   const trimmedDueDate = dueDate.trim();
   const dueDateValid = trimmedDueDate === "" || isValidIsoDate(trimmedDueDate);
-  const saving = createTask.isPending || updateTask.isPending;
+  const saving = createTask.isPending || updateTask.isPending || queueing;
   const selectedProject = projects.find((project) => project.id === projectId) ?? null;
   const canSave =
     title.trim().length > 0 &&
@@ -137,12 +142,13 @@ export function TaskFormSheet({
     { label: "Next Mon", value: getNextMondayIso(todayIso) },
   ];
 
-  function save() {
+  async function save(): Promise<void> {
     const trimmedTitle = title.trim();
     if (!trimmedTitle || !dueDateValid) return;
     if (projectId) void saveLastProjectId(projectId);
 
     if (task) {
+      if (!online) return;
       updateTask.mutate(
         {
           taskId: task.id,
@@ -159,20 +165,45 @@ export function TaskFormSheet({
     }
 
     if (!projectId) return;
-    createTask.mutate(
-      {
-        title: trimmedTitle,
-        projectId,
-        goalId: null,
-        description: null,
-        blockedReason: null,
-        status: completed ? "done" : "todo",
-        priority,
-        dueDate: trimmedDueDate || null,
-        estimateMinutes: null,
+    const input = {
+      title: trimmedTitle,
+      projectId,
+      goalId: null,
+      description: null,
+      blockedReason: null,
+      status: completed ? ("done" as const) : ("todo" as const),
+      priority,
+      dueDate: trimmedDueDate || null,
+      estimateMinutes: null,
+    };
+
+    if (!online) {
+      setQueueing(true);
+      try {
+        await enqueueOutboxEntry("create-task", input);
+        onClose();
+      } finally {
+        setQueueing(false);
+      }
+      return;
+    }
+
+    createTask.mutate(input, {
+      onSuccess: onClose,
+      onError: (error) => {
+        const failure = classifyOutboxFailure(error);
+        if (failure === "network") {
+          void enqueueOutboxEntry("create-task", input).then(onClose);
+        } else if (failure === "timeout") {
+          // The server may have received it: never auto-retry a task create.
+          void enqueueOutboxEntry("create-task", input, {
+            status: "failed",
+            uncertain: true,
+            errorMessage: "No response from the server; retrying may duplicate it.",
+          }).then(onClose);
+        }
       },
-      { onSuccess: onClose },
-    );
+    });
   }
 
   function addReminder() {
@@ -336,6 +367,7 @@ export function TaskFormSheet({
                     <Button
                       label="Cancel"
                       variant="ghost"
+                      disabled={!online}
                       onPress={() =>
                         cancelReminder.mutate({ taskId: task.id, reminderId: reminder.id })
                       }
@@ -366,7 +398,7 @@ export function TaskFormSheet({
                       autoCapitalize="none"
                     />
                   </View>
-                  <Button label="Add" variant="secondary" onPress={addReminder} />
+                  <Button label="Add" variant="secondary" disabled={!online} onPress={addReminder} />
                 </View>
                 {reminderError ? (
                   <AppText variant="meta" color={colors.danger}>
@@ -384,16 +416,22 @@ export function TaskFormSheet({
 
             <Button
               label={saving ? "Saving…" : "Save task"}
-              disabled={!canSave || saving}
-              onPress={save}
+              disabled={!canSave || saving || (task !== null && !online)}
+              onPress={() => void save()}
               style={{ minHeight: 52 }}
             />
+
+            {task && !online ? (
+              <AppText variant="meta" color={colors.muted}>
+                Connect to save changes to this task. New tasks are queued offline.
+              </AppText>
+            ) : null}
 
             {task ? (
               <Button
                 label={archiveTask.isPending ? "Archiving…" : "Archive task"}
                 variant="danger"
-                disabled={archiveTask.isPending}
+                disabled={archiveTask.isPending || !online}
                 onPress={() => {
                   if (!task) return;
                   archiveTask.mutate(task.id, {
