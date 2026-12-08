@@ -15,12 +15,27 @@ export function EmptyState({
   icon?: ReactNode;
   action?: ReactNode;
 }) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
 
   return (
     <View style={[styles.container, { gap: spacing.sm }]}>
-      {icon}
-      <AppText variant="title">{title}</AppText>
+      {icon ? (
+        <View
+          style={[
+            styles.icon,
+            {
+              backgroundColor: colors.subtle,
+              borderColor: colors.border,
+              borderRadius: radius.pill,
+            },
+          ]}
+        >
+          {icon}
+        </View>
+      ) : null}
+      <AppText variant="title" style={styles.copy}>
+        {title}
+      </AppText>
       {description ? (
         <AppText variant="body" color={colors.muted} style={styles.description}>
           {description}
@@ -37,6 +52,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 48,
+    paddingHorizontal: 24,
   },
-  description: { textAlign: "center", maxWidth: 320 },
+  icon: {
+    width: 56,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    marginBottom: 4,
+  },
+  copy: { textAlign: "center", maxWidth: 260 },
+  description: { textAlign: "center", maxWidth: 260 },
 });

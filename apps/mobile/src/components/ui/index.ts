@@ -9,4 +9,7 @@ export { ListRow } from "./ListRow";
 export { LiveDot } from "./LiveDot";
 export { Press, type PressHaptic } from "./Press";
 export { Screen } from "./Screen";
+export { SearchBar } from "./SearchBar";
 export { SegmentedControl, type SegmentedOption } from "./SegmentedControl";
+export { SheetHandle } from "./SheetHandle";
+export { SkeletonRow } from "./SkeletonRow";

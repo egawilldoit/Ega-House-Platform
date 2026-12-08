@@ -47,7 +47,13 @@ export function SegmentedControl<T extends string>({
               },
             ]}
           >
-            <AppText variant="metaLarge" color={active ? colors.onForeground : colors.muted}>
+            <AppText
+              variant="metaLarge"
+              color={active ? colors.onForeground : colors.muted}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
               {option.label}
             </AppText>
           </Press>
@@ -70,6 +76,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
 });

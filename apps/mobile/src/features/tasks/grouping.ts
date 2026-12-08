@@ -87,6 +87,15 @@ function byDueDateAscending(a: MobileTaskListItem, b: MobileTaskListItem): numbe
   return (a.dueDate ?? "").localeCompare(b.dueDate ?? "");
 }
 
+/**
+ * A task waiting for a decision: open work with neither a due date nor a
+ * Today plan. Terminal work is never backlog even when it has no date.
+ */
+export function isBacklogTask(task: MobileTaskListItem): boolean {
+  if (task.status === "done" || task.status === "canceled") return false;
+  return !task.dueDate && !task.plannedForDate;
+}
+
 /** Bucket active tasks into Overdue / Today / Upcoming / No date sections. */
 export function groupActiveTasks(
   tasks: MobileTaskListItem[],
