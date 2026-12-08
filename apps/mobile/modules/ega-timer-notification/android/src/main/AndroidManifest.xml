@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
   <application>
     <receiver
       android:name="com.egahouse.timernotification.TimerStopReceiver"
@@ -6,6 +7,14 @@
     >
       <intent-filter>
         <action android:name="com.egahouse.timernotification.ACTION_STOP_TIMER" />
+      </intent-filter>
+    </receiver>
+    <receiver
+      android:name="com.egahouse.timernotification.TimerDismissReceiver"
+      android:exported="false"
+    >
+      <intent-filter>
+        <action android:name="com.egahouse.timernotification.ACTION_DISMISS_TIMER" />
       </intent-filter>
     </receiver>
   </application>

@@ -3,6 +3,7 @@ import type { TimerStartResponse, TimerWorkspaceState } from "@ega/contracts/mob
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
 import { queryClient } from "../../lib/query-client";
+import { findCachedProjectName } from "../tasks/projectLookup";
 import {
   handleNotificationStopAction,
   timerNotificationService,
@@ -22,6 +23,7 @@ function notifyStarted(activeSession: TimerStartResponse["activeSession"]): void
     sessionId: activeSession.sessionId,
     title: activeSession.taskTitle,
     startedAtMs: Date.parse(activeSession.startedAt),
+    projectName: findCachedProjectName(queryClient, activeSession.taskId),
   });
 }
 

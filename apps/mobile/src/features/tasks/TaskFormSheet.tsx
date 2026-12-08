@@ -1,11 +1,16 @@
 import type { MobileTaskListItem, MobileTaskProject } from "@ega/contracts/mobile";
 import type { TaskPriority } from "@ega/domain";
-import { X } from "lucide-react-native";
+import { ChevronDown, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
-import { AppText, Button, Chip, IconButton, Input } from "../../components/ui";
+import { AppText, Button, Chip, IconButton, Input, Press } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
+import {
+  addDaysIso,
+  getLocalTodayIso,
+  getNextMondayIso,
+} from "./grouping";
 import {
   useArchiveTask,
   useCancelTaskReminder,
@@ -13,8 +18,19 @@ import {
   useCreateTaskReminder,
   useUpdateTask,
 } from "./mutations";
+import { ProjectPickerModal, getLastProjectId, saveLastProjectId } from "./ProjectPickerModal";
 
 const PRIORITIES: TaskPriority[] = ["low", "medium", "high", "urgent"];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+  );
+}
 
 export function TaskFormSheet({
   visible,
@@ -35,6 +51,7 @@ export function TaskFormSheet({
   const [dueDate, setDueDate] = useState("");
   const [completed, setCompleted] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [remindAt, setRemindAt] = useState("");
   const [reminderError, setReminderError] = useState<string | null>(null);
 
@@ -61,8 +78,19 @@ export function TaskFormSheet({
     setDueDate(task?.dueDate ?? "");
     setCompleted(task?.status === "done");
     setProjectId(task?.project.id ?? projects[0]?.id ?? null);
+    setProjectPickerOpen(false);
     setRemindAt("");
     setReminderError(null);
+
+    if (task) return;
+    let cancelled = false;
+    void getLastProjectId().then((lastProjectId) => {
+      if (cancelled || !lastProjectId) return;
+      if (projects.some((project) => project.id === lastProjectId)) setProjectId(lastProjectId);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     task,
     visible,
@@ -74,15 +102,32 @@ export function TaskFormSheet({
     resetCancelReminder,
   ]);
 
+  const todayIso = getLocalTodayIso();
+  const trimmedDueDate = dueDate.trim();
+  const dueDateValid = trimmedDueDate === "" || isValidIsoDate(trimmedDueDate);
   const saving = createTask.isPending || updateTask.isPending;
-  const canSave = title.trim().length > 0 && (task !== null || projectId !== null);
+  const selectedProject = projects.find((project) => project.id === projectId) ?? null;
+  const canSave =
+    title.trim().length > 0 &&
+    dueDateValid &&
+    (task !== null || projectId !== null);
   const error =
-    createTask.error ?? updateTask.error ?? archiveTask.error ?? createReminder.error ?? cancelReminder.error;
+    createTask.error ??
+    updateTask.error ??
+    archiveTask.error ??
+    createReminder.error ??
+    cancelReminder.error;
   const pendingReminders = task?.reminders.filter((reminder) => reminder.status === "pending") ?? [];
+  const quickDates = [
+    { label: "Today", value: todayIso },
+    { label: "Tomorrow", value: addDaysIso(todayIso, 1) },
+    { label: "Next Mon", value: getNextMondayIso(todayIso) },
+  ];
 
   function save() {
     const trimmedTitle = title.trim();
-    if (!trimmedTitle) return;
+    if (!trimmedTitle || !dueDateValid) return;
+    if (projectId) void saveLastProjectId(projectId);
 
     if (task) {
       updateTask.mutate(
@@ -91,7 +136,7 @@ export function TaskFormSheet({
           input: {
             status: completed ? "done" : task.status === "done" ? "todo" : task.status,
             priority,
-            dueDate: dueDate.trim() || null,
+            dueDate: trimmedDueDate || null,
           },
         },
         { onSuccess: onClose },
@@ -109,7 +154,7 @@ export function TaskFormSheet({
         blockedReason: null,
         status: completed ? "done" : "todo",
         priority,
-        dueDate: dueDate.trim() || null,
+        dueDate: trimmedDueDate || null,
         estimateMinutes: null,
       },
       { onSuccess: onClose },
@@ -136,7 +181,12 @@ export function TaskFormSheet({
         <View
           style={[
             styles.sheet,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderTopLeftRadius: radius.lg,
+              borderTopRightRadius: radius.lg,
+            },
           ]}
         >
           <View style={[styles.header, { borderBottomColor: colors.border, padding: spacing.lg }]}>
@@ -146,8 +196,56 @@ export function TaskFormSheet({
             </IconButton>
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
-            <Input label="Title" value={title} onChangeText={setTitle} placeholder="What needs to happen?" />
+          <ScrollView
+            contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={{ gap: spacing.xs }}>
+              <Input
+                label="Title"
+                value={title}
+                onChangeText={setTitle}
+                placeholder="What needs to happen?"
+                editable={task === null}
+              />
+              {task ? (
+                <AppText variant="meta" color={colors.muted}>
+                  Title editing arrives in the next update
+                </AppText>
+              ) : null}
+            </View>
+
+            <View style={{ gap: spacing.sm }}>
+              <AppText variant="label" color={colors.muted}>
+                Project
+              </AppText>
+              <Press
+                haptic="selection"
+                accessibilityRole="button"
+                accessibilityLabel="Choose project"
+                disabled={task !== null || projects.length === 0}
+                onPress={() => setProjectPickerOpen(true)}
+                style={[
+                  styles.projectRow,
+                  {
+                    borderColor: colors.border,
+                    borderRadius: radius.md,
+                    backgroundColor: colors.subtle,
+                    paddingHorizontal: spacing.md,
+                  },
+                ]}
+              >
+                <AppText variant="bodyLarge" numberOfLines={1} style={styles.projectName}>
+                  {selectedProject?.name ?? "Choose a project"}
+                </AppText>
+                <ChevronDown color={colors.muted} size={18} />
+              </Press>
+              {projects.length === 0 ? (
+                <AppText variant="meta" color={colors.muted}>
+                  Create a project on the web before adding tasks.
+                </AppText>
+              ) : null}
+            </View>
 
             <View style={{ gap: spacing.sm }}>
               <AppText variant="label" color={colors.muted}>
@@ -165,41 +263,43 @@ export function TaskFormSheet({
               </View>
             </View>
 
-            <View style={{ gap: spacing.sm }}>
-              <AppText variant="label" color={colors.muted}>
-                Completion
-              </AppText>
-              <View style={styles.wrap}>
-                <Chip label="Open" selected={!completed} onPress={() => setCompleted(false)} />
-                <Chip label="Done" selected={completed} onPress={() => setCompleted(true)} />
+            {task ? (
+              <View style={{ gap: spacing.sm }}>
+                <AppText variant="label" color={colors.muted}>
+                  Completion
+                </AppText>
+                <View style={styles.wrap}>
+                  <Chip label="Open" selected={!completed} onPress={() => setCompleted(false)} />
+                  <Chip label="Done" selected={completed} onPress={() => setCompleted(true)} />
+                </View>
               </View>
-            </View>
-
-            <Input
-              label="Due date"
-              value={dueDate}
-              onChangeText={setDueDate}
-              placeholder="YYYY-MM-DD"
-              autoCapitalize="none"
-            />
+            ) : null}
 
             <View style={{ gap: spacing.sm }}>
               <AppText variant="label" color={colors.muted}>
-                Project
+                Due date
               </AppText>
               <View style={styles.wrap}>
-                {projects.map((project) => (
+                {quickDates.map((quick) => (
                   <Chip
-                    key={project.id}
-                    label={project.name}
-                    selected={projectId === project.id}
-                    onPress={task ? undefined : () => setProjectId(project.id)}
+                    key={quick.label}
+                    label={quick.label}
+                    selected={trimmedDueDate === quick.value}
+                    onPress={() => setDueDate(quick.value)}
                   />
                 ))}
+                <Chip label="Clear" selected={trimmedDueDate === ""} onPress={() => setDueDate("")} />
               </View>
-              {projects.length === 0 ? (
-                <AppText variant="meta" color={colors.muted}>
-                  Create a project on the web before adding tasks.
+              <Input
+                value={dueDate}
+                onChangeText={setDueDate}
+                placeholder="YYYY-MM-DD"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              {!dueDateValid ? (
+                <AppText variant="meta" color={colors.danger}>
+                  Use a valid date, e.g. 2026-12-08.
                 </AppText>
               ) : null}
             </View>
@@ -254,7 +354,7 @@ export function TaskFormSheet({
             {task ? (
               <Button
                 label={archiveTask.isPending ? "Archiving…" : "Archive task"}
-                variant="secondary"
+                variant="danger"
                 disabled={archiveTask.isPending}
                 onPress={() => {
                   if (!task) return;
@@ -269,6 +369,14 @@ export function TaskFormSheet({
             ) : null}
           </ScrollView>
         </View>
+
+        <ProjectPickerModal
+          visible={projectPickerOpen}
+          projects={projects}
+          selectedId={projectId}
+          onSelect={setProjectId}
+          onClose={() => setProjectPickerOpen(false)}
+        />
       </View>
     </Modal>
   );
@@ -283,6 +391,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  projectRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+  },
+  projectName: { flex: 1 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   reminderRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
 });

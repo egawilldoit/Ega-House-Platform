@@ -1,22 +1,41 @@
-import { useColorScheme } from "react-native";
+import { useColorScheme, type TextStyle } from "react-native";
 
 /**
- * Paper & Ink semantic tokens for mobile, mapped from
- * apps/web/src/styles/tokens.css. One semantic authority: components read
- * these names, never raw hex values.
+ * Paper & Ink semantic tokens for mobile, adapted from the web token set.
+ * One semantic authority: components read these names, never raw hex values.
+ * Every token has full Light and Dark parity.
  */
 export type ThemeColors = {
+  /** Screen canvas. */
   canvas: string;
+  /** Hero cards, modal sheets, Mini-Timer Bar, tab bar. */
   surface: string;
+  /** Segmented track, text inputs, secondary button fill. */
   subtle: string;
+  /** Subtle row press highlight. */
+  pressed: string;
+  /** Floating surfaces such as the undo banner. */
   elevated: string;
+  /** Primary text and the inverse pill button. */
   foreground: string;
+  /** Text/icons inside inverse `foreground` pills. */
+  onForeground: string;
+  /** Secondary metadata, dates, subtitles. */
   muted: string;
+  /** Dotted leaders, low-priority dot, section counts. */
+  faint: string;
+  /** 1px hairlines on rows, cards and segmented tracks. */
   border: string;
+  /** Focused input borders and ghost button borders. */
   borderStrong: string;
+  /** Active focus pulse, FAB, active tab, active timer. */
   accent: string;
-  accentSoft: string;
+  /** Text/icons inside accent fills. */
   onAccent: string;
+  /** Subtle accent badge tint. */
+  accentSoft: string;
+  /** Urgent priority dot and overdue section header. */
+  urgent: string;
   success: string;
   warning: string;
   danger: string;
@@ -30,84 +49,117 @@ export type ThemeColors = {
 };
 
 export const lightColors: ThemeColors = {
-  canvas: "#ffffff",
-  surface: "#ffffff",
-  subtle: "#f6f6f4",
-  elevated: "#ffffff",
-  foreground: "#0b0b0c",
-  muted: "#5c6068",
-  border: "#e8e8eb",
-  borderStrong: "#d4d4d8",
-  accent: "#2f4bff",
-  accentSoft: "#eef1ff",
-  onAccent: "#ffffff",
-  success: "#15803d",
-  warning: "#b45309",
-  danger: "#b91c1c",
-  info: "#1d4ed8",
-  successSoft: "#f0fdf4",
-  warningSoft: "#fffbeb",
-  dangerSoft: "#fef2f2",
-  infoSoft: "#eff6ff",
-  disabled: "#c4c4c4",
+  canvas: "#FFFFFF",
+  surface: "#FFFFFF",
+  subtle: "#F6F6F4",
+  pressed: "#EBEBE6",
+  elevated: "#FFFFFF",
+  foreground: "#0B0B0C",
+  onForeground: "#FFFFFF",
+  muted: "#6A6E76",
+  faint: "#9EA1A8",
+  border: "#E8E8EB",
+  borderStrong: "#D4D4D8",
+  accent: "#2F4BFF",
+  onAccent: "#FFFFFF",
+  accentSoft: "#EEF1FF",
+  urgent: "#FF6A2B",
+  success: "#15803D",
+  warning: "#B45309",
+  danger: "#B91C1C",
+  info: "#1D4ED8",
+  successSoft: "#F0FDF4",
+  warningSoft: "#FFFBEB",
+  dangerSoft: "#FEE2E2",
+  infoSoft: "#EFF6FF",
+  disabled: "#C4C4C4",
   overlay: "rgba(23, 23, 23, 0.42)",
 };
 
 export const darkColors: ThemeColors = {
-  canvas: "#0b0b0c",
+  canvas: "#0B0B0C",
   surface: "#111113",
-  subtle: "#18181b",
-  elevated: "#1c1c20",
-  foreground: "#fafafa",
-  muted: "#b4b8c1",
-  border: "#26262a",
-  borderStrong: "#38383f",
-  accent: "#5c73ff",
-  accentSoft: "rgba(92, 115, 255, 0.16)",
-  onAccent: "#0b0b0c",
-  success: "#4ade80",
-  warning: "#fbbf24",
-  danger: "#f87171",
-  info: "#93c5fd",
-  successSoft: "#10281a",
-  warningSoft: "#2c2110",
-  dangerSoft: "#2d1417",
-  infoSoft: "#17243a",
-  disabled: "#4a4e57",
+  subtle: "#18181B",
+  pressed: "#222226",
+  elevated: "#1C1C20",
+  foreground: "#FAFAFA",
+  onForeground: "#0B0B0C",
+  muted: "#A1A5AE",
+  faint: "#6A6E76",
+  border: "#26262A",
+  borderStrong: "#38383F",
+  accent: "#5B73FF",
+  onAccent: "#FFFFFF",
+  accentSoft: "#171F45",
+  urgent: "#FF7A42",
+  success: "#4ADE80",
+  warning: "#F59E0B",
+  danger: "#F87171",
+  info: "#93C5FD",
+  successSoft: "#10281A",
+  warningSoft: "#2C2110",
+  dangerSoft: "#2A1517",
+  infoSoft: "#17243A",
+  disabled: "#4A4E57",
   overlay: "rgba(0, 0, 0, 0.66)",
 };
 
-/** 4px base spacing, matching the web token scale. */
+/** 4px base spacing scale. */
 export const spacing = {
   xs: 4,
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 20,
-  xxl: 24,
-  xxxl: 32,
-  huge: 40,
-  giant: 48,
+  xl: 24,
+  xxl: 32,
+  xxxl: 40,
+  huge: 48,
+  giant: 56,
 } as const;
 
 export const radius = {
   xs: 8,
-  sm: 12,
+  sm: 10,
   md: 14,
   lg: 20,
   xl: 22,
   pill: 999,
 } as const;
 
-export const typography = {
-  micro: { fontSize: 11, lineHeight: 15 },
-  meta: { fontSize: 12, lineHeight: 17 },
-  metaLarge: { fontSize: 13, lineHeight: 18 },
-  body: { fontSize: 14, lineHeight: 21 },
-  bodyLarge: { fontSize: 15, lineHeight: 22 },
-  title: { fontSize: 20, lineHeight: 27 },
-  page: { fontSize: 28, lineHeight: 34 },
-} as const;
+export type TypographyVariant =
+  | "micro"
+  | "meta"
+  | "metaLarge"
+  | "body"
+  | "bodyLarge"
+  | "title"
+  | "page"
+  | "section"
+  | "hero";
+
+export const typography: Record<TypographyVariant, TextStyle> = {
+  hero: {
+    fontSize: 52,
+    lineHeight: 56,
+    fontWeight: "600",
+    letterSpacing: -1.8,
+    fontVariant: ["tabular-nums"],
+  },
+  page: { fontSize: 28, lineHeight: 32, fontWeight: "600", letterSpacing: -0.9 },
+  section: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "600",
+    letterSpacing: 0.7,
+    textTransform: "uppercase",
+  },
+  title: { fontSize: 18, lineHeight: 24, fontWeight: "600", letterSpacing: -0.3 },
+  bodyLarge: { fontSize: 15.5, lineHeight: 21, fontWeight: "500" },
+  body: { fontSize: 14.5, lineHeight: 20, fontWeight: "400" },
+  meta: { fontSize: 12.5, lineHeight: 17, fontVariant: ["tabular-nums"] },
+  metaLarge: { fontSize: 13, lineHeight: 18, fontVariant: ["tabular-nums"] },
+  micro: { fontSize: 11, lineHeight: 14, fontWeight: "500", fontVariant: ["tabular-nums"] },
+};
 
 /** Minimum accessible touch target on both platforms. */
 export const MIN_TOUCH_TARGET = 48;

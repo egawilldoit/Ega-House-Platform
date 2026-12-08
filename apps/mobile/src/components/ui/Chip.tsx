@@ -1,18 +1,22 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { useTheme } from "../../theme/tokens";
+import { MIN_TOUCH_TARGET, useTheme } from "../../theme/tokens";
 import { AppText } from "./AppText";
+import { Press } from "./Press";
 
 export function Chip({
   label,
   tone = "neutral",
   selected,
   onPress,
+  dotColor,
 }: {
   label: string;
-  tone?: "neutral" | "accent" | "success" | "warning" | "danger";
+  tone?: "neutral" | "accent" | "success" | "warning" | "danger" | "urgent";
   selected?: boolean;
   onPress?: () => void;
+  /** Optional priority dot rendered before the label. */
+  dotColor?: string;
 }) {
   const { colors, radius, spacing } = useTheme();
   const palette = {
@@ -21,43 +25,58 @@ export function Chip({
     success: { background: colors.successSoft, foreground: colors.success },
     warning: { background: colors.warningSoft, foreground: colors.warning },
     danger: { background: colors.dangerSoft, foreground: colors.danger },
+    urgent: { background: colors.dangerSoft, foreground: colors.urgent },
   }[tone];
-  const background = selected ? colors.accent : palette.background;
-  const foreground = selected ? colors.onAccent : palette.foreground;
+  const background = selected ? colors.foreground : palette.background;
+  const foreground = selected ? colors.onForeground : palette.foreground;
   const content = (
-    <AppText variant="meta" color={foreground}>
-      {label}
-    </AppText>
+    <>
+      {dotColor ? (
+        <View
+          style={[
+            styles.dot,
+            { backgroundColor: selected ? colors.onForeground : dotColor },
+          ]}
+        />
+      ) : null}
+      <AppText variant="meta" color={foreground}>
+        {label}
+      </AppText>
+    </>
   );
   const style = [
     styles.chip,
     {
       backgroundColor: background,
       borderRadius: radius.pill,
-      paddingHorizontal: spacing.sm,
-      borderColor: selected ? colors.accent : colors.border,
+      paddingHorizontal: spacing.md,
+      borderColor: selected ? colors.foreground : colors.border,
+      minHeight: onPress ? MIN_TOUCH_TARGET : 28,
     },
   ];
 
   if (!onPress) return <View style={style}>{content}</View>;
 
   return (
-    <Pressable
+    <Press
+      haptic="selection"
       accessibilityRole="button"
       accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress}
-      style={({ pressed }) => [...style, { opacity: pressed ? 0.75 : 1 }]}
+      style={style}
     >
       {content}
-    </Pressable>
+    </Press>
   );
 }
 
 const styles = StyleSheet.create({
   chip: {
-    minHeight: 32,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 6,
     borderWidth: 1,
   },
+  dot: { width: 6, height: 6, borderRadius: 3 },
 });

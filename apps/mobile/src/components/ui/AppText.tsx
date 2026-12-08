@@ -1,8 +1,9 @@
 import { StyleSheet, Text, type TextProps } from "react-native";
 
 import { useAppTheme } from "../../theme/ThemeProvider";
+import type { TypographyVariant } from "../../theme/tokens";
 
-export type AppTextVariant = "micro" | "body" | "bodyLarge" | "title" | "page" | "meta" | "label";
+export type AppTextVariant = TypographyVariant | "label";
 
 export function AppText({
   variant = "body",

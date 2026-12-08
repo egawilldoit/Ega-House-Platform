@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
 import { queryClient } from "../../lib/query-client";
+import { findCachedProjectName } from "../tasks/projectLookup";
 import { timerNotificationService } from "../notifications/timerNotificationService";
 import { clearPendingStop, getPendingStop } from "./pendingStop";
 import { reconcileTimerWorkspace } from "./reconcile";
@@ -40,6 +41,7 @@ export function useTimerWorkspace() {
       dismissNotification: () => {
         void timerNotificationService.dismiss();
       },
+      resolveProjectName: (taskId) => findCachedProjectName(queryClient, taskId),
     });
   }, [workspace]);
 

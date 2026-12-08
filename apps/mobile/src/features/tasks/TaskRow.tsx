@@ -1,22 +1,28 @@
 import type { MobileTaskListItem } from "@ega/contracts/mobile";
 import { Circle, CircleCheck, Play } from "lucide-react-native";
 import { memo } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { AppText, Chip, IconButton } from "../../components/ui";
+import { AppText, LiveDot, Press } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
+import { formatShortDate, getLocalTodayIso } from "./grouping";
 
 type TaskRowProps = {
   task: MobileTaskListItem;
   onPress: (task: MobileTaskListItem) => void;
   onToggleComplete: (task: MobileTaskListItem) => void;
   onStartTimer: (task: MobileTaskListItem) => void;
+  isActiveTimer?: boolean;
 };
 
-function priorityTone(priority: MobileTaskListItem["priority"]) {
-  if (priority === "high" || priority === "urgent") return "danger" as const;
-  if (priority === "medium") return "warning" as const;
-  return "neutral" as const;
+function priorityDotColor(
+  priority: MobileTaskListItem["priority"],
+  colors: ReturnType<typeof useTheme>["colors"],
+): string {
+  if (priority === "urgent") return colors.urgent;
+  if (priority === "high") return colors.danger;
+  if (priority === "medium") return colors.warning;
+  return colors.faint;
 }
 
 export const TaskRow = memo(function TaskRow({
@@ -24,46 +30,80 @@ export const TaskRow = memo(function TaskRow({
   onPress,
   onToggleComplete,
   onStartTimer,
+  isActiveTimer = false,
 }: TaskRowProps) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const completed = task.status === "done";
+  const metadata = [
+    task.priority.charAt(0).toUpperCase() + task.priority.slice(1),
+    task.dueDate ? formatShortDate(task.dueDate, getLocalTodayIso()) : null,
+    task.project?.name,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <View style={[styles.row, { borderBottomColor: colors.border, gap: spacing.sm }]}>
-      <IconButton
+    <View style={[styles.row, { borderBottomColor: colors.border }]}>
+      <Press
+        haptic="light"
+        accessibilityRole="button"
         accessibilityLabel={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
         onPress={() => onToggleComplete(task)}
+        style={styles.leading}
       >
         {completed ? (
           <CircleCheck color={colors.success} size={24} />
         ) : (
           <Circle color={colors.muted} size={24} />
         )}
-      </IconButton>
+      </Press>
 
-      <Pressable
+      <Press
+        haptic="none"
         accessibilityRole="button"
         accessibilityLabel={`Edit ${task.title}`}
-        style={styles.copy}
         onPress={() => onPress(task)}
+        style={[styles.copy, { gap: spacing.xs }]}
       >
         <AppText
           variant="bodyLarge"
           color={completed ? colors.muted : colors.foreground}
+          numberOfLines={2}
           style={completed ? styles.completed : undefined}
         >
           {task.title}
         </AppText>
         <View style={[styles.meta, { gap: spacing.xs }]}>
-          <Chip label={task.priority} tone={priorityTone(task.priority)} />
-          {task.dueDate ? <Chip label={task.dueDate} /> : null}
-          {task.project?.name ? <Chip label={task.project.name} /> : null}
+          <View
+            style={[
+              styles.dot,
+              { backgroundColor: priorityDotColor(task.priority, colors) },
+            ]}
+          />
+          <AppText variant="meta" color={colors.muted} numberOfLines={1} style={styles.metaText}>
+            {metadata}
+          </AppText>
         </View>
-      </Pressable>
+      </Press>
 
-      <IconButton accessibilityLabel={`Start timer for ${task.title}`} onPress={() => onStartTimer(task)}>
-        <Play color={colors.accent} size={22} />
-      </IconButton>
+      {isActiveTimer ? (
+        <View
+          accessibilityLabel={`${task.title} timer is running`}
+          style={[styles.timerSlot, { backgroundColor: colors.accentSoft, borderRadius: radius.pill }]}
+        >
+          <LiveDot />
+        </View>
+      ) : (
+        <Press
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel={`Start timer for ${task.title}`}
+          onPress={() => onStartTimer(task)}
+          style={styles.trailing}
+        >
+          <Play color={colors.muted} size={20} />
+        </Press>
+      )}
     </View>
   );
 });
@@ -76,7 +116,27 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 8,
   },
-  copy: { flex: 1, gap: 4 },
-  meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
+  leading: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  copy: { flex: 1, paddingVertical: 4 },
+  meta: { flexDirection: "row", alignItems: "center" },
+  metaText: { flexShrink: 1 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  trailing: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  timerSlot: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   completed: { textDecorationLine: "line-through" },
 });
