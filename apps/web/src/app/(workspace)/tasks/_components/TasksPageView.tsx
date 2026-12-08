@@ -99,9 +99,13 @@ export function TasksPageView({
     return buildTaskListUrl("/tasks", {
       ...taskUrlFilters,
       tab,
+      task: undefined,
+      taskMode: undefined,
       filters: taskUrlFilters.filters.filter((filter) => filter.field !== "status"),
     });
   };
+  const syncedCalendarCount = tasks.filter((task) => Boolean(task.calendar_event_id)).length;
+  const unsyncedCalendarCount = tasks.length - syncedCalendarCount;
   const backlogActive = activeTab === "inbox";
   const panelKey = backlogActive ? "backlog" : activeTab;
 
@@ -216,12 +220,26 @@ export function TasksPageView({
                   />
                 ))}
               </div>
-              <Link
-                href="/settings?tab=integrations"
-                className="ml-auto text-xs text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)] hover:underline"
-              >
-                Google Calendar settings
-              </Link>
+              <div className="ml-auto flex flex-wrap items-center gap-2.5 text-xs">
+                <span
+                  className="inline-flex items-center gap-1.5 font-mono text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]"
+                  data-testid="tasks-calendar-sync-summary"
+                >
+                  <span className="text-emerald-600 dark:text-emerald-400">
+                    {formatDisplayCount(syncedCalendarCount)} synced
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {formatDisplayCount(unsyncedCalendarCount)} not synced
+                  </span>
+                </span>
+                <Link
+                  href="/settings?tab=integrations"
+                  className="text-xs text-[color:var(--ega-text-secondary)] hover:text-[color:var(--ega-text)] hover:underline"
+                >
+                  Google Calendar settings
+                </Link>
+              </div>
             </div>
 
             {activeTab === "active" && model.inProgressCount > 3 ? (

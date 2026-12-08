@@ -226,17 +226,13 @@ describe("TaskList", () => {
   it("only exposes the full title through the overflow-aware primitive", async () => {
     await render([buildTask()]);
 
-    const link = container.querySelector<HTMLAnchorElement>(
-      '[data-testid="task-title-open-task-1"]',
-    );
-    expect(link).not.toBeNull();
-    expect(link?.getAttribute("title")).toBeNull();
+    const row = container.querySelector<HTMLElement>("[data-task-row]");
+    expect(row).not.toBeNull();
 
-    // jsdom has no layout, so assert the wiring: the title text lives in the
-    // truncating span that adds `title` only when scrollWidth > clientWidth.
-    const titleSpan = link?.querySelector("span");
-    expect(titleSpan?.textContent).toBe("Draft weekly execution review");
-    expect(titleSpan?.className).toContain("truncate");
+    const titleSpan = Array.from(row!.querySelectorAll("span")).find(
+      (el) => el.textContent === "Draft weekly execution review" && el.className.includes("truncate"),
+    );
+    expect(titleSpan).toBeDefined();
     expect(titleSpan?.getAttribute("title")).toBeNull();
   });
 
@@ -328,17 +324,19 @@ describe("TaskList", () => {
     expect(container.querySelector('[aria-label="Bulk task actions"]')).toBeNull();
   });
 
-  it("opens the canonical drawer from a row click and keyboard Enter", async () => {
+  it("does not auto-open the drawer on row click, only via Details link or keyboard Enter", async () => {
     await render([buildTask()]);
 
     const row = container.querySelector<HTMLElement>("[data-task-row]")!;
     await click(row);
-    expect(push).toHaveBeenCalledWith(
-      "/tasks?view=active&task=task-1",
-      { scroll: false },
-    );
+    expect(push).not.toHaveBeenCalled();
 
-    push.mockReset();
+    const detailsLink = container.querySelector<HTMLAnchorElement>(
+      '[data-testid="task-details-open-task-1"]',
+    );
+    expect(detailsLink).not.toBeNull();
+    expect(detailsLink?.getAttribute("href")).toBe("/tasks?view=active&task=task-1");
+
     await act(async () => {
       row.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
@@ -348,6 +346,26 @@ describe("TaskList", () => {
       "/tasks?view=active&task=task-1",
       { scroll: false },
     );
+  });
+
+  it("shows Google Calendar sync state per task and filters Synced vs Not synced", async () => {
+    await render([
+      buildTask({ id: "t-synced", title: "Synced task", calendar_sync_enabled: true, calendar_event_id: "evt_123" }),
+      buildTask({ id: "t-unsynced", title: "Unsynced task", calendar_sync_enabled: false, calendar_event_id: null }),
+    ]);
+
+    expect(container.querySelector('[data-testid="task-calendar-sync-t-synced"]')?.textContent).toContain("Synced");
+    expect(container.querySelector('[data-testid="task-calendar-sync-t-unsynced"]')?.textContent).toContain("Not synced");
+
+    await click(container.querySelector<HTMLButtonElement>('[data-testid="calendar-sync-filter-synced"]')!);
+    expect(container.querySelectorAll("[data-task-row]")).toHaveLength(1);
+    expect(container.textContent).toContain("Synced task");
+    expect(container.textContent).not.toContain("Unsynced task");
+
+    await click(container.querySelector<HTMLButtonElement>('[data-testid="calendar-sync-filter-not_synced"]')!);
+    expect(container.querySelectorAll("[data-task-row]")).toHaveLength(1);
+    expect(container.textContent).toContain("Unsynced task");
+    expect(container.textContent).not.toContain("Synced task");
   });
 
   it("supports multi-select bulk Complete and Archive", async () => {
