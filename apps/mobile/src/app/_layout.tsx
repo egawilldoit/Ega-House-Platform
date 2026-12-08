@@ -5,7 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { addTimerStopListener } from "../../modules/ega-timer-notification";
+import { addTimerDismissListener, addTimerStopListener } from "../../modules/ega-timer-notification";
 import { timerStopSessionId } from "../lib/deep-link";
 import {
   configureFocusManager,
@@ -15,9 +15,9 @@ import {
 } from "../lib/query-client";
 import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
-import { handleNotificationStopAction } from "../features/notifications/timerNotificationService";
+import { handleNotificationStopAction, markNotificationDismissed } from "../features/notifications/timerNotificationService";
 import { registerForPushNotifications } from "../features/notifications/pushRegistration";
-import { useTimerWorkspace } from "../features/timer/useTimer";
+import { useTimerReconciliation } from "../features/timer/useTimer";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -52,9 +52,16 @@ function AuthGate() {
   useEffect(() => {
     if (status !== "authenticated") return;
     void registerForPushNotifications();
-    return addTimerStopListener((sessionId) => {
+    const removeStop = addTimerStopListener((sessionId) => {
       void handleNotificationStopAction(sessionId);
     });
+    const removeDismiss = addTimerDismissListener((sessionId) => {
+      markNotificationDismissed(sessionId);
+    });
+    return () => {
+      removeStop();
+      removeDismiss();
+    };
   }, [status]);
 
   const url = Linking.useURL();
@@ -82,7 +89,7 @@ function AuthGate() {
 }
 
 function TimerReconciler() {
-  useTimerWorkspace();
+  useTimerReconciliation();
   return null;
 }
 

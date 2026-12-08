@@ -2,25 +2,56 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { TimerNotificationPayload } from "../modules/ega-timer-notification";
+import { ACTIVE_TIMER_CHANNEL_ID } from "../src/features/notifications/channels";
 import {
   buildTimerNotificationPayload,
+  getDismissedSessionId,
   handleTimerStop,
+  markNotificationDismissed,
   timerNotificationService,
 } from "../src/features/notifications/timerNotificationService";
 
-test("timer payload is count-up and shapes the body", () => {
+test("the active timer uses the silent v2 channel", () => {
+  assert.equal(ACTIVE_TIMER_CHANNEL_ID, "ega_active_timer_v2");
+});
+
+test("timer payload is count-up and never repeats the task title in the body", () => {
   const state = { sessionId: "session-1", title: "Deep work", startedAtMs: 1_000 };
 
   assert.deepEqual(buildTimerNotificationPayload(state), {
     sessionId: "session-1",
     title: "Deep work",
-    body: "Deep work is running",
+    body: "Focus session",
     startedAtMs: 1_000,
   });
+  assert.equal(
+    buildTimerNotificationPayload({ ...state, projectName: "SAAS" }).body,
+    "SAAS · Focus session",
+  );
   assert.equal(
     buildTimerNotificationPayload(state, "Stop failed — tap to retry").body,
     "Stop failed — tap to retry",
   );
+  assert.equal(
+    buildTimerNotificationPayload({ ...state, projectName: "SAAS", stopFailed: true }).body,
+    "Stop failed — tap to retry",
+  );
+});
+
+test("swipe-away suppresses re-posting until a new session or an explicit dismiss", async () => {
+  await timerNotificationService.dismiss();
+
+  markNotificationDismissed("session-1");
+  assert.equal(getDismissedSessionId(), "session-1");
+  await timerNotificationService.show({ sessionId: "session-1", title: "t", startedAtMs: 0 });
+  assert.equal(getDismissedSessionId(), "session-1", "same session stays suppressed");
+
+  await timerNotificationService.show({ sessionId: "session-2", title: "t", startedAtMs: 0 });
+  assert.equal(getDismissedSessionId(), null, "a new session clears the suppression");
+
+  markNotificationDismissed("session-3");
+  await timerNotificationService.dismiss();
+  assert.equal(getDismissedSessionId(), null, "dismiss clears the suppression");
 });
 
 test("without the Android native module the service is a safe no-op", async () => {

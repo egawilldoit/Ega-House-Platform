@@ -1,29 +1,50 @@
 import type { MobileTaskListItem } from "@ega/contracts/mobile";
-import { useCallback, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { Plus } from "lucide-react-native";
+import { useCallback, useMemo, useState } from "react";
+import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
 
-import { AppText, Button, Chip, EmptyState, Screen } from "../../components/ui";
+import { AppText, EmptyState, Press, Screen, SegmentedControl } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
-import { useTimerActions } from "../../features/timer/useTimerActions";
 import { TaskFormSheet } from "../../features/tasks/TaskFormSheet";
 import { TaskRow } from "../../features/tasks/TaskRow";
 import { UndoBanner } from "../../features/tasks/UndoBanner";
+import { getLocalTodayIso, groupActiveTasks, type TaskSection } from "../../features/tasks/grouping";
 import { useUnarchiveTask, useUpdateTask } from "../../features/tasks/mutations";
 import { useTasks, type TaskFilter } from "../../features/tasks/queries";
+import { useTimerWorkspace } from "../../features/timer/useTimer";
+import { useTimerActions } from "../../features/timer/useTimerActions";
 
-const FILTERS: TaskFilter[] = ["active", "completed", "all"];
+const FILTERS = [
+  { value: "active", label: "Active" },
+  { value: "completed", label: "Completed" },
+  { value: "all", label: "All" },
+] as const satisfies readonly { value: TaskFilter; label: string }[];
 
 export default function TasksScreen() {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const [filter, setFilter] = useState<TaskFilter>("active");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<MobileTaskListItem | null>(null);
   const [archived, setArchived] = useState<MobileTaskListItem | null>(null);
 
   const tasksQuery = useTasks(filter);
+  const workspaceQuery = useTimerWorkspace();
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: unarchiveTask } = useUnarchiveTask();
   const timer = useTimerActions();
+
+  const activeSession = workspaceQuery.data?.activeSession ?? null;
+  const loadedTasks = tasksQuery.data?.tasks;
+  const tasks = useMemo(() => loadedTasks ?? [], [loadedTasks]);
+  const todayIso = getLocalTodayIso();
+
+  const sections: (Omit<TaskSection, "key"> & { key: string })[] = useMemo(
+    () =>
+      filter === "active"
+        ? groupActiveTasks(tasks, todayIso)
+        : [{ key: "all", title: "", tone: "muted", data: tasks }],
+    [filter, tasks, todayIso],
+  );
 
   const openCreate = useCallback(() => {
     setEditing(null);
@@ -54,22 +75,40 @@ export default function TasksScreen() {
     [timer.switchTask],
   );
 
-  const tasks = tasksQuery.data?.tasks ?? [];
-
   return (
     <Screen padded={false}>
-      <FlatList
-        data={tasks}
+      <SectionList
+        sections={sections}
         keyExtractor={(task) => task.id}
+        stickySectionHeadersEnabled={false}
         renderItem={({ item }) => (
           <TaskRow
             task={item}
             onPress={openEdit}
             onToggleComplete={toggleComplete}
             onStartTimer={startTimer}
+            isActiveTimer={item.id === activeSession?.taskId}
           />
         )}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120, gap: spacing.sm }}
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <View style={{ paddingTop: spacing.md, paddingBottom: spacing.xs }}>
+              <AppText
+                variant="section"
+                color={
+                  section.tone === "urgent"
+                    ? colors.urgent
+                    : section.tone === "accent"
+                      ? colors.accent
+                      : colors.muted
+                }
+              >
+                {`${section.title} · ${section.data.length}`}
+              </AppText>
+            </View>
+          ) : null
+        }
+        contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
             refreshing={tasksQuery.isRefetching}
@@ -79,21 +118,13 @@ export default function TasksScreen() {
         }
         ListHeaderComponent={
           <View style={{ gap: spacing.md, marginBottom: spacing.sm }}>
-            <View style={styles.titleRow}>
+            <View style={[styles.titleRow, { paddingRight: spacing.sm }]}>
               <AppText variant="page">Tasks</AppText>
-              <Chip label={`${tasks.length}`} tone="accent" />
+              <AppText variant="meta" color={colors.muted}>
+                {tasks.length}
+              </AppText>
             </View>
-            <View style={styles.wrap}>
-              {FILTERS.map((value) => (
-                <Chip
-                  key={value}
-                  label={value}
-                  selected={filter === value}
-                  onPress={() => setFilter(value)}
-                />
-              ))}
-            </View>
-            <Button label="Add task" onPress={openCreate} />
+            <SegmentedControl options={FILTERS} value={filter} onChange={setFilter} />
             {tasksQuery.error ? (
               <AppText variant="meta" color={colors.danger}>
                 {tasksQuery.error.message}
@@ -121,10 +152,30 @@ export default function TasksScreen() {
       {archived ? (
         <UndoBanner
           task={archived}
+          bottomOffset={activeSession ? 76 : 16}
           onUndo={() => unarchiveTask(archived.id, { onSuccess: () => setArchived(null) })}
           onDismiss={() => setArchived(null)}
         />
       ) : null}
+
+      {archived ? null : (
+        <Press
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel="Add task"
+          onPress={openCreate}
+          style={[
+            styles.fab,
+            {
+              backgroundColor: colors.accent,
+              borderRadius: radius.pill,
+              bottom: activeSession ? 84 : 20,
+            },
+          ]}
+        >
+          <Plus color={colors.onAccent} size={26} />
+        </Press>
+      )}
 
       <TaskFormSheet
         visible={sheetOpen}
@@ -139,5 +190,12 @@ export default function TasksScreen() {
 
 const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  fab: {
+    position: "absolute",
+    right: 20,
+    width: 56,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

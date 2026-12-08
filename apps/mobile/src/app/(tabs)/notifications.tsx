@@ -30,7 +30,7 @@ export default function NotificationsScreen() {
           styles.row,
           {
             borderBottomColor: colors.border,
-            backgroundColor: pressed ? colors.subtle : "transparent",
+            backgroundColor: pressed ? colors.pressed : "transparent",
             paddingVertical: spacing.md,
             gap: spacing.sm,
           },

@@ -3,10 +3,11 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
+import { ACTIVE_TIMER_CHANNEL_ID, REMINDERS_CHANNEL_ID } from "./channels";
+
+export { ACTIVE_TIMER_CHANNEL_ID, REMINDERS_CHANNEL_ID };
 
 export const INSTALLATION_ID_KEY = "ega.mobile.installation-id.v1";
-export const ACTIVE_TIMER_CHANNEL_ID = "ega_active_timer";
-export const REMINDERS_CHANNEL_ID = "ega_reminders";
 
 /** Stable per-install identity, independent of the push token. */
 export async function getInstallationId(): Promise<string> {
@@ -19,12 +20,14 @@ export async function getInstallationId(): Promise<string> {
 }
 
 async function ensureAndroidChannels(): Promise<void> {
+  // Keep in sync with the native ega_active_timer_v2 channel definition.
   await Notifications.setNotificationChannelAsync(ACTIVE_TIMER_CHANNEL_ID, {
     name: "Active timer",
-    importance: Notifications.AndroidImportance.LOW,
+    importance: Notifications.AndroidImportance.DEFAULT,
     sound: null,
     enableVibrate: false,
     showBadge: false,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
   await Notifications.setNotificationChannelAsync(REMINDERS_CHANNEL_ID, {
     name: "Reminders",

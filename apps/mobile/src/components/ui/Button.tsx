@@ -1,14 +1,10 @@
-import {
-  Pressable,
-  StyleSheet,
-  type PressableProps,
-  type PressableStateCallbackType,
-} from "react-native";
+import { StyleSheet, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { MIN_TOUCH_TARGET, useTheme } from "../../theme/tokens";
 import { AppText } from "./AppText";
+import { Press } from "./Press";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost";
+export type ButtonVariant = "primary" | "accent" | "secondary" | "danger" | "ghost";
 
 export function Button({
   label,
@@ -16,35 +12,41 @@ export function Button({
   disabled,
   style,
   ...rest
-}: Omit<PressableProps, "children"> & { label: string; variant?: ButtonVariant }) {
+}: Omit<PressableProps, "children" | "style"> & {
+  label: string;
+  variant?: ButtonVariant;
+  style?: StyleProp<ViewStyle>;
+}) {
   const { colors, radius, spacing } = useTheme();
-  const backgroundColor =
-    variant === "primary" ? colors.accent : variant === "secondary" ? colors.subtle : "transparent";
-  const borderColor = variant === "secondary" ? colors.border : "transparent";
-  const textColor =
-    variant === "primary" ? colors.onAccent : variant === "ghost" ? colors.accent : colors.foreground;
+  const palette = {
+    primary: { background: colors.foreground, border: colors.foreground, text: colors.onForeground },
+    accent: { background: colors.accent, border: colors.accent, text: colors.onAccent },
+    secondary: { background: colors.subtle, border: colors.border, text: colors.foreground },
+    danger: { background: colors.dangerSoft, border: colors.danger, text: colors.danger },
+    ghost: { background: "transparent", border: colors.border, text: colors.foreground },
+  }[variant];
 
   return (
-    <Pressable
+    <Press
+      haptic={variant === "danger" ? "medium" : "selection"}
       accessibilityRole="button"
       accessibilityState={{ disabled: Boolean(disabled) }}
       disabled={disabled}
       {...rest}
-      style={(state: PressableStateCallbackType) => [
+      style={[
         styles.base,
         {
-          backgroundColor,
-          borderColor,
-          borderRadius: radius.sm,
+          backgroundColor: palette.background,
+          borderColor: palette.border,
+          borderRadius: radius.pill,
           paddingHorizontal: spacing.lg,
-          opacity: disabled ? 0.5 : state.pressed ? 0.8 : 1,
         },
-        typeof style === "function" ? style(state) : style,
+        style,
       ]}
     >
       <AppText
         variant="bodyLarge"
-        color={textColor}
+        color={palette.text}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.9}
@@ -52,7 +54,7 @@ export function Button({
       >
         {label}
       </AppText>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -62,6 +64,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    paddingVertical: 12,
   },
   label: { fontWeight: "600", flexShrink: 0, textAlign: "center" },
 });

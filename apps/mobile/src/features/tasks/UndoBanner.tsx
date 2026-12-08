@@ -11,10 +11,12 @@ export function UndoBanner({
   task,
   onUndo,
   onDismiss,
+  bottomOffset = 16,
 }: {
   task: MobileTaskListItem;
   onUndo: () => void;
   onDismiss: () => void;
+  bottomOffset?: number;
 }) {
   const { colors, spacing, radius } = useTheme();
 
@@ -28,6 +30,7 @@ export function UndoBanner({
       style={[
         styles.banner,
         {
+          bottom: bottomOffset,
           backgroundColor: colors.elevated,
           borderColor: colors.border,
           borderRadius: radius.md,
@@ -49,11 +52,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 16,
     right: 16,
-    bottom: 16,
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
   },
   copy: { flex: 1 },
-  action: { minHeight: 40, paddingHorizontal: 12 },
+  action: { minHeight: 48, paddingHorizontal: 12 },
 });

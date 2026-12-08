@@ -9,13 +9,40 @@ export type TimerNotificationState = {
   sessionId: string;
   title: string;
   startedAtMs: number;
+  projectName?: string;
+  /** Keep the retry message visible while a pending stop keeps failing. */
+  stopFailed?: boolean;
 };
 
 let lastState: TimerNotificationState | null = null;
+let dismissedSessionId: string | null = null;
+
+/**
+ * A swipe-away is not a Stop: the server session keeps running, but the
+ * foreground reconcile must not re-post the notification for that session.
+ */
+export function markNotificationDismissed(sessionId: string): void {
+  dismissedSessionId = sessionId;
+}
+
+export function getDismissedSessionId(): string | null {
+  return dismissedSessionId;
+}
+
+/** A new session or an explicit dismiss clears the swipe-away suppression. */
+function syncDismissedSession(sessionId: string): void {
+  if (dismissedSessionId !== null && dismissedSessionId !== sessionId) {
+    dismissedSessionId = null;
+  }
+}
 
 export function buildTimerNotificationPayload(
   state: TimerNotificationState,
-  body = `${state.title} is running`,
+  body = state.stopFailed
+    ? "Stop failed — tap to retry"
+    : state.projectName
+      ? `${state.projectName} · Focus session`
+      : "Focus session",
 ): TimerNotificationPayload {
   return {
     sessionId: state.sessionId,
@@ -48,13 +75,17 @@ async function loadBridge(): Promise<TimerNotificationBridge | null> {
 export const timerNotificationService = {
   async show(state: TimerNotificationState): Promise<void> {
     lastState = state;
+    syncDismissedSession(state.sessionId);
+    if (dismissedSessionId === state.sessionId) return;
     (await loadBridge())?.show(buildTimerNotificationPayload(state));
   },
   async update(state: TimerNotificationState): Promise<void> {
     lastState = state;
+    syncDismissedSession(state.sessionId);
     (await loadBridge())?.update(buildTimerNotificationPayload(state));
   },
   async dismiss(): Promise<void> {
+    dismissedSessionId = null;
     (await loadBridge())?.dismiss();
   },
 };

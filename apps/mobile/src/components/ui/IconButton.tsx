@@ -1,46 +1,58 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet } from "react-native";
+import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 
 import { MIN_TOUCH_TARGET, useTheme } from "../../theme/tokens";
+import { Press, type PressHaptic } from "./Press";
 
 export function IconButton({
   children,
   accessibilityLabel,
   disabled,
   onPress,
+  tone = "plain",
+  size = MIN_TOUCH_TARGET,
+  haptic = "selection",
+  style,
 }: {
   children: ReactNode;
   accessibilityLabel: string;
   disabled?: boolean;
   onPress?: () => void;
+  /** `danger` renders a soft circular Stop control. */
+  tone?: "plain" | "danger";
+  size?: number;
+  haptic?: PressHaptic;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { colors, radius } = useTheme();
+  const danger = tone === "danger";
 
   return (
-    <Pressable
+    <Press
+      haptic={haptic}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: Boolean(disabled) }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.base,
         {
-          borderRadius: radius.sm,
-          backgroundColor: pressed ? colors.subtle : "transparent",
-          opacity: disabled ? 0.5 : 1,
+          width: size,
+          height: size,
+          borderRadius: danger ? radius.pill : radius.sm,
+          backgroundColor: danger ? colors.dangerSoft : "transparent",
         },
+        style,
       ]}
     >
       {children}
-    </Pressable>
+    </Press>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
     alignItems: "center",
     justifyContent: "center",
   },

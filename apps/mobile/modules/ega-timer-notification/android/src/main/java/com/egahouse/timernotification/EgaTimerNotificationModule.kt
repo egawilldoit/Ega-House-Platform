@@ -1,6 +1,7 @@
 package com.egahouse.timernotification
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -19,8 +20,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * Ongoing chronometer notification for the focus timer.
  *
  * Deliberately NOT a foreground service: a plain ongoing notification avoids
- * Android 14-16 FGS type and timeout failures. The countdown is rendered by the
- * platform from `startedAtMs`, so JS never ticks the notification.
+ * Android 14-16 FGS type and timeout failures. The elapsed time is rendered by
+ * the platform from `startedAtMs`, so JS never ticks the notification.
  */
 class EgaTimerNotificationModule : Module() {
   private val context: Context?
@@ -28,7 +29,7 @@ class EgaTimerNotificationModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("EgaTimerNotification")
-    Events("onTimerStopPressed")
+    Events("onTimerStopPressed", "onTimerNotificationDismissed")
 
     OnCreate { activeModule = this@EgaTimerNotificationModule }
     OnDestroy {
@@ -53,7 +54,7 @@ class EgaTimerNotificationModule : Module() {
 
     val sessionId = payload["sessionId"] as? String ?: return
     val title = payload["title"] as? String ?: "Focus timer"
-    val body = payload["body"] as? String ?: title
+    val body = payload["body"] as? String ?: "Focus session"
     val startedAtMs = (payload["startedAtMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
 
     val openIntent = PendingIntent.getActivity(
@@ -71,21 +72,36 @@ class EgaTimerNotificationModule : Module() {
       },
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+    val dismissIntent = PendingIntent.getBroadcast(
+      context,
+      2,
+      Intent(context, TimerDismissReceiver::class.java).apply {
+        action = ACTION_DISMISS_TIMER
+        putExtra(EXTRA_SESSION_ID, sessionId)
+      },
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
-    val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-      .setSmallIcon(smallIcon(context))
+    val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+      .setSmallIcon(R.drawable.ic_stat_ega_timer)
+      .setColor(EGA_COBALT)
+      .setSubText("Focus")
       .setContentTitle(title)
       .setContentText(body)
+      .setShowWhen(true)
       .setUsesChronometer(true)
       .setChronometerCountDown(false)
       .setWhen(startedAtMs)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
-      .setCategory(NotificationCompat.CATEGORY_PROGRESS)
       .setSilent(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setCategory(NotificationCompat.CATEGORY_PROGRESS)
       .setContentIntent(openIntent)
+      .setDeleteIntent(dismissIntent)
       .addAction(0, "Stop", stopIntent)
-      .build()
+
+    requestPromotedOngoing(builder)
 
     val notificationsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
       ContextCompat.checkSelfPermission(
@@ -95,9 +111,26 @@ class EgaTimerNotificationModule : Module() {
     if (!notificationsAllowed) return
 
     try {
-      NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+      NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
     } catch (_: SecurityException) {
       // Permission can be revoked between the check and notify.
+    }
+  }
+
+  /**
+   * Android 16+ Live Update promotion. Reflection keeps the module compiling
+   * against older AndroidX Core versions and on older SDKs.
+   */
+  private fun requestPromotedOngoing(builder: NotificationCompat.Builder) {
+    if (Build.VERSION.SDK_INT < 36) return
+    try {
+      val method = builder.javaClass.getMethod(
+        "setRequestPromotedOngoing",
+        Boolean::class.javaPrimitiveType,
+      )
+      method.invoke(builder, true)
+    } catch (_: Throwable) {
+      // No promoted-ongoing API on this AndroidX Core: plain ongoing notification.
     }
   }
 
@@ -109,12 +142,13 @@ class EgaTimerNotificationModule : Module() {
     val channel = NotificationChannel(
       CHANNEL_ID,
       "Active timer",
-      NotificationManager.IMPORTANCE_LOW,
+      NotificationManager.IMPORTANCE_DEFAULT,
     ).apply {
       description = "Ongoing focus timer"
       setSound(null, null)
       enableVibration(false)
       setShowBadge(false)
+      lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     }
     manager.createNotificationChannel(channel)
   }
@@ -128,16 +162,13 @@ class EgaTimerNotificationModule : Module() {
     return intent
   }
 
-  private fun smallIcon(context: Context): Int {
-    val custom = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
-    return if (custom != 0) custom else android.R.drawable.ic_menu_recent_history
-  }
-
   companion object {
     const val NOTIFICATION_ID = 40192
-    const val CHANNEL_ID = "ega_active_timer"
+    const val CHANNEL_ID = "ega_active_timer_v2"
     const val ACTION_STOP_TIMER = "com.egahouse.timernotification.ACTION_STOP_TIMER"
+    const val ACTION_DISMISS_TIMER = "com.egahouse.timernotification.ACTION_DISMISS_TIMER"
     const val EXTRA_SESSION_ID = "sessionId"
+    val EGA_COBALT = 0xFF2F4BFF.toInt()
 
     @Volatile
     private var activeModule: EgaTimerNotificationModule? = null
@@ -146,6 +177,13 @@ class EgaTimerNotificationModule : Module() {
     fun dispatchStop(sessionId: String): Boolean {
       val module = activeModule ?: return false
       module.sendEvent("onTimerStopPressed", mapOf("sessionId" to sessionId))
+      return true
+    }
+
+    /** Swipe-away: record it in JS when the runtime is warm; the server timer keeps running. */
+    fun dispatchDismiss(sessionId: String): Boolean {
+      val module = activeModule ?: return false
+      module.sendEvent("onTimerNotificationDismissed", mapOf("sessionId" to sessionId))
       return true
     }
   }

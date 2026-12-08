@@ -6,6 +6,9 @@ export type TimerNotificationState = {
   sessionId: string;
   title: string;
   startedAtMs: number;
+  projectName?: string;
+  /** Keep the retry message visible while a pending stop keeps failing. */
+  stopFailed?: boolean;
 };
 
 export type ReconcileOutcome = "shown" | "dismissed" | "pending-failed";
@@ -16,15 +19,22 @@ export type TimerReconciliationDependencies = {
   clearPendingStop: () => Promise<void>;
   showNotification: (state: TimerNotificationState) => void;
   dismissNotification: () => void;
+  /** Optional: enrich the notification with the project cached for this task. */
+  resolveProjectName?: (taskId: string) => string | undefined;
 };
 
-function toNotificationState(workspace: TimerWorkspaceState): TimerNotificationState | null {
+function toNotificationState(
+  workspace: TimerWorkspaceState,
+  resolveProjectName?: (taskId: string) => string | undefined,
+): TimerNotificationState | null {
   const active = workspace.activeSession;
   if (!active) return null;
+  const projectName = resolveProjectName?.(active.taskId);
   return {
     sessionId: active.sessionId,
     title: active.taskTitle,
     startedAtMs: Date.parse(active.startedAt),
+    ...(projectName ? { projectName } : {}),
   };
 }
 
@@ -51,14 +61,18 @@ export async function reconcileTimerWorkspace(
       }
     } catch {
       // Keep the notification and the pending marker so a later foreground
-      // retry or the Stop action can finish the stop.
-      const state = toNotificationState(workspace);
-      if (state) dependencies.showNotification(state);
+      // retry or the Stop action can finish the stop. Never overwrite a
+      // "Stop failed" message with a normal chronometer body.
+      const state = toNotificationState(workspace, dependencies.resolveProjectName);
+      if (state) {
+        const belongsToActive = workspace.activeSession?.sessionId === pendingStop.sessionId;
+        dependencies.showNotification(belongsToActive ? { ...state, stopFailed: true } : state);
+      }
       return "pending-failed";
     }
   }
 
-  const state = toNotificationState(workspace);
+  const state = toNotificationState(workspace, dependencies.resolveProjectName);
   if (state) {
     dependencies.showNotification(state);
     return "shown";
