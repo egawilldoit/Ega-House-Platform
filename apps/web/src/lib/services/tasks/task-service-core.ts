@@ -112,6 +112,7 @@ export type TasksWorkspaceData = {
     scheduled_end_at: string | null;
     calendar_sync_enabled: boolean;
     calendar_reminder_minutes: number;
+    calendar_event_id?: string | null;
     estimate_minutes: number | null;
     updated_at: string;
     completed_at: string | null;

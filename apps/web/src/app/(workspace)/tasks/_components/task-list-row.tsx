@@ -4,7 +4,7 @@ import { memo, type CSSProperties, type FormEvent } from "react";
 
 import { TaskSessionSelector, type TaskSessionOption } from "@/components/tasks/task-session-selector";
 import Link from "next/link";
-import { Archive, Ban, CalendarClock, CalendarDays, Check, MessageSquare, Play, RotateCcw } from "lucide-react";
+import { Archive, Ban, CalendarCheck2, CalendarClock, CalendarDays, CalendarOff, Check, MessageSquare, Play, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { OverflowTitle } from "@/components/ui/overflow-title";
@@ -61,7 +61,7 @@ type TaskListRowProps = {
   unarchiveAction?: (formData: FormData) => void | Promise<void>;
   onToggleComplete: (task: TaskListRowTask) => void;
   onToggleSelect: (id: string) => void;
-  onOpenDrawer: (taskId: string) => void;
+  onOpenDrawer?: (taskId: string) => void;
   onSetStatus: (task: TaskListRowTask, status: string) => void;
   onReschedule: (task: TaskListRowTask, preset: TaskQuickReschedulePreset) => void;
   onArchive: (task: TaskListRowTask) => void;
@@ -99,7 +99,6 @@ export const TaskListRow = memo(function TaskListRow({
   unarchiveAction,
   onToggleComplete,
   onToggleSelect,
-  onOpenDrawer,
   onSetStatus,
   onReschedule,
   onArchive,
@@ -126,9 +125,11 @@ export const TaskListRow = memo(function TaskListRow({
     new Date(),
     accountTimeZone,
   );
-  const calendarSyncOptedIn = Boolean(
-    scheduleSummary && task.calendar_sync_enabled && !completed,
+  const calendarSynced = Boolean(task.calendar_event_id);
+  const calendarSyncPending = Boolean(
+    !calendarSynced && scheduleSummary && task.calendar_sync_enabled && !completed,
   );
+  const calendarSyncOptedIn = calendarSynced || calendarSyncPending;
 
   return (
     <li
@@ -142,18 +143,6 @@ export const TaskListRow = memo(function TaskListRow({
         "--motion-delay": motionDelay,
       } as CSSProperties}
       className={`group ${introActive ? "motion-rise " : ""}flex scroll-mt-24 flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 transition-colors duration-[120ms] focus:outline-2 focus:outline-offset-[-2px] focus:outline-[var(--ega-focus-outline)] hover:bg-[var(--ega-surface-hover)] max-[761px]:items-start`}
-      onClick={(event) => {
-        if (event.defaultPrevented || event.button !== 0) return;
-        const target = event.target as HTMLElement;
-        if (
-          target.closest(
-            "input,button,a,label,select,textarea,summary",
-          )
-        ) {
-          return;
-        }
-        onOpenDrawer(task.id);
-      }}
     >
       {view === "active" ? (
         <label className="relative inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center">
@@ -198,21 +187,17 @@ export const TaskListRow = memo(function TaskListRow({
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Link
-            href={drawerHref}
-            scroll={false}
-            className={`min-w-0 truncate text-sm font-medium hover:underline ${
+          <span
+            className={`min-w-0 truncate text-sm font-medium ${
               completed
                 ? "text-[color:var(--ega-text-tertiary)] line-through"
                 : "text-[color:var(--ega-text)]"
             }`}
-            aria-label={`Open ${task.title} details`}
-            data-testid={`task-title-open-${task.id}`}
           >
             <OverflowTitle title={task.title} className="block truncate">
               {task.title}
             </OverflowTitle>
-          </Link>
+          </span>
           {showProjectBadge ? <Badge tone="muted">{projectName}</Badge> : null}
           {assignedSession ? <Badge tone="muted">Today · {assignedSession.title}</Badge>
             : today && task.planned_for_date === today ? <Badge tone="muted">Today</Badge> : null}
@@ -262,6 +247,42 @@ export const TaskListRow = memo(function TaskListRow({
           <span>{scheduleSummary}</span>
         </span>
       ) : null}
+
+      <span
+        className={`inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[var(--radius-xs)] border px-2 text-[length:var(--text-meta)] font-medium leading-none ${
+          calendarSynced
+            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            : calendarSyncPending
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              : "border-[var(--ega-border)] bg-[var(--ega-surface-subtle)] text-[color:var(--ega-text-tertiary)]"
+        }`}
+        title={
+          calendarSynced
+            ? "Synced to Google Calendar"
+            : calendarSyncPending
+              ? "Enabled for Google Calendar — waiting for sync"
+              : "Not synced to Google Calendar"
+        }
+        data-testid={`task-calendar-sync-${task.id}`}
+        data-calendar-sync-state={calendarSynced ? "synced" : calendarSyncPending ? "pending" : "not_synced"}
+      >
+        {calendarSynced ? (
+          <>
+            <CalendarCheck2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Synced</span>
+          </>
+        ) : calendarSyncPending ? (
+          <>
+            <CalendarClock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Pending sync</span>
+          </>
+        ) : (
+          <>
+            <CalendarOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Not synced</span>
+          </>
+        )}
+      </span>
 
       <span className="flex items-center gap-1 font-mono text-[length:var(--text-meta)] tabular-nums text-[color:var(--ega-text-secondary)]">
         <StatusIcon status={statusValue} decorative />
@@ -412,6 +433,16 @@ export const TaskListRow = memo(function TaskListRow({
           </Button>
         </form>
       ) : null}
+
+      <Link
+        href={drawerHref}
+        scroll={false}
+        className="inline-flex h-7 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--ega-border)] bg-[var(--ega-surface)] px-2 text-[length:var(--text-meta)] font-medium text-[color:var(--ega-text-secondary)] transition-colors duration-[var(--duration-fast)] hover:border-[var(--ega-text-tertiary)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ega-focus-outline)]"
+        aria-label={`Open ${task.title} details`}
+        data-testid={`task-details-open-${task.id}`}
+      >
+        Details
+      </Link>
 
     </li>
   );

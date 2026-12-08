@@ -142,6 +142,7 @@ export function TaskList({
   const prioritySequenceRef = useRef<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const [calendarSyncFilter, setCalendarSyncFilter] = useState<"all" | "synced" | "not_synced">("all");
   const [message, setMessage] = useState<string | null>(null);
   // Owner-scoped preference for character shortcuts that mutate data (WCAG 2.2).
   const [shortcutsEnabled] = useState(() =>
@@ -172,8 +173,13 @@ export function TaskList({
   const projectsById = new Map(projects?.map((project) => [project.id, project]));
   const areasById = new Map(areas?.map((area) => [area.id, area]));
   const groups = new Map<string, { label: string; color: string | null; tasks: ListTask[] }>();
-  for (const task of tasks) {
-    if (hiddenTaskIds.includes(task.id)) continue;
+  const nonHiddenTasks = tasks.filter((task) => !hiddenTaskIds.includes(task.id));
+  const syncedCount = nonHiddenTasks.filter((task) => Boolean(task.calendar_event_id)).length;
+  const notSyncedCount = nonHiddenTasks.length - syncedCount;
+  for (const task of nonHiddenTasks) {
+    const isSynced = Boolean(task.calendar_event_id);
+    if (calendarSyncFilter === "synced" && !isSynced) continue;
+    if (calendarSyncFilter === "not_synced" && isSynced) continue;
     const project = view === "active" ? projectsById.get(task.project_id) : undefined;
     const area = project?.area_id ? areasById.get(project.area_id) : undefined;
     const key = area ? `area:${area.id}` : project ? `project:${project.id}` : "tasks";
@@ -248,8 +254,8 @@ export function TaskList({
   const completeTask = useCallback(
     (task: NormalizedTaskRow) => {
       setMessage(null);
-      hideTask(task.id);
       startTransition(async () => {
+        hideTask(task.id);
         const result = await bulkActions.bulkFieldAction({
           taskIds: [task.id],
           field: "status",
@@ -373,9 +379,13 @@ export function TaskList({
         setMessage("Add a blocked reason in the task drawer before marking it blocked.");
         return;
       }
+      if (status === "done" && view === "active") {
+        completeTask(task);
+        return;
+      }
       setTaskField(task, "status", status);
     },
-    [setTaskField],
+    [completeTask, setTaskField, view],
   );
 
   const setTaskPriority = useCallback(
@@ -645,6 +655,39 @@ export function TaskList({
           {message}
         </p>
       ) : null}
+
+      <div
+        className="flex flex-wrap items-center gap-1.5 border-b border-[var(--ega-divider)] px-5 py-2 text-xs"
+        role="group"
+        aria-label="Filter by Google Calendar sync"
+        data-testid="calendar-sync-filter-bar"
+      >
+        <span className="mr-1 text-[length:var(--text-meta)] text-[color:var(--ega-text-tertiary)]">
+          Google Calendar:
+        </span>
+        {(
+          [
+            { id: "all", label: `All (${nonHiddenTasks.length})` },
+            { id: "synced", label: `Synced (${syncedCount})` },
+            { id: "not_synced", label: `Not synced (${notSyncedCount})` },
+          ] as const
+        ).map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={calendarSyncFilter === option.id}
+            onClick={() => setCalendarSyncFilter(option.id)}
+            data-testid={`calendar-sync-filter-${option.id}`}
+            className={`inline-flex h-6 items-center rounded-[var(--radius-sm)] border px-2 text-[length:var(--text-meta)] font-medium transition-colors ${
+              calendarSyncFilter === option.id
+                ? "border-[var(--ega-ink)] bg-[var(--ega-ink)] text-[color:var(--ega-on-ink)]"
+                : "border-[var(--ega-border)] bg-[var(--ega-surface)] text-[color:var(--ega-text-secondary)] hover:bg-[var(--ega-surface-hover)] hover:text-[color:var(--ega-text)]"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
 
       <ul
         ref={listRef}
