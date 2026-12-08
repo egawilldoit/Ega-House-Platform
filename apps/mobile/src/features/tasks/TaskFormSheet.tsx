@@ -2,9 +2,18 @@ import type { MobileTaskListItem, MobileTaskProject } from "@ega/contracts/mobil
 import type { TaskPriority } from "@ega/domain";
 import { ChevronDown, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Modal, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText, Button, Chip, IconButton, Input, Press } from "../../components/ui";
+import {
+  AppText,
+  Button,
+  Chip,
+  IconButton,
+  Input,
+  Press,
+  SheetHandle,
+} from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
 import {
   addDaysIso,
@@ -19,6 +28,7 @@ import {
   useUpdateTask,
 } from "./mutations";
 import { ProjectPickerModal, getLastProjectId, saveLastProjectId } from "./ProjectPickerModal";
+import { computeQuickReminderIso } from "./reminders";
 
 const PRIORITIES: TaskPriority[] = ["low", "medium", "high", "urgent"];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,6 +56,7 @@ export function TaskFormSheet({
   onClose: () => void;
 }) {
   const { colors, spacing, radius } = useTheme();
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [dueDate, setDueDate] = useState("");
@@ -136,6 +147,7 @@ export function TaskFormSheet({
         {
           taskId: task.id,
           input: {
+            title: trimmedTitle,
             status: completed ? "done" : task.status === "done" ? "todo" : task.status,
             priority,
             dueDate: trimmedDueDate || null,
@@ -180,6 +192,12 @@ export function TaskFormSheet({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss task form"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
         <View
           style={[
             styles.sheet,
@@ -191,6 +209,7 @@ export function TaskFormSheet({
             },
           ]}
         >
+          <SheetHandle />
           <View style={[styles.header, { borderBottomColor: colors.border, padding: spacing.lg }]}>
             <AppText variant="title">{task ? "Edit task" : "New task"}</AppText>
             <IconButton accessibilityLabel="Close task form" onPress={onClose}>
@@ -199,7 +218,11 @@ export function TaskFormSheet({
           </View>
 
           <ScrollView
-            contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl }}
+            contentContainerStyle={{
+              padding: spacing.lg,
+              gap: spacing.lg,
+              paddingBottom: insets.bottom + spacing.xxl,
+            }}
             keyboardShouldPersistTaps="handled"
           >
             <View style={{ gap: spacing.xs }}>
@@ -208,13 +231,7 @@ export function TaskFormSheet({
                 value={title}
                 onChangeText={setTitle}
                 placeholder="What needs to happen?"
-                editable={task === null}
               />
-              {task ? (
-                <AppText variant="meta" color={colors.muted}>
-                  Title editing arrives in the next update
-                </AppText>
-              ) : null}
             </View>
 
             <View style={{ gap: spacing.sm }}>
@@ -325,6 +342,20 @@ export function TaskFormSheet({
                     />
                   </View>
                 ))}
+                <View style={styles.wrap}>
+                  <Chip
+                    label="In 1h"
+                    onPress={() => setRemindAt(computeQuickReminderIso("in1h"))}
+                  />
+                  <Chip
+                    label="Tonight 8 PM"
+                    onPress={() => setRemindAt(computeQuickReminderIso("tonight"))}
+                  />
+                  <Chip
+                    label="Tomorrow 9 AM"
+                    onPress={() => setRemindAt(computeQuickReminderIso("tomorrow9am"))}
+                  />
+                </View>
                 <View style={styles.reminderRow}>
                   <View style={{ flex: 1 }}>
                     <Input

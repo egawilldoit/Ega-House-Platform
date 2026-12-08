@@ -2,9 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { MobileTaskProject } from "@ega/contracts/mobile";
 import { Check, X } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { FlatList, Modal, StyleSheet, View } from "react-native";
+import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText, IconButton, Input, Press } from "../../components/ui";
+import { AppText, IconButton, Input, Press, SheetHandle } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
 
 export const LAST_PROJECT_STORAGE_KEY = "ega.mobile.last-project-id.v1";
@@ -40,6 +41,7 @@ export function ProjectPickerModal({
   onClose: () => void;
 }) {
   const { colors, spacing, radius } = useTheme();
+  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -55,6 +57,12 @@ export function ProjectPickerModal({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={[styles.overlay, { backgroundColor: colors.overlay }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss project picker"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
         <View
           style={[
             styles.sheet,
@@ -66,6 +74,7 @@ export function ProjectPickerModal({
             },
           ]}
         >
+          <SheetHandle />
           <View
             style={[
               styles.header,
@@ -93,7 +102,10 @@ export function ProjectPickerModal({
             data={filtered}
             keyExtractor={(project) => project.id}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.xl }}
+            contentContainerStyle={{
+              paddingHorizontal: spacing.lg,
+              paddingBottom: insets.bottom + spacing.xl,
+            }}
             ItemSeparatorComponent={() => (
               <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border }} />
             )}

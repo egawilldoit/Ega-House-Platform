@@ -269,6 +269,7 @@ export type CreateTaskInput = {
 };
 
 export type UpdateTaskInput = {
+  title?: string;
   status?: TaskStatus;
   priority?: TaskPriority;
   dueDate?: string | null;

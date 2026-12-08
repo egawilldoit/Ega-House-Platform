@@ -8,34 +8,41 @@ import type {
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
 
-export type TaskFilter = "active" | "completed" | "all";
+export type TaskFilter = "active" | "backlog" | "completed" | "all";
 
 export const TASKS_STALE_TIME = 30_000;
+export const DEFAULT_TASK_LIMIT = 50;
 
-export function tasksQueryKey(filter: TaskFilter) {
-  return ["tasks", filter] as const;
+export function tasksQueryKey(filter: TaskFilter, limit = DEFAULT_TASK_LIMIT) {
+  return ["tasks", filter, limit] as const;
 }
 
 /** Map a UI filter onto the canonical transport query. */
-export function buildTaskListQuery(filter: TaskFilter): TaskListQuery {
+export function buildTaskListQuery(
+  filter: TaskFilter,
+  limit = DEFAULT_TASK_LIMIT,
+): TaskListQuery {
   switch (filter) {
     case "active":
+    case "backlog":
+      // Backlog is derived from the active set (no due date, no Today plan)
+      // so the server keeps one authoritative active-only query.
       return {
         view: { ...DEFAULT_TASK_VIEW_DEFINITION, activeOnly: true },
-        limit: 100,
+        limit,
       };
     case "completed":
-      return { status: "done", includeArchived: true, limit: 100 };
+      return { status: "done", includeArchived: true, limit };
     case "all":
-      return { includeArchived: true, limit: 100 };
+      return { includeArchived: true, limit };
   }
 }
 
-export function useTasks(filter: TaskFilter) {
+export function useTasks(filter: TaskFilter, limit = DEFAULT_TASK_LIMIT) {
   return useQuery({
-    queryKey: tasksQueryKey(filter),
+    queryKey: tasksQueryKey(filter, limit),
     queryFn: async (): Promise<MobileTaskListResponse> =>
-      unwrapApiResult(await getApiClient().tasks.list(buildTaskListQuery(filter))),
+      unwrapApiResult(await getApiClient().tasks.list(buildTaskListQuery(filter, limit))),
     staleTime: TASKS_STALE_TIME,
   });
 }

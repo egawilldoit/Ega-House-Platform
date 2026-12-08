@@ -10,19 +10,24 @@ import { getApiClient, unwrapApiResult } from "../../lib/api";
 /** Mutations never retry: a retried write can duplicate server state. */
 export const TASK_MUTATION_RETRY = 0;
 
-async function invalidateTasks(): Promise<void> {
+export type InvalidationKeys = readonly (readonly unknown[])[];
+
+const TASK_INVALIDATION_KEYS: InvalidationKeys = [["tasks"]];
+
+async function invalidateKeys(keys: InvalidationKeys): Promise<void> {
   // Lazy so unit tests can import this module without a native runtime.
   const { queryClient } = await import("../../lib/query-client");
-  await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+  await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }
 
 export function taskMutationOptions<TData, TInput>(
   mutationFn: (input: TInput) => Promise<TData>,
+  invalidationKeys: InvalidationKeys = TASK_INVALIDATION_KEYS,
 ) {
   return {
     mutationFn,
     retry: TASK_MUTATION_RETRY,
-    onSettled: () => invalidateTasks(),
+    onSettled: () => invalidateKeys(invalidationKeys),
   };
 }
 
@@ -73,6 +78,17 @@ export function useCancelTaskReminder() {
     taskMutationOptions(
       async ({ taskId, reminderId }: { taskId: string; reminderId: string }): Promise<MobileTaskMutationResponse> =>
         unwrapApiResult(await getApiClient().tasks.cancelReminder(taskId, reminderId)),
+    ),
+  );
+}
+
+/** Put a backlog task on Today's plan; both task and today caches change. */
+export function usePlanTaskForToday() {
+  return useMutation(
+    taskMutationOptions(
+      async ({ taskId, date }: { taskId: string; date: string }) =>
+        unwrapApiResult(await getApiClient().today.plan(taskId, date)),
+      [["tasks"], ["today"]],
     ),
   );
 }

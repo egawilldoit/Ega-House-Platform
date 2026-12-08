@@ -1,17 +1,20 @@
 import type { MobileTaskListItem } from "@ega/contracts/mobile";
-import { Circle, CircleCheck, Play } from "lucide-react-native";
+import { CalendarPlus, Circle, CircleCheck, Play } from "lucide-react-native";
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AppText, LiveDot, Press } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
-import { formatShortDate, getLocalTodayIso } from "./grouping";
+import { formatShortDate } from "./grouping";
 
 type TaskRowProps = {
   task: MobileTaskListItem;
+  todayIso: string;
   onPress: (task: MobileTaskListItem) => void;
   onToggleComplete: (task: MobileTaskListItem) => void;
   onStartTimer: (task: MobileTaskListItem) => void;
+  /** Backlog view: offers a one-tap Today plan instead of the timer. */
+  onMoveToToday?: (task: MobileTaskListItem) => void;
   isActiveTimer?: boolean;
 };
 
@@ -27,16 +30,18 @@ function priorityDotColor(
 
 export const TaskRow = memo(function TaskRow({
   task,
+  todayIso,
   onPress,
   onToggleComplete,
   onStartTimer,
+  onMoveToToday,
   isActiveTimer = false,
 }: TaskRowProps) {
   const { colors, spacing, radius } = useTheme();
   const completed = task.status === "done";
   const metadata = [
     task.priority.charAt(0).toUpperCase() + task.priority.slice(1),
-    task.dueDate ? formatShortDate(task.dueDate, getLocalTodayIso()) : null,
+    task.dueDate ? formatShortDate(task.dueDate, todayIso) : null,
     task.project?.name,
   ]
     .filter(Boolean)
@@ -93,7 +98,17 @@ export const TaskRow = memo(function TaskRow({
         >
           <LiveDot />
         </View>
-      ) : (
+      ) : onMoveToToday ? (
+        <Press
+          haptic="light"
+          accessibilityRole="button"
+          accessibilityLabel={`Move ${task.title} to Today`}
+          onPress={() => onMoveToToday(task)}
+          style={styles.trailing}
+        >
+          <CalendarPlus color={colors.accent} size={20} />
+        </Press>
+      ) : completed ? null : (
         <Press
           haptic="light"
           accessibilityRole="button"

@@ -1,19 +1,22 @@
 import { Tabs, usePathname } from "expo-router";
-import { Bell, ListTodo, Timer } from "lucide-react-native";
+import { Bell, ListTodo, NotebookPen, Timer } from "lucide-react-native";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MiniTimerBar } from "../../features/timer/MiniTimerBar";
+import { useUnreadCount } from "../../features/notifications/queries";
 import { useTheme } from "../../theme/tokens";
 
-/** Default bottom-tabs height on phones; the tab bar adds the safe-area inset. */
-const TAB_BAR_BASE_HEIGHT = 49;
+/** Tab bar content height on phones; the bar adds the safe-area inset. */
+const TAB_BAR_BASE_HEIGHT = 56;
 
 export default function TabsLayout() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const showMiniTimer = pathname !== "/timer";
+  const unread = useUnreadCount();
+  const unreadCount = unread.data?.unreadCount ?? 0;
 
   return (
     <View style={{ flex: 1 }}>
@@ -25,6 +28,9 @@ export default function TabsLayout() {
           tabBarStyle: {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
+            height: TAB_BAR_BASE_HEIGHT + insets.bottom,
+            paddingBottom: insets.bottom,
+            paddingTop: 6,
           },
           tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
         }}
@@ -34,6 +40,13 @@ export default function TabsLayout() {
           options={{
             title: "Tasks",
             tabBarIcon: ({ color, size }) => <ListTodo color={color} size={size} />,
+          }}
+        />
+        <Tabs.Screen
+          name="notes"
+          options={{
+            title: "Notes",
+            tabBarIcon: ({ color, size }) => <NotebookPen color={color} size={size} />,
           }}
         />
         <Tabs.Screen
@@ -47,7 +60,25 @@ export default function TabsLayout() {
           name="notifications"
           options={{
             title: "Notifications",
-            tabBarIcon: ({ color, size }) => <Bell color={color} size={size} />,
+            tabBarIcon: ({ color, size }) => (
+              <View>
+                <Bell color={color} size={size} />
+                {unreadCount > 0 ? (
+                  <View
+                    accessibilityLabel={`${unreadCount} unread notifications`}
+                    style={{
+                      position: "absolute",
+                      top: -1,
+                      right: -3,
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.accent,
+                    }}
+                  />
+                ) : null}
+              </View>
+            ),
           }}
         />
       </Tabs>

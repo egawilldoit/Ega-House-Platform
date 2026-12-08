@@ -9,9 +9,15 @@ import {
   getLocalTodayIso,
   getNextMondayIso,
   groupActiveTasks,
+  isBacklogTask,
 } from "../src/features/tasks/grouping";
+import { computeQuickReminderIso } from "../src/features/tasks/reminders";
 
-function task(id: string, dueDate: string | null): MobileTaskListItem {
+function task(
+  id: string,
+  dueDate: string | null,
+  overrides: Partial<MobileTaskListItem> = {},
+): MobileTaskListItem {
   return {
     id,
     title: id,
@@ -30,6 +36,7 @@ function task(id: string, dueDate: string | null): MobileTaskListItem {
     goal: null,
     reminders: [],
     recurrence: null,
+    ...overrides,
   };
 }
 
@@ -92,5 +99,33 @@ test("empty sections are omitted", () => {
   assert.deepEqual(
     sections.map((section) => section.key),
     ["today"],
+  );
+});
+
+test("backlog is open work with no due date and no Today plan", () => {
+  assert.equal(isBacklogTask(task("undated", null)), true);
+  assert.equal(isBacklogTask(task("due", "2026-12-08")), false);
+  assert.equal(isBacklogTask(task("planned", null, { plannedForDate: "2026-12-08" })), false);
+  assert.equal(isBacklogTask(task("done", null, { status: "done" })), false);
+});
+
+test("quick reminders resolve to local date-time input values", () => {
+  const now = new Date(2026, 11, 8, 9, 30);
+  assert.equal(computeQuickReminderIso("in1h", now), "2026-12-08T10:30");
+  assert.equal(computeQuickReminderIso("tonight", now), "2026-12-08T20:00");
+  assert.equal(computeQuickReminderIso("tomorrow9am", now), "2026-12-09T09:00");
+});
+
+test("tonight rolls to tomorrow once 8 PM has passed", () => {
+  assert.equal(
+    computeQuickReminderIso("tonight", new Date(2026, 11, 8, 21, 0)),
+    "2026-12-09T20:00",
+  );
+});
+
+test("in one hour crosses midnight and the year locally", () => {
+  assert.equal(
+    computeQuickReminderIso("in1h", new Date(2026, 11, 31, 23, 30)),
+    "2027-01-01T00:30",
   );
 });
