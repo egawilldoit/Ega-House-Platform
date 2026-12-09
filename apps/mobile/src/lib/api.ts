@@ -13,6 +13,8 @@ export type AuthErrorDependencies = {
   clearQueryCaches: () => Promise<void>;
   /** Optional so older callers and tests stay source-compatible. */
   clearOutbox?: () => Promise<void>;
+  /** Optional so older callers and tests stay source-compatible. */
+  clearWidgetSnapshot?: () => Promise<void>;
 };
 
 const defaultAuthErrorDependencies: AuthErrorDependencies = {
@@ -26,6 +28,15 @@ const defaultAuthErrorDependencies: AuthErrorDependencies = {
     const { clearOutbox } = await import("./outbox");
     await clearOutbox();
   },
+  async clearWidgetSnapshot() {
+    // Lazy + guarded: a missing widget module must not block auth cleanup.
+    try {
+      const { clearWidgetSnapshot } = await import("../../modules/ega-widgets");
+      clearWidgetSnapshot();
+    } catch {
+      // No widget module on this platform/build: nothing to wipe.
+    }
+  },
 };
 
 /**
@@ -36,9 +47,11 @@ export async function handleAuthError(
   dependencies: AuthErrorDependencies = defaultAuthErrorDependencies,
 ): Promise<void> {
   // A terminal auth failure must not leave one user's queued captures for the
-  // next signed-in user to flush under their token.
+  // next signed-in user to flush under their token, nor their tasks on the
+  // home-screen widget.
   const work = [dependencies.clearSession(), dependencies.clearQueryCaches()];
   if (dependencies.clearOutbox) work.push(dependencies.clearOutbox());
+  if (dependencies.clearWidgetSnapshot) work.push(dependencies.clearWidgetSnapshot());
   await Promise.allSettled(work);
 }
 

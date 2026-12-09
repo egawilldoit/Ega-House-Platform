@@ -64,6 +64,24 @@ test("a terminal auth error also clears the capture outbox", async () => {
   assert.deepEqual(cleared.sort(), ["outbox", "query-cache", "session"]);
 });
 
+test("a terminal auth error also wipes the home-screen widget snapshot", async () => {
+  const cleared: string[] = [];
+
+  await handleAuthError({
+    clearSession: async () => {
+      cleared.push("session");
+    },
+    clearQueryCaches: async () => {
+      cleared.push("query-cache");
+    },
+    clearWidgetSnapshot: async () => {
+      cleared.push("widget");
+    },
+  });
+
+  assert.deepEqual(cleared.sort(), ["query-cache", "session", "widget"]);
+});
+
 test("a failing token cleanup does not skip the query cache cleanup", async () => {
   let queryCleared = 0;
 

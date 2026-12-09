@@ -1,6 +1,7 @@
 import type { MobileTaskListItem } from "@ega/contracts/mobile";
+import { useLocalSearchParams } from "expo-router";
 import { Plus } from "lucide-react-native";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
 
 import {
@@ -60,6 +61,16 @@ export default function TasksScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<MobileTaskListItem | null>(null);
   const [archived, setArchived] = useState<MobileTaskListItem | null>(null);
+  const { compose } = useLocalSearchParams<{ compose?: string }>();
+  const lastComposeRef = useRef<string | null>(null);
+
+  // Widget "+ Task" deep link: open the creator once per compose nonce.
+  useEffect(() => {
+    if (!compose || compose === lastComposeRef.current) return;
+    lastComposeRef.current = compose;
+    setEditing(null);
+    setSheetOpen(true);
+  }, [compose]);
 
   const tasksQuery = useTasks(filter, limit);
   const workspaceQuery = useTimerWorkspace();

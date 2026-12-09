@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ega_today_widget_label">EGA House Today</string>
+  <string name="ega_today_widget_description">Today\'s tasks, active focus timer, and quick capture for tasks and notes.</string>
+</resources>

@@ -1,0 +1,13 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'com.egahouse.widgets'
+version = '0.1.0'
+
+android {
+  namespace 'com.egahouse.widgets'
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.13.1'
+}
