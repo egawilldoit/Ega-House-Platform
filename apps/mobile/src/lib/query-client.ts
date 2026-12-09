@@ -84,7 +84,14 @@ export async function clearQueryCaches(): Promise<void> {
   await AsyncStorage.removeItem(QUERY_CACHE_KEY);
 }
 
-/** Logout: drop query caches, the capture outbox, and both tokens. */
+/** Drop query caches, the capture outbox, the widget snapshot, and both tokens. */
 export async function clearAllMobileCaches(): Promise<void> {
-  await Promise.all([clearQueryCaches(), clearOutbox(), clearSession()]);
+  // Lazy: the widget wrapper touches the native module only on device.
+  const { clearWidgetSnapshot } = await import("../../modules/ega-widgets");
+  await Promise.all([
+    clearQueryCaches(),
+    clearOutbox(),
+    clearSession(),
+    Promise.resolve().then(() => clearWidgetSnapshot()),
+  ]);
 }

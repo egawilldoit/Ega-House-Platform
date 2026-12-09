@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="ega_widget_surface">#111113</color>
+  <color name="ega_widget_border">#26262A</color>
+  <color name="ega_widget_ink">#FAFAFA</color>
+  <color name="ega_widget_muted">#A1A5AE</color>
+  <color name="ega_widget_accent">#3B82F6</color>
+  <color name="ega_widget_overdue">#EF4444</color>
+  <color name="ega_widget_chip">#18181B</color>
+  <color name="ega_widget_timer_bg">#171F45</color>
+</resources>

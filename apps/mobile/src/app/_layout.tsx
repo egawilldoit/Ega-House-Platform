@@ -2,11 +2,11 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import * as Linking from "expo-linking";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { addTimerDismissListener, addTimerStopListener } from "../../modules/ega-timer-notification";
-import { timerStopSessionId } from "../lib/deep-link";
+import { parseWidgetDeepLink, timerStopSessionId } from "../lib/deep-link";
 import {
   configureFocusManager,
   configureOnlineManager,
@@ -18,6 +18,7 @@ import { ThemeProvider } from "../theme/ThemeProvider";
 import { handleNotificationStopAction, markNotificationDismissed } from "../features/notifications/timerNotificationService";
 import { registerForPushNotifications } from "../features/notifications/pushRegistration";
 import { OutboxFlusher } from "../features/outbox/OutboxFlusher";
+import { WidgetSyncer } from "../features/widgets/WidgetSyncer";
 import { useTimerReconciliation } from "../features/timer/useTimer";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
@@ -66,23 +67,52 @@ function AuthGate() {
   }, [status]);
 
   const url = Linking.useURL();
+  const handledUrlRef = useRef<string | null>(null);
   useEffect(() => {
     if (!url || status !== "authenticated") return;
-    const stopSessionId = timerStopSessionId(Linking.parse(url));
+    if (handledUrlRef.current === url) return;
+    handledUrlRef.current = url;
+
+    const parsed = Linking.parse(url);
+    const stopSessionId = timerStopSessionId(parsed);
     if (stopSessionId) {
       void handleNotificationStopAction(stopSessionId);
+      return;
     }
-  }, [url, status]);
+
+    const widgetLink = parseWidgetDeepLink(parsed);
+    if (!widgetLink) return;
+    const compose = String(Date.now());
+    switch (widgetLink.kind) {
+      case "open-tasks":
+        router.replace("/(tabs)");
+        break;
+      case "create-task":
+        router.replace({ pathname: "/(tabs)", params: { compose } });
+        break;
+      case "create-note":
+        router.replace({ pathname: "/(tabs)/notes", params: { compose } });
+        break;
+      case "open-timer":
+        router.replace("/(tabs)/timer");
+        break;
+    }
+  }, [url, status, router]);
 
   useEffect(() => {
     if (status === "loading") return;
     const onSignIn = segments[0] === "sign-in";
+    // A widget deep link landing on the sign-in route already navigated with
+    // its compose nonce; don't overwrite it with a bare tabs redirect.
+    const hasWidgetLink =
+      url !== null && parseWidgetDeepLink(Linking.parse(url)) !== null;
+    if (hasWidgetLink) return;
     if (status === "anonymous" && !onSignIn) {
       router.replace("/sign-in");
     } else if (status === "authenticated" && onSignIn) {
       router.replace("/(tabs)");
     }
-  }, [status, segments, router]);
+  }, [status, segments, router, url]);
 
   // Mounted on every authenticated tab so foreground refetch can reconcile
   // the active timer and retry a persisted pending stop.
@@ -90,6 +120,7 @@ function AuthGate() {
     <>
       <TimerReconciler />
       <OutboxFlusher />
+      <WidgetSyncer />
     </>
   ) : null;
 }

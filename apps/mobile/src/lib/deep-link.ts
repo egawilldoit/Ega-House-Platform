@@ -18,3 +18,39 @@ export function timerStopSessionId(parsed: ParsedDeepLink): string | null {
     ? stopSessionId
     : null;
 }
+
+export type WidgetDeepLink =
+  | { kind: "open-tasks" }
+  | { kind: "create-task" }
+  | { kind: "create-note" }
+  | { kind: "open-timer" };
+
+/**
+ * Home-screen widget routes. Accepts both the double-slash hostname form and
+ * the triple-slash path form. A timer link carrying `stopSessionId` is left
+ * to [timerStopSessionId] so the notification Stop flow stays the sole owner.
+ */
+export function parseWidgetDeepLink(parsed: ParsedDeepLink): WidgetDeepLink | null {
+  const route = normalizedRoute(parsed);
+  if (!route) return null;
+
+  const action = parsed.queryParams?.action;
+  const wantsCreate = action === "new";
+
+  if (route === "tasks") return wantsCreate ? { kind: "create-task" } : { kind: "open-tasks" };
+  if (route === "tasks/new") return { kind: "create-task" };
+  if (route === "notes/new" || (route === "notes" && wantsCreate)) {
+    return { kind: "create-note" };
+  }
+  if (route === "timer") {
+    return timerStopSessionId(parsed) ? null : { kind: "open-timer" };
+  }
+  return null;
+}
+
+function normalizedRoute(parsed: ParsedDeepLink): string | null {
+  const path = parsed.path?.replace(/^\/+/, "").replace(/\/+$/, "") ?? "";
+  const hostname = parsed.hostname?.replace(/\/+$/, "") ?? "";
+  const route = hostname ? (path ? `${hostname}/${path}` : hostname) : path;
+  return route.length > 0 ? route : null;
+}

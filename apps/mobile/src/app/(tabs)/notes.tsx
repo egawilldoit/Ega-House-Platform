@@ -1,6 +1,7 @@
 import type { InboxItem } from "@ega/contracts/inbox";
+import { useLocalSearchParams } from "expo-router";
 import { NotebookPen, Plus, X } from "lucide-react-native";
-import { useCallback, useDeferredValue, useEffect, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 
 import {
@@ -80,6 +81,16 @@ export default function NotesScreen() {
   const [editing, setEditing] = useState<InboxItem | null>(null);
   const [archivedNote, setArchivedNote] = useState<InboxItem | null>(null);
   const [convertedTitle, setConvertedTitle] = useState<string | null>(null);
+  const { compose } = useLocalSearchParams<{ compose?: string }>();
+  const lastComposeRef = useRef<string | null>(null);
+
+  // Widget "+ Note" deep link: open the creator once per compose nonce.
+  useEffect(() => {
+    if (!compose || compose === lastComposeRef.current) return;
+    lastComposeRef.current = compose;
+    setEditing(null);
+    setSheetOpen(true);
+  }, [compose]);
 
   const deferredSearch = useDeferredValue(search);
   const inboxQuery = useInboxItems(view, deferredSearch);
