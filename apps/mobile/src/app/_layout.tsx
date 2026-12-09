@@ -103,9 +103,13 @@ function AuthGate() {
     if (status === "loading") return;
     const onSignIn = segments[0] === "sign-in";
     // A widget deep link landing on the sign-in route already navigated with
-    // its compose nonce; don't overwrite it with a bare tabs redirect.
+    // its compose nonce; don't overwrite it with a bare tabs redirect. Only
+    // authenticated sessions navigate that way — an anonymous session tapped
+    // from the widget must still be sent to sign-in below.
     const hasWidgetLink =
-      url !== null && parseWidgetDeepLink(Linking.parse(url)) !== null;
+      status === "authenticated" &&
+      url !== null &&
+      parseWidgetDeepLink(Linking.parse(url)) !== null;
     if (hasWidgetLink) return;
     if (status === "anonymous" && !onSignIn) {
       router.replace("/sign-in");

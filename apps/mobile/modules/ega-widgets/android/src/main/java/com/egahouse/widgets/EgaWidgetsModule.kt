@@ -30,12 +30,20 @@ class EgaWidgetsModule : Module() {
     }
 
     Function("requestPinWidget") {
-      val ctx = context ?: return@Function false
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@Function false
-      val manager = AppWidgetManager.getInstance(ctx)
-      if (!manager.isRequestPinAppWidgetSupported) return@Function false
-      val component = ComponentName(ctx, EgaTodayWidgetProvider::class.java)
-      manager.requestPinAppWidget(component, null, null)
+      val ctx = context
+      val manager = ctx?.let { AppWidgetManager.getInstance(it) }
+      val component = ctx?.let { ComponentName(it, EgaTodayWidgetProvider::class.java) }
+      if (
+        ctx != null &&
+        manager != null &&
+        component != null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        manager.isRequestPinAppWidgetSupported
+      ) {
+        manager.requestPinAppWidget(component, null, null)
+      } else {
+        false
+      }
     }
   }
 }
