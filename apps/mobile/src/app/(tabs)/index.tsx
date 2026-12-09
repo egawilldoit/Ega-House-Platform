@@ -14,6 +14,9 @@ import {
   SkeletonRow,
 } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
+import { OutboxStatusPill } from "../../features/outbox/OutboxStatusPill";
+import { QueuedOutboxRow } from "../../features/outbox/QueuedOutboxRow";
+import { useOutboxEntries } from "../../features/outbox/useOutbox";
 import { TaskFormSheet } from "../../features/tasks/TaskFormSheet";
 import { TaskRow } from "../../features/tasks/TaskRow";
 import { UndoBanner } from "../../features/tasks/UndoBanner";
@@ -60,6 +63,7 @@ export default function TasksScreen() {
 
   const tasksQuery = useTasks(filter, limit);
   const workspaceQuery = useTimerWorkspace();
+  const outboxEntries = useOutboxEntries().filter((entry) => entry.kind === "create-task");
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: unarchiveTask } = useUnarchiveTask();
   const { mutate: planTask, error: planError } = usePlanTaskForToday();
@@ -187,6 +191,10 @@ export default function TasksScreen() {
               onChangeText={setSearch}
               placeholder="Search tasks or projects"
             />
+            <OutboxStatusPill entries={outboxEntries} />
+            {outboxEntries.map((entry) => (
+              <QueuedOutboxRow key={entry.id} entry={entry} />
+            ))}
             {tasksQuery.error ? (
               <AppText variant="meta" color={colors.danger}>
                 {tasksQuery.error.message}

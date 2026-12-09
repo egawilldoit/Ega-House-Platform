@@ -16,8 +16,11 @@ import {
   SheetHandle,
 } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
+import { classifyOutboxFailure, enqueueOutboxEntry } from "../../lib/outbox";
+import { useOnlineStatus } from "../../lib/useOnline";
 import { ProjectPickerModal } from "../tasks/ProjectPickerModal";
 import {
+  createInboxIdempotencyKey,
   useArchiveInboxItem,
   useConvertInboxItem,
   useCreateInboxItem,
@@ -44,11 +47,13 @@ export function NoteFormSheet({
 }) {
   const { colors, spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
+  const online = useOnlineStatus();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [projectId, setProjectId] = useState<string | null>(null);
   const [priority, setPriority] = useState<InboxPriority | null>(null);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [queueing, setQueueing] = useState(false);
 
   const createNote = useCreateInboxItem();
   const updateNote = useUpdateInboxItem();
@@ -74,11 +79,12 @@ export function NoteFormSheet({
     setProjectId(note?.projectId ?? null);
     setPriority(note?.priority ?? null);
     setProjectPickerOpen(false);
+    setQueueing(false);
   }, [note, visible, resetCreate, resetUpdate, resetArchive, resetRestore, resetConvert]);
 
   const trimmedTitle = title.trim();
   const trimmedBody = body.trim();
-  const saving = createNote.isPending || updateNote.isPending;
+  const saving = createNote.isPending || updateNote.isPending || queueing;
   const busy =
     saving || archiveNote.isPending || restoreNote.isPending || convertNote.isPending;
   const archived = note?.status === "archived";
@@ -98,9 +104,10 @@ export function NoteFormSheet({
   }));
   const selectedProject = projects.find((project) => project.id === projectId) ?? null;
 
-  function save() {
+  async function save(): Promise<void> {
     if (!trimmedTitle) return;
     if (note) {
+      if (!online) return;
       updateNote.mutate(
         {
           id: note.id,
@@ -116,14 +123,38 @@ export function NoteFormSheet({
       );
       return;
     }
+
+    const input = {
+      title: trimmedTitle,
+      body: trimmedBody || null,
+      projectId,
+      priority,
+    };
+    const idempotencyKey = createInboxIdempotencyKey();
+
+    if (!online) {
+      setQueueing(true);
+      try {
+        await enqueueOutboxEntry("create-note", input, { idempotencyKey });
+        onClose();
+      } finally {
+        setQueueing(false);
+      }
+      return;
+    }
+
     createNote.mutate(
+      { input, idempotencyKey },
       {
-        title: trimmedTitle,
-        body: trimmedBody || null,
-        projectId,
-        priority,
+        onSuccess: onClose,
+        onError: (error) => {
+          const failure = classifyOutboxFailure(error);
+          // A note replay with the same key is safe after network or timeout.
+          if (failure === "network" || failure === "timeout") {
+            void enqueueOutboxEntry("create-note", input, { idempotencyKey }).then(onClose);
+          }
+        },
       },
-      { onSuccess: onClose },
     );
   }
 
@@ -235,17 +266,23 @@ export function NoteFormSheet({
 
             <Button
               label={saving ? "Saving…" : "Save note"}
-              disabled={!trimmedTitle || busy}
-              onPress={save}
+              disabled={!trimmedTitle || busy || (note !== null && !online)}
+              onPress={() => void save()}
               style={{ minHeight: 52 }}
             />
+
+            {note && !online ? (
+              <AppText variant="meta" color={colors.muted}>
+                Connect to edit this note. New notes are queued offline.
+              </AppText>
+            ) : null}
 
             {note ? (
               <View style={{ gap: spacing.sm }}>
                 <Button
                   label={convertNote.isPending ? "Converting…" : "Convert to task"}
                   variant="accent"
-                  disabled={busy}
+                  disabled={busy || !online}
                   onPress={() =>
                     convertNote.mutate(note.id, {
                       onSuccess: (result) => {
@@ -259,14 +296,14 @@ export function NoteFormSheet({
                   <Button
                     label={restoreNote.isPending ? "Restoring…" : "Restore note"}
                     variant="secondary"
-                    disabled={busy}
+                    disabled={busy || !online}
                     onPress={() => restoreNote.mutate(note.id, { onSuccess: onClose })}
                   />
                 ) : (
                   <Button
                     label={archiveNote.isPending ? "Archiving…" : "Archive note"}
                     variant="danger"
-                    disabled={busy}
+                    disabled={busy || !online}
                     onPress={() =>
                       archiveNote.mutate(note.id, {
                         onSuccess: () => {

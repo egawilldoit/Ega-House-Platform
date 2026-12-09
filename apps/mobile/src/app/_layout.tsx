@@ -17,6 +17,7 @@ import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
 import { handleNotificationStopAction, markNotificationDismissed } from "../features/notifications/timerNotificationService";
 import { registerForPushNotifications } from "../features/notifications/pushRegistration";
+import { OutboxFlusher } from "../features/outbox/OutboxFlusher";
 import { useTimerReconciliation } from "../features/timer/useTimer";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
@@ -85,7 +86,12 @@ function AuthGate() {
 
   // Mounted on every authenticated tab so foreground refetch can reconcile
   // the active timer and retry a persisted pending stop.
-  return status === "authenticated" ? <TimerReconciler /> : null;
+  return status === "authenticated" ? (
+    <>
+      <TimerReconciler />
+      <OutboxFlusher />
+    </>
+  ) : null;
 }
 
 function TimerReconciler() {

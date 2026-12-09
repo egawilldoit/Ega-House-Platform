@@ -49,8 +49,15 @@ export async function submitInboxCreate(
 
 export function useCreateInboxItem() {
   return useMutation(
-    inboxMutationOptions(async (input: CreateInboxInput) =>
-      submitInboxCreate(getApiClient().inbox, input),
+    inboxMutationOptions(
+      async ({
+        input,
+        idempotencyKey,
+      }: {
+        input: CreateInboxInput;
+        idempotencyKey?: string;
+      }): Promise<InboxMutationResponse> =>
+        submitInboxCreate(getApiClient().inbox, input, idempotencyKey),
     ),
   );
 }

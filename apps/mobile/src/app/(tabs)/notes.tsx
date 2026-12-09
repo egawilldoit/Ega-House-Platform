@@ -19,6 +19,9 @@ import { NoteFormSheet } from "../../features/inbox/NoteFormSheet";
 import { NoteRow } from "../../features/inbox/NoteRow";
 import { useRestoreInboxItem } from "../../features/inbox/mutations";
 import { useInboxItems, type InboxView } from "../../features/inbox/queries";
+import { OutboxStatusPill } from "../../features/outbox/OutboxStatusPill";
+import { QueuedOutboxRow } from "../../features/outbox/QueuedOutboxRow";
+import { useOutboxEntries } from "../../features/outbox/useOutbox";
 import { useTimerWorkspace } from "../../features/timer/useTimer";
 
 const VIEWS = [
@@ -80,6 +83,7 @@ export default function NotesScreen() {
 
   const deferredSearch = useDeferredValue(search);
   const inboxQuery = useInboxItems(view, deferredSearch);
+  const outboxEntries = useOutboxEntries().filter((entry) => entry.kind === "create-note");
   const restoreNote = useRestoreInboxItem();
   const workspaceQuery = useTimerWorkspace();
   const activeSession = workspaceQuery.data?.activeSession ?? null;
@@ -131,6 +135,10 @@ export default function NotesScreen() {
               onChangeText={setSearch}
               placeholder="Search notes"
             />
+            <OutboxStatusPill entries={outboxEntries} />
+            {outboxEntries.map((entry) => (
+              <QueuedOutboxRow key={entry.id} entry={entry} />
+            ))}
             {convertedTitle ? (
               <View style={[styles.feedback, { gap: spacing.xs }]}>
                 <AppText variant="meta" color={colors.accent} numberOfLines={2} style={styles.feedbackCopy}>

@@ -5,6 +5,7 @@ import * as Network from "expo-network";
 import { AppState, Platform } from "react-native";
 
 import { clearSession } from "./session";
+import { clearOutbox } from "./outbox";
 
 export const QUERY_CACHE_KEY = "ega.mobile.query-cache.v1";
 export const QUERY_CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
@@ -83,7 +84,7 @@ export async function clearQueryCaches(): Promise<void> {
   await AsyncStorage.removeItem(QUERY_CACHE_KEY);
 }
 
-/** Logout: drop query caches and both tokens. */
+/** Logout: drop query caches, the capture outbox, and both tokens. */
 export async function clearAllMobileCaches(): Promise<void> {
-  await Promise.all([clearQueryCaches(), clearSession()]);
+  await Promise.all([clearQueryCaches(), clearOutbox(), clearSession()]);
 }

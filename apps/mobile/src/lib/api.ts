@@ -11,6 +11,8 @@ import { clearSession, getAccessToken, refreshAccessToken } from "./session";
 export type AuthErrorDependencies = {
   clearSession: () => Promise<void>;
   clearQueryCaches: () => Promise<void>;
+  /** Optional so older callers and tests stay source-compatible. */
+  clearOutbox?: () => Promise<void>;
 };
 
 const defaultAuthErrorDependencies: AuthErrorDependencies = {
@@ -19,6 +21,10 @@ const defaultAuthErrorDependencies: AuthErrorDependencies = {
     // Lazy: tests and non-cache callers never load AsyncStorage/expo-network.
     const { clearQueryCaches } = await import("./query-client");
     await clearQueryCaches();
+  },
+  async clearOutbox() {
+    const { clearOutbox } = await import("./outbox");
+    await clearOutbox();
   },
 };
 
@@ -29,10 +35,11 @@ const defaultAuthErrorDependencies: AuthErrorDependencies = {
 export async function handleAuthError(
   dependencies: AuthErrorDependencies = defaultAuthErrorDependencies,
 ): Promise<void> {
-  await Promise.allSettled([
-    dependencies.clearSession(),
-    dependencies.clearQueryCaches(),
-  ]);
+  // A terminal auth failure must not leave one user's queued captures for the
+  // next signed-in user to flush under their token.
+  const work = [dependencies.clearSession(), dependencies.clearQueryCaches()];
+  if (dependencies.clearOutbox) work.push(dependencies.clearOutbox());
+  await Promise.allSettled(work);
 }
 
 /** Typed error thrown at the TanStack Query boundary. */

@@ -46,6 +46,24 @@ test("auth errors clear both tokens and query caches", async () => {
   assert.deepEqual(cleared.sort(), ["query-cache", "session"]);
 });
 
+test("a terminal auth error also clears the capture outbox", async () => {
+  const cleared: string[] = [];
+
+  await handleAuthError({
+    clearSession: async () => {
+      cleared.push("session");
+    },
+    clearQueryCaches: async () => {
+      cleared.push("query-cache");
+    },
+    clearOutbox: async () => {
+      cleared.push("outbox");
+    },
+  });
+
+  assert.deepEqual(cleared.sort(), ["outbox", "query-cache", "session"]);
+});
+
 test("a failing token cleanup does not skip the query cache cleanup", async () => {
   let queryCleared = 0;
 

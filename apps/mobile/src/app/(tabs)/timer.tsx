@@ -1,6 +1,4 @@
-import { onlineManager } from "@tanstack/react-query";
 import { Play, Square } from "lucide-react-native";
-import { useSyncExternalStore } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import {
@@ -15,23 +13,12 @@ import {
   Screen,
 } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
+import { useOnlineStatus } from "../../lib/useOnline";
 import { formatShortDate, getLocalTodayIso } from "../../features/tasks/grouping";
 import { useTasks } from "../../features/tasks/queries";
 import { ElapsedClock } from "../../features/timer/ElapsedClock";
 import { useTimerActions } from "../../features/timer/useTimerActions";
 import { useTimerWorkspace } from "../../features/timer/useTimer";
-
-function useOnline(): boolean {
-  return useSyncExternalStore(
-    subscribeToOnline,
-    () => onlineManager.isOnline(),
-    () => true,
-  );
-}
-
-function subscribeToOnline(onChange: () => void): () => void {
-  return onlineManager.subscribe(onChange);
-}
 
 function formatStartedAt(startedAt: string): string {
   const date = new Date(startedAt);
@@ -41,7 +28,7 @@ function formatStartedAt(startedAt: string): string {
 
 export default function TimerScreen() {
   const { colors, spacing, radius } = useTheme();
-  const online = useOnline();
+  const online = useOnlineStatus();
   const workspaceQuery = useTimerWorkspace();
   const tasksQuery = useTasks("active");
   const timer = useTimerActions();
