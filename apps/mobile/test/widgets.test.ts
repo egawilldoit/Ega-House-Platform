@@ -106,6 +106,24 @@ test("an invalid timer start is dropped instead of rendering a bogus timer", () 
   assert.equal(snapshot.queuedCount, 0);
 });
 
+test("full-set counters override page counts when the loaded page is truncated", () => {
+  const snapshot = buildWidgetSnapshot({
+    tasks: [task("overdue-1", "2026-12-05"), task("today-1", "2026-12-08")],
+    activeSession: null,
+    queuedCount: 0,
+    todayIso,
+    counts: { overdueCount: 9, todayCount: 7 },
+  });
+
+  assert.equal(snapshot.overdueCount, 9);
+  assert.equal(snapshot.todayCount, 7);
+  // Rows still come from the loaded page.
+  assert.deepEqual(
+    snapshot.tasks.map((item) => item.id),
+    ["overdue-1", "today-1"],
+  );
+});
+
 test("serialization is stable so the syncer can skip redundant writes", () => {
   const input = {
     tasks: [task("today", "2026-12-08")],

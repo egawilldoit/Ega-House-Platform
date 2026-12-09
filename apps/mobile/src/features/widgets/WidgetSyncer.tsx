@@ -30,6 +30,7 @@ export function WidgetSyncer() {
   }, []);
 
   const tasks = tasksQuery.data?.tasks;
+  const counters = tasksQuery.data?.counters;
   const activeSession = workspaceQuery.data?.activeSession ?? null;
   const queuedCount = outboxEntries.length;
 
@@ -41,12 +42,16 @@ export function WidgetSyncer() {
       activeSession,
       queuedCount,
       todayIso,
+      // Full-set counters: the loaded page may be truncated at the limit.
+      counts: counters
+        ? { overdueCount: counters.overdue, todayCount: counters.dueToday }
+        : undefined,
     });
     const json = serializeWidgetSnapshot(snapshot);
     if (json === lastJsonRef.current) return;
     lastJsonRef.current = json;
     setWidgetSnapshot(json);
-  }, [tasks, activeSession, queuedCount, todayIso]);
+  }, [tasks, counters, activeSession, queuedCount, todayIso]);
 
   return null;
 }

@@ -45,11 +45,17 @@ export function buildWidgetSnapshot({
   activeSession,
   queuedCount,
   todayIso,
+  counts,
 }: {
   tasks: readonly MobileTaskListItem[];
   activeSession: WidgetActiveSession;
   queuedCount: number;
   todayIso: string;
+  /**
+   * Full-set counts from the list response counters. The loaded page can be
+   * truncated, so section lengths alone would under-report the header.
+   */
+  counts?: { overdueCount: number; todayCount: number };
 }): WidgetSnapshot {
   const sections = groupActiveTasks([...tasks], todayIso);
   const overdue = sections.find((section) => section.key === "overdue")?.data ?? [];
@@ -76,8 +82,8 @@ export function buildWidgetSnapshot({
     version: 1,
     signedIn: true,
     todayIso,
-    overdueCount: overdue.length,
-    todayCount: today.length,
+    overdueCount: counts ? Math.max(0, counts.overdueCount) : overdue.length,
+    todayCount: counts ? Math.max(0, counts.todayCount) : today.length,
     queuedCount: Math.max(0, queuedCount),
     activeTimer,
     tasks: widgetTasks,
