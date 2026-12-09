@@ -194,13 +194,18 @@ class EgaTodayWidgetProvider : AppWidgetProvider() {
       val tasks = ArrayList<TaskItem>()
       for (index in 0 until minOf(tasksJson.length(), MAX_ROWS)) {
         val item = tasksJson.optJSONObject(index) ?: continue
-        val title = item.optString("title").trim()
+        // isNull guard: optString alone can surface the literal "null".
+        val title = if (item.isNull("title")) "" else item.optString("title").trim()
         if (title.isEmpty()) continue
         tasks.add(
           TaskItem(
             title = title,
             overdue = item.optBoolean("overdue", false),
-            projectName = item.optString("projectName").trim().takeUnless { it.isEmpty() },
+            projectName = if (item.isNull("projectName")) {
+              null
+            } else {
+              item.optString("projectName").trim().takeUnless { it.isEmpty() }
+            },
           ),
         )
       }
@@ -208,7 +213,7 @@ class EgaTodayWidgetProvider : AppWidgetProvider() {
       val timerJson = root.optJSONObject("activeTimer")
       val timer = timerJson?.let {
         val startedAtMs = it.optLong("startedAtMs", 0L)
-        val taskTitle = it.optString("taskTitle").trim()
+        val taskTitle = if (it.isNull("taskTitle")) "" else it.optString("taskTitle").trim()
         if (startedAtMs > 0 && taskTitle.isNotEmpty()) {
           ActiveTimer(taskTitle = taskTitle, startedAtMs = startedAtMs)
         } else {
