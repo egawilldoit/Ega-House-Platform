@@ -71,6 +71,7 @@ export * from "./money/coffee";
 export * from "./checkins/ports";
 export * from "./checkins/service";
 export * from "./weekly-review/ports";
+export * from "./weekly-review/save";
 export * from "./weekly-review/evidence-review";
 export * from "./weekly-review/read-model";
 export * from "./weekly-review/draft";

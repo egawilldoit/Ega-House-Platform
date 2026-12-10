@@ -19,7 +19,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // ---------------------------------------------------------------------------
 vi.mock("@ega/data-access", async () => {
   const mocks = await import("./mcp-e2e-mocks");
+  const actual = await vi.importActual<typeof import("@ega/data-access")>("@ega/data-access");
   return {
+    SupabaseWeeklyReviewRepository: actual.SupabaseWeeklyReviewRepository,
+    SupabaseWeeklyReviewTaskRepository: actual.SupabaseWeeklyReviewTaskRepository,
+    SupabaseExecutionEvidenceRepository: actual.SupabaseExecutionEvidenceRepository,
     SupabaseProjectsRepository: mocks.FakeSupabaseProjectsRepository,
     SupabaseTasksRepository: mocks.FakeSupabaseTasksRepository,
     SupabaseGoalsRepository: mocks.FakeSupabaseGoalsRepository,
@@ -118,6 +122,7 @@ describe("MCP v2 real client E2E over the production route", () => {
         ["ega_get_task", { taskId: task.id }],
         ["ega_get_today_plan", { date: "2026-08-28" }],
         ["ega_list_timer_sessions", {}],
+        ["ega_get_weekly_review", { weekOf: "2026-08-28", timezone: "UTC" }],
       ] as const;
 
       for (const [name, args] of calls) {

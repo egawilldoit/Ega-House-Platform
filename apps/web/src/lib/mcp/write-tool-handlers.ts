@@ -1,3 +1,5 @@
+import { writeWeeklyReview } from "./weekly-review";
+import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
 import { createHash } from "node:crypto";
 import { canonicalExpenseCreatePayload, parseCreateExpenseInput } from "@ega/domain/expenses";
@@ -303,6 +305,23 @@ export function createMcpWriteToolHandlers(
     createMcpObligationPaymentWriteHandlers(moduleDeps);
 
   return {
+    async saveWeeklyReview(authInfo: AuthInfo | undefined, input: SaveWeeklyReviewInput & { operationId: string }): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        const principal = requireMcpPermission(authInfo, "tasks.update");
+        const client = dependencies.createUserClient(authInfo!.token);
+        const { operationId, ...review } = input;
+        return await withExclusiveMutation(client, "ega_save_weekly_review", operationId, {
+          ...review, weekOf: review.weekOf ?? null, timezone: review.timezone ?? null,
+          wins: review.wins ?? null, blockers: review.blockers ?? null, nextSteps: review.nextSteps ?? null,
+        }, async () => {
+          const result = await writeWeeklyReview(client as unknown as SupabaseClient, principal.ownerUserId, review);
+          if (!result.ok) return { ...resultFromPayload({ ok: false, error: { code: result.code === "validation" ? "INVALID_ARGUMENT" : "DEPENDENCY_UNAVAILABLE", message: result.errorMessage } }), isError: true };
+          return resultFromPayload({ ok: true, savedReview: result.data });
+        });
+      } catch (error) { return errorResult(error); }
+    },
+
     async retryCalendarSync(authInfo: AuthInfo | undefined, input: { taskId?: string; operationId: string }): Promise<CallToolResult> {
       try {
         assertWritesEnabled(writesEnabled);

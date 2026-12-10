@@ -68,7 +68,7 @@ export type WeeklyReviewStats = Readonly<{
   trackedSeconds: number;
   goalsTouched: number;
   goalStatusCounts: Array<{ status: string; count: number }>;
-  blockedTasks: Array<{ id: string; title: string; blockedReason: string | null; updatedAt: string }>;
+  blockedTasks: Array<{ id: string; title: string; blockedReason: string | null; updatedAt: string; href: string }>;
 }>;
 
 export type WeeklyReviewMostTrackedInsight = Readonly<{
@@ -89,17 +89,23 @@ export type WeeklyReviewMostTracked = Readonly<{
 
 export type WeeklyReviewReadModel = Readonly<{
   window: WeeklyReviewWeekWindow;
+  completedTasks: Array<WeeklyReviewTaskActivity & { href: string }>;
+  trackedLabel: string;
   savedReview: WeeklyReviewSavedReview | null;
   pastReviews: WeeklyReviewSavedReview[];
   stats: WeeklyReviewStats;
   evidence: ReturnType<typeof calculateExecutionEvidenceForWindow>;
   mostTracked: WeeklyReviewMostTracked;
   /** Estimate accuracy inside the same window as the tracked totals. */
-  estimateAccuracy: EstimateVsActualAggregate;
+  estimateAccuracy: WeeklyEstimateAccuracy;
   generatedDraft: WeeklyReviewDraft;
   comparison: WeeklyReviewComparison;
   routine: { status: "available"; evidence: WeeklyRoutineEvidence } | { status: "empty" | "unavailable" };
 }>;
+
+export type WeeklyEstimateAccuracy = EstimateVsActualAggregate & {
+  tasks: Array<{ taskId: string; title: string; estimateMinutes: number | null; trackedSeconds: number; href: string }>;
+};
 
 function normalizeWeekOf(value: unknown): string | null {
   const raw = typeof value === "string" ? value.trim() : "";
@@ -117,8 +123,8 @@ function formatCompactDurationLabel(seconds: number): string {
   return `${safeSeconds}s`;
 }
 
-function toTaskHref(taskId: string, projectSlug: string | null | undefined): string | null {
-  if (!projectSlug) return null;
+function toTaskHref(taskId: string, projectSlug: string | null | undefined): string {
+  if (!projectSlug) return "/tasks";
   return `/tasks/projects/${projectSlug}#task-${taskId}`;
 }
 function toProjectHref(projectSlug: string | null | undefined): string | null {
@@ -228,8 +234,8 @@ function buildWeeklyEstimateAccuracy(
   trackedSecondsByTask: Map<string, number>,
   window: ExecutionEvidenceWindow,
   nowIso: string,
-): EstimateVsActualAggregate {
-  type TaskMeta = { title: string; estimateMinutes: number | null };
+): WeeklyEstimateAccuracy {
+  type TaskMeta = { title: string; estimateMinutes: number | null; href: string };
   const metaByTask = new Map<string, TaskMeta>();
 
   for (const session of sessions) {
@@ -247,6 +253,7 @@ function buildWeeklyEstimateAccuracy(
       metaByTask.set(session.task_id, {
         title: task?.title?.trim() || "Untitled task",
         estimateMinutes,
+        href: toTaskHref(session.task_id, task?.projects?.slug),
       });
     } else if (existing.estimateMinutes === null && estimateMinutes !== null) {
       existing.estimateMinutes = estimateMinutes;
@@ -256,13 +263,14 @@ function buildWeeklyEstimateAccuracy(
   const tasks = Array.from(trackedSecondsByTask.entries()).map(
     ([taskId, trackedSeconds]) => ({
       taskId,
+      href: metaByTask.get(taskId)?.href ?? "/tasks",
       title: metaByTask.get(taskId)?.title ?? "Untitled task",
       estimateMinutes: metaByTask.get(taskId)?.estimateMinutes ?? null,
       trackedSeconds,
     }),
   );
 
-  return aggregateEstimateVsActual(tasks, { topOverRunLimit: 5 });
+  return { ...aggregateEstimateVsActual(tasks, { topOverRunLimit: 5 }), tasks };
 }
 
 function mapActivity(
@@ -297,7 +305,7 @@ export type WeeklyReviewReadModelDeps = Readonly<{
 export async function getWeeklyReviewReadModel(
   actor: AuthenticatedActor,
   deps: WeeklyReviewReadModelDeps,
-  input: Readonly<{ weekOf?: unknown; timezone?: unknown; now?: Date }>,
+  input: Readonly<{ weekOf?: unknown; timezone?: unknown; includePastReviews?: boolean; now?: Date }>,
 ): Promise<ApplicationResult<WeeklyReviewReadModel>> {
   const providedWeekOfRaw = typeof input.weekOf === "string" ? String(input.weekOf).trim() : input.weekOf !== undefined && input.weekOf !== null ? String(input.weekOf).trim() : "";
   const rawWeekOf = normalizeWeekOf(input.weekOf);
@@ -341,7 +349,7 @@ export async function getWeeklyReviewReadModel(
         startIso: window.weekStartUtc,
         endIso: window.weekEndExclusiveUtc,
       };
-      return buildModel(actor, deps, window, execWindow, input.now);
+      return buildModel(actor, deps, window, execWindow, input.now, input.includePastReviews);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to resolve week window.";
       return applicationFailure(message);
@@ -378,7 +386,7 @@ export async function getWeeklyReviewReadModel(
     endIso: window.weekEndExclusiveUtc,
   };
 
-  return buildModel(actor, deps, window, execWindow, input.now);
+  return buildModel(actor, deps, window, execWindow, input.now, input.includePastReviews);
 }
 
 async function buildModel(
@@ -387,6 +395,7 @@ async function buildModel(
   window: WeeklyReviewWeekWindow,
   execWindow: ExecutionEvidenceWindow,
   now?: Date,
+  includePastReviews = true,
 ): Promise<ApplicationResult<WeeklyReviewReadModel>> {
   const nowIso = (now ?? new Date()).toISOString();
 
@@ -412,7 +421,7 @@ async function buildModel(
     routineRes,
   ] = await Promise.all([
     deps.weeklyReview.getSavedReview(actor, window.weekStart, window.weekEnd),
-    deps.weeklyReview.listPastReviews(actor, 100),
+    includePastReviews ? deps.weeklyReview.listPastReviews(actor, 100) : Promise.resolve({ ok: true as const, value: [] }),
     deps.weeklyTasks.countTasksCreatedForWindow(actor, execWindow),
     deps.weeklyTasks.listGoalsTouchedForWindow(actor, execWindow),
     deps.weeklyTasks.listBlockedTasks(actor, 6),
@@ -488,6 +497,7 @@ async function buildModel(
       title: t.title,
       blockedReason: t.blockedReason,
       updatedAt: t.updatedAt,
+      href: toTaskHref(t.id, t.projectSlug),
     })),
   };
 
@@ -597,6 +607,8 @@ async function buildModel(
 
   return applicationSuccess({
     window,
+    completedTasks: completedRes.value.map((row) => ({ ...mapActivity(row, evidence.trackedSecondsByTask), href: toTaskHref(row.id, row.projectSlug) })),
+    trackedLabel: formatCompactDurationLabel(evidence.totalTrackedSeconds),
     routine,
     savedReview,
     pastReviews,

@@ -51,7 +51,7 @@ export class SupabaseExecutionEvidenceRepository implements ExecutionEvidenceRep
     const buildQuery = () => this.supabase
       .from("task_sessions")
       .select(
-        `id, task_id, started_at, ended_at, duration_seconds, tasks(id, title, project_id, goal_id, estimate_minutes, projects(id, name), goals(id, title))${attributionColumns}`,
+        `id, task_id, started_at, ended_at, duration_seconds, tasks(id, title, project_id, goal_id, estimate_minutes, projects(id, name, slug), goals(id, title))${attributionColumns}`,
       )
       .eq("owner_user_id", actor.userId)
       .lt("started_at", window.endIso)
@@ -84,7 +84,7 @@ export class SupabaseExecutionEvidenceRepository implements ExecutionEvidenceRep
             project_id?: string | null;
             goal_id?: string | null;
             estimate_minutes?: number | null;
-            projects?: { id?: string | null; name?: string | null } | null;
+            projects?: { id?: string | null; name?: string | null; slug?: string | null } | null;
             goals?: { id?: string | null; title?: string | null } | null;
           }
         | null

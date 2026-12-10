@@ -1,3 +1,5 @@
+import type { WeeklyReviewInput } from "./weekly-review";
+import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import type { CalendarStatusQuery, PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
 import type { McpTimerListInput } from "./timer-history";
 import type { MoneyExpenseBatchInput, MoneyPurchasePreviewInput, MoneyChargeMatchInput, MoneyReconciliationInput } from "./money/purchase-input";
@@ -33,6 +35,7 @@ export type McpProtocolContext = {
 };
 
 export type McpReadToolHandlers = {
+  getWeeklyReview: (authInfo: AuthInfo | undefined, input: WeeklyReviewInput, context?: McpProtocolContext) => Promise<CallToolResult>;
   getCapabilities: (
     authInfo: AuthInfo | undefined,
     context?: McpProtocolContext,
@@ -178,6 +181,7 @@ export type McpReadToolHandlers = {
 };
 
 export type McpWriteToolHandlers = {
+  saveWeeklyReview: (authInfo: AuthInfo | undefined, input: SaveWeeklyReviewInput & { operationId: string }, context?: McpProtocolContext) => Promise<CallToolResult>;
   retryCalendarSync: (authInfo: AuthInfo | undefined, input: { taskId?: string; operationId: string }, context?: McpProtocolContext) => Promise<CallToolResult>;
   createProject: (
     authInfo: AuthInfo | undefined,
@@ -1048,6 +1052,20 @@ const archiveGoalInputSchema = z.object({
   operationId: z.string().uuid(),
 }).strict();
 
+const weeklyReviewInputSchema = z.object({
+  weekOf: z.string().optional(),
+  timezone: z.string().optional(),
+  includePastReviews: z.boolean().default(false),
+}).strict();
+const saveWeeklyReviewInputSchema = z.object({
+  weekOf: z.string().optional(),
+  timezone: z.string().optional(),
+  summary: z.string().trim().min(1).max(8000),
+  wins: z.string().max(8000).nullable().optional(),
+  blockers: z.string().max(8000).nullable().optional(),
+  nextSteps: z.string().max(8000).nullable().optional(),
+  operationId: z.string().uuid(),
+}).strict();
 const calendarSyncStatusInputSchema = z.object({ taskId: z.string().uuid().optional(), onlyFailed: z.boolean().optional(), limit: z.number().int().min(1).max(50).default(20) }).strict();
 const previewTaskRescheduleInputSchema = z.object({ taskId: z.string().uuid(), start: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(), end: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(), targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), targetTime: z.string().regex(/^\d{2}:\d{2}$/).optional(), timezone: z.string().optional(), calendarSyncEnabled: z.boolean().optional(), calendarReminderMinutes: z.number().int().min(0).max(10080).optional() }).strict();
 const retryCalendarSyncInputSchema = z.object({ taskId: z.string().uuid().optional(), operationId: z.string().uuid() }).strict();
@@ -1473,6 +1491,23 @@ type ReadToolRegistration = {
 };
 
 const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
+  {
+    name: "ega_get_weekly_review",
+    register: (server, handlers) => server.registerTool(
+      "ega_get_weekly_review",
+      {
+        title: "Get EGA House weekly review",
+        description: "Review completed and blocked tasks, tracked time, estimates and routine block budgets with task links. Requires tasks.read AND timer.read. No Money data. History excluded by default.",
+        inputSchema: weeklyReviewInputSchema,
+        outputSchema: genericWriteOutputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      async (input, ctx) => handlers.getWeeklyReview(
+        getAuthInfo(ctx as unknown as ServerContext), input,
+        getProtocolContext(ctx as unknown as ServerContext),
+      ),
+    ),
+  },
   { name: "ega_get_calendar_sync_status", register: (server, handlers) => server.registerTool("ega_get_calendar_sync_status", { title: "ega_get_calendar_sync_status", description: "Get sanitized Calendar connection, run and task sync status. Requires tasks.read.", inputSchema: calendarSyncStatusInputSchema, outputSchema: genericWriteOutputSchema, annotations: READ_ONLY_ANNOTATIONS }, async (input, ctx) => handlers.getCalendarSyncStatus(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))) },
   { name: "ega_preview_task_reschedule", register: (server, handlers) => server.registerTool("ega_preview_task_reschedule", { title: "ega_preview_task_reschedule", description: "Preview a task schedule and conflicts without writes. Existing destination mappings are reused in place. Requires tasks.read.", inputSchema: previewTaskRescheduleInputSchema, outputSchema: genericWriteOutputSchema, annotations: READ_ONLY_ANNOTATIONS }, async (input, ctx) => handlers.previewTaskReschedule(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))) },
   {
@@ -1968,6 +2003,23 @@ type WriteToolRegistration = {
 };
 
 const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
+  {
+    name: "ega_save_weekly_review",
+    register: (server, handlers) => server.registerTool(
+      "ega_save_weekly_review",
+      {
+        title: "Save EGA House weekly review",
+        description: "Save or replace the owner's weekly reflection. Requires tasks.update and an operationId for idempotency.",
+        inputSchema: saveWeeklyReviewInputSchema,
+        outputSchema: genericWriteOutputSchema,
+        annotations: WRITE_ANNOTATIONS,
+      },
+      async (input, ctx) => handlers.saveWeeklyReview(
+        getAuthInfo(ctx as unknown as ServerContext), input,
+        getProtocolContext(ctx as unknown as ServerContext),
+      ),
+    ),
+  },
   { name: "ega_retry_calendar_sync", register: (server, handlers) => server.registerTool("ega_retry_calendar_sync", { title: "ega_retry_calendar_sync", description: "Queue failed Calendar syncs using the existing mapping or deterministic event identity. Requires tasks.update and operationId.", inputSchema: retryCalendarSyncInputSchema, outputSchema: genericWriteOutputSchema, annotations: WRITE_ANNOTATIONS }, async (input, ctx) => handlers.retryCalendarSync(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))) },
   {
     name: "ega_create_project",

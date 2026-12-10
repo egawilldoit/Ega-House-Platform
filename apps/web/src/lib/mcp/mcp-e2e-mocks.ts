@@ -113,6 +113,7 @@ function nowIso(): string {
 }
 
 const TABLE_DEFAULTS: Record<string, () => StoreRow> = {
+  week_reviews: () => ({ id: randomUUID(), created_at: nowIso(), updated_at: nowIso() }),
   projects: () => ({ id: randomUUID(), status: "active", created_at: nowIso(), updated_at: nowIso() }),
   goals: () => ({ id: randomUUID(), status: "draft", created_at: nowIso(), updated_at: nowIso() }),
   tasks: () => ({
@@ -168,6 +169,9 @@ export function createMcpE2eStore(): McpE2eStore {
 
 type QueryState = {
   op: "select" | "insert" | "update";
+  conflict?: string[];
+  predicates: Array<(row: StoreRow) => boolean>;
+  offset: number;
   values: StoreRow | StoreRow[] | null;
   patch: StoreRow | null;
   eqFilters: Array<{ col: string; val: unknown }>;
@@ -191,14 +195,23 @@ function relationValue(
   const foreignRow = table.find((candidate) => candidate.id === foreignId);
   if (!foreignRow) return null;
   return relation === "projects"
-    ? { name: foreignRow.name ?? null }
-    : { title: foreignRow.title ?? null };
+    ? { id: foreignRow.id, slug: foreignRow.slug ?? null, name: foreignRow.name ?? null }
+    : { id: foreignRow.id, title: foreignRow.title ?? null };
 }
 
 function projectRow(store: McpE2eStore, row: StoreRow, select: string): StoreRow {
   const projected: StoreRow = { ...row };
   if (select.includes("projects")) projected.projects = relationValue(store, row, "projects");
   if (select.includes("goals") && select.includes("(")) projected.goals = relationValue(store, row, "goals");
+  if (select.includes("tasks(")) {
+    const task = (store.tables.get("tasks") ?? []).find((task) => task.id === row.task_id);
+    projected.tasks = task ? projectRow(store, task, select.replace("tasks(", "")) : null;
+  }
+  if (select.includes("area:areas")) projected.area = (store.tables.get("areas") ?? []).find((area) => area.id === row.area_id) ?? null;
+  if (select.includes("block:daily_work_blocks")) {
+    const block = (store.tables.get("daily_work_blocks") ?? []).find((block) => block.id === row.work_block_id);
+    projected.block = block ? projectRow(store, block, "area:areas") : null;
+  }
   return projected;
 }
 
@@ -209,7 +222,7 @@ function matchesFilters(state: QueryState, row: StoreRow): boolean {
   for (const filter of state.isFilters) {
     if (row[filter.col] !== filter.val) return false;
   }
-  return true;
+  return state.predicates.every((predicate) => predicate(row));
 }
 
 export function createFakeSupabaseClient(
@@ -221,6 +234,8 @@ export function createFakeSupabaseClient(
   const from = (table: string) => {
     const state: QueryState = {
       op: "select",
+      predicates: [],
+      offset: 0,
       values: null,
       patch: null,
       eqFilters: [],
@@ -232,15 +247,17 @@ export function createFakeSupabaseClient(
       maybeSingle: false,
     };
 
-    const execute = async (): Promise<{ data: unknown; error: { message: string } | null }> => {
+    const execute = async (): Promise<{ data: unknown; count?: number; error: { message: string } | null }> => {
       const rows = store.tables.get(table) ?? [];
       if (state.op === "insert") {
         const inserts = Array.isArray(state.values) ? state.values : state.values ? [state.values] : [];
         const inserted: StoreRow[] = [];
         for (const values of inserts) {
           const row: StoreRow = { ...(TABLE_DEFAULTS[table]?.() ?? {}), ...values };
-          rows.push(row);
-          inserted.push(row);
+          const existing = state.conflict ? rows.find((candidate) => state.conflict!.every((key) => candidate[key] === values[key])) : undefined;
+          if (existing) Object.assign(existing, values);
+          else rows.push(row);
+          inserted.push(existing ?? row);
         }
         store.tables.set(table, rows);
         store.mutations.push({ table, op: "insert", rowIds: inserted.map((row) => row.id) });
@@ -275,6 +292,8 @@ export function createFakeSupabaseClient(
           return order.ascending ? cmp : -cmp;
         });
       }
+      const count = out.length;
+      out = out.slice(state.offset);
       if (state.limit !== null) out = out.slice(0, state.limit);
       if (state.single) {
         return out.length === 1
@@ -282,7 +301,7 @@ export function createFakeSupabaseClient(
           : { data: null, error: { message: `Expected single row for ${table}, got ${out.length}` } };
       }
       if (state.maybeSingle) return { data: out[0] ?? null, error: null };
-      return { data: out, error: null };
+      return { data: out, count, error: null };
     };
 
     const builder = {
@@ -294,6 +313,27 @@ export function createFakeSupabaseClient(
         state.eqFilters.push({ col, val });
         return builder;
       },
+      gte(col: string, val: string) { state.predicates.push((row) => String(row[col]) >= val); return builder; },
+      lte(col: string, val: string) { state.predicates.push((row) => String(row[col]) <= val); return builder; },
+      lt(col: string, val: string) { state.predicates.push((row) => String(row[col]) < val); return builder; },
+      neq(col: string, val: unknown) { state.predicates.push((row) => row[col] !== val); return builder; },
+      or(expression: string) {
+        const splitTerms = (value: string) => value.split(/,(?![^()]*\))/);
+        const matches = (value: string, row: StoreRow): boolean => {
+          if (value.startsWith("and(")) return splitTerms(value.slice(4, -1)).every((term) => matches(term, row));
+          const [col, operator, ...rest] = value.split(".");
+          const expected = rest.join(".");
+          if (operator === "not") return row[col] != null;
+          if (operator === "is") return row[col] == null;
+          if (operator === "gte") return row[col] != null && String(row[col]) >= expected;
+          if (operator === "lt") return row[col] != null && String(row[col]) < expected;
+          return String(row[col]) === expected;
+        };
+        state.predicates.push((row) => splitTerms(expression).some((term) => matches(term, row)));
+        return builder;
+      },
+      range(start: number, end: number) { state.offset = start; state.limit = end - start + 1; return builder; },
+      upsert(values: StoreRow, options: { onConflict: string }) { state.op = "insert"; state.values = values; state.conflict = options.onConflict.split(","); return builder; },
       is(col: string, val: unknown) {
         state.isFilters.push({ col, val });
         return builder;

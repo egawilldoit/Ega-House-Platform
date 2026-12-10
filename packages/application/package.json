@@ -37,6 +37,7 @@
     "./calendar-sync/service": "./src/calendar-sync/service.ts",
     "./today/read-model": "./src/today/read-model.ts",
     "./today/service": "./src/today/service.ts",
+    "./weekly-review/save": "./src/weekly-review/save.ts",
     "./weekly-review/ports": "./src/weekly-review/ports.ts",
     "./weekly-review/read-model": "./src/weekly-review/read-model.ts",
     "./weekly-review/draft": "./src/weekly-review/draft.ts",

@@ -49,6 +49,10 @@ test("weekly routine reports block and area seconds while preserving the canonic
   assert.equal(routine.attributedSeconds, 1020);
   assert.equal(routine.unallocatedSeconds, 600);
   assert.equal(routine.attributedSeconds + routine.unallocatedSeconds, canonical.totalTrackedSeconds);
+  assert.equal(routine.plannedVsActual.plannedCoreMinutes, 61);
+  assert.equal(routine.plannedVsActual.trackedSeconds, 720);
+  assert.deepEqual(routine.plannedVsActual.byArea, [{ id: "work", name: "Work", plannedMinutes: 61, trackedSeconds: 720, earlyReleasedMinutes: 20, overtimeSeconds: 60 }]);
+  assert.equal(routine.plannedVsActual.byBlock.find((block) => block.id === "skipped")?.trackedSeconds, 0);
   assert.equal(routine.earlyReleasedMinutes, 20);
   assert.equal(routine.overtimeSeconds, 60);
 });
