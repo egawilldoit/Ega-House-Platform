@@ -1,3 +1,5 @@
+import { getTaskCalendarSyncStatus, previewTaskReschedule, type CalendarStatusQuery, type PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
+import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
 import { listTimerHistory, type McpTimerListInput } from "./timer-history";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
@@ -233,6 +235,23 @@ export function createMcpReadToolHandlers(
   });
 
   return {
+    async getCalendarSyncStatus(authInfo: AuthInfo | undefined, input: CalendarStatusQuery): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "tasks.read");
+        const client = createClient(dependencies, authInfo!);
+        const result = await getTaskCalendarSyncStatus(createAuthenticatedActor(principal.ownerUserId), new SupabaseCalendarTaskStatusRepository(client as never), input);
+        return result.ok ? resultFromPayload({ ok: true, ...result.data }) : { ...resultFromPayload({ ok: false, error: { code: result.code, message: result.errorMessage } }), isError: true };
+      } catch (error) { return errorResult(error); }
+    },
+    async previewTaskReschedule(authInfo: AuthInfo | undefined, input: PreviewTaskRescheduleInput): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "tasks.read");
+        const client = createClient(dependencies, authInfo!);
+        const result = await previewTaskReschedule(createAuthenticatedActor(principal.ownerUserId), { repository: new SupabaseCalendarTaskStatusRepository(client as never), timeContext: new SupabaseTimeContextRepository(client as never) }, input);
+        return result.ok ? resultFromPayload({ ok: true, ...result.data }) : { ...resultFromPayload({ ok: false, error: { code: result.code, message: result.errorMessage } }), isError: true };
+      } catch (error) { return errorResult(error); }
+    },
+
     async getCapabilities(
       authInfo: AuthInfo | undefined,
     ): Promise<CallToolResult> {

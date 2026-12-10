@@ -166,6 +166,7 @@ const HANDLER_TOOL_NAMES: Readonly<Record<keyof McpWriteToolHandlers, string>> =
   getTask: "ega_get_task",
   createTask: "ega_create_task",
   updateTask: "ega_update_task",
+  retryCalendarSync: "ega_retry_calendar_sync",
   archiveTask: "ega_archive_task",
   unarchiveTask: "ega_unarchive_task",
   setTaskFocusRank: "ega_set_task_focus_rank",

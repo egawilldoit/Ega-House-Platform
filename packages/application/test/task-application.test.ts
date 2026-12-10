@@ -346,3 +346,16 @@ test("task read models preserve actor scoping and missing-task semantics", async
     "user-123",
   ]);
 });
+
+test('updateTask supports validated schedules, unscheduling and project/goal parity', async () => {
+  const repository = new FakeTasksRepository();
+  repository.task = repository.mutation;
+  const result = await updateTask(ACTOR, repository, { taskId: 'task-1', projectId: 'project-1', goalId: 'goal-1', schedule: { start: '2026-12-12T10:00', end: '2026-12-12T11:00', timezone: 'Europe/Paris', calendarSyncEnabled: true, calendarReminderMinutes: 15 } });
+  assert.ok(result.ok);
+  const update = repository.calls.find(call => call.method === 'updateTask')?.input;
+  assert.deepEqual(update, { taskId: 'task-1', projectId: 'project-1', goalId: 'goal-1', scheduledStartAt: '2026-12-12T09:00:00.000Z', scheduledEndAt: '2026-12-12T10:00:00.000Z', calendarSyncEnabled: true, calendarReminderMinutes: 15 });
+  repository.calls = [];
+  assert.ok((await updateTask(ACTOR, repository, { taskId: 'task-1', schedule: null })).ok);
+  assert.deepEqual(repository.calls[0]?.input, { taskId: 'task-1', scheduledStartAt: null, scheduledEndAt: null, calendarSyncEnabled: false });
+  assert.equal((await updateTask(ACTOR, repository, { taskId: 'task-1', projectId: 'foreign-project' })).ok, false);
+});

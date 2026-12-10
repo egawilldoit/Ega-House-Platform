@@ -41,6 +41,8 @@ function errorResult(code: string): CallToolResult {
 
 function createBaseHandlers() {
   return {
+    getCalendarSyncStatus: vi.fn().mockResolvedValue(successResult()),
+    previewTaskReschedule: vi.fn().mockResolvedValue(successResult()),
     getCapabilities: vi.fn().mockResolvedValue(successResult()),
     listProjects: vi.fn().mockResolvedValue(successResult(3)),
     listGoals: vi.fn().mockResolvedValue(successResult(2)),

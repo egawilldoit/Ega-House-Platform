@@ -15,6 +15,9 @@ export type McpToolDefinition = {
  */
 const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_get_capabilities", alwaysAllowed: true },
+  { name: "ega_get_calendar_sync_status", requiredPermission: "tasks.read" },
+  { name: "ega_preview_task_reschedule", requiredPermission: "tasks.read" },
+  { name: "ega_retry_calendar_sync", requiredPermission: "tasks.update", writesEnabledRequired: true },
   // Reads
   { name: "ega_list_projects", requiredPermission: "projects.read" },
   { name: "ega_get_task", requiredPermission: "tasks.read" },

@@ -1,7 +1,8 @@
+import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
 import { createHash } from "node:crypto";
 import { canonicalExpenseCreatePayload, parseCreateExpenseInput } from "@ega/domain/expenses";
 import type { MoneyExpenseBatchInput, MoneyMonthlySummary } from "./money/purchase-input";
-import type { McpCreateTaskInput } from "./server";
+import type { McpCreateTaskInput, McpUpdateTaskInput } from "./server";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -302,6 +303,19 @@ export function createMcpWriteToolHandlers(
     createMcpObligationPaymentWriteHandlers(moduleDeps);
 
   return {
+    async retryCalendarSync(authInfo: AuthInfo | undefined, input: { taskId?: string; operationId: string }): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        const principal = requireMcpPermission(authInfo, "tasks.update");
+        const client = dependencies.createUserClient(authInfo!.token);
+        return await withExclusiveMutation(client, "ega_retry_calendar_sync", input.operationId, { taskId: input.taskId ?? null }, async () => {
+          const result = await new SupabaseCalendarTaskStatusRepository(client as never).retry({ userId: principal.ownerUserId }, input.taskId);
+          if (!result.ok) return { ...resultFromPayload({ ok: false, error: { code: "INTERNAL_ERROR", message: "Unable to queue Calendar retry." } }), isError: true };
+          return { ...resultFromPayload(result.value), ...(result.value.ok ? {} : { isError: true }) };
+        });
+      } catch (error) { return errorResult(error); }
+    },
+
     // Projects
     async createProject(
       authInfo: AuthInfo | undefined,
@@ -520,24 +534,16 @@ export function createMcpWriteToolHandlers(
 
     async updateTask(
       authInfo: AuthInfo | undefined,
-      input: { taskId: string; title?: string; description?: string | null; blockedReason?: string | null; status?: string; priority?: string; dueDate?: string | null; estimateMinutes?: number | null; operationId: string },
+      input: McpUpdateTaskInput,
     ): Promise<CallToolResult> {
       try {
         assertWritesEnabled(writesEnabled);
         requireMcpPermission(authInfo, "tasks.update");
         const client = dependencies.createUserClient(authInfo!.token);
-        const semantic = { taskId: input.taskId, title: input.title ?? null, description: input.description ?? null, blockedReason: input.blockedReason ?? null, status: input.status ?? null, priority: input.priority ?? null, dueDate: input.dueDate ?? null, estimateMinutes: input.estimateMinutes ?? null };
-        return await withExclusiveMutation(client, "ega_update_task", input.operationId, semantic, () =>
-          taskHandlers.updateTask(authInfo, {
-            taskId: input.taskId,
-            title: input.title,
-            description: input.description ?? null,
-            blockedReason: input.blockedReason ?? null,
-            status: input.status,
-            priority: input.priority,
-            dueDate: input.dueDate ?? null,
-            estimateMinutes: input.estimateMinutes ?? null,
-          }),
+        const { operationId, ...semantic } = input;
+        return await withExclusiveMutation(client, "ega_update_task", operationId, semantic, () =>
+          taskHandlers.updateTask(authInfo, semantic),
+          input.schedule === undefined && input.projectId === undefined && input.goalId === undefined ? [{ taskId: input.taskId, title: input.title ?? null, description: input.description ?? null, blockedReason: input.blockedReason ?? null, status: input.status ?? null, priority: input.priority ?? null, dueDate: input.dueDate ?? null, estimateMinutes: input.estimateMinutes ?? null }] : [],
         );
       } catch (error) {
         return errorResult(error);

@@ -177,6 +177,7 @@ export function createTaskMcpWriteHandlers(deps: McpWriteModuleDeps) {
         estimateMinutes?: number | null;
         projectId?: string;
         goalId?: string | null;
+        schedule?: Parameters<typeof updateTaskService>[2]["schedule"];
       },
     ): Promise<CallToolResult> {
       try {
@@ -197,6 +198,7 @@ export function createTaskMcpWriteHandlers(deps: McpWriteModuleDeps) {
           estimateMinutes: input.estimateMinutes,
           projectId: input.projectId,
           goalId: input.goalId,
+          schedule: input.schedule,
         });
         if (!result.ok) return invalidArgumentResult(result.errorMessage);
         return okPayload({ ok: true, task: result.data });

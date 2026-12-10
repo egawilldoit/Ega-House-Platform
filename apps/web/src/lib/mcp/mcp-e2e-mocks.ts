@@ -334,6 +334,10 @@ export function createFakeSupabaseClient(
 
   const rpc = (fn: string, args: Record<string, unknown>) => {
     store.rpcCalls.push({ fn, args });
+    if (fn === "mcp_get_calendar_sync_status") {
+      return Promise.resolve({ data: { connection: { connected: false, needsReconnect: false, accountEmail: null, calendarId: "primary", destinationKey: null }, run: null, pausedRun: null, tasks: [] }, error: null });
+    }
+    if (fn === "mcp_retry_calendar_sync") return Promise.resolve({ data: { ok: false, reason: "disconnected" }, error: null });
     if (fn === "mcp_claim_mutation_receipt") {
       const key = `${String(args.p_tool_name)}:${String(args.p_operation_id)}`;
       const existing = store.ledger.get(key);
