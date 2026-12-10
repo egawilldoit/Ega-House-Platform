@@ -271,3 +271,15 @@ describe("createAuditedMcpReadHandlers", () => {
     expect(dependencies.writeAudit).not.toHaveBeenCalled();
   });
 });
+
+it("forwards timer history filters and audits dependency failures", async () => {
+  const handlers = createBaseHandlers();
+  const dependencies = createDependencies();
+  handlers.listTimerSessions.mockResolvedValue(errorResult("DEPENDENCY_UNAVAILABLE"));
+  const audited = createAuditedMcpReadHandlers(handlers, dependencies);
+  const input = { from: "2026-03-08", to: "2026-03-09", timezone: "America/New_York", projectId: "project", taskId: "task", includeClosed: false, limit: 10 };
+  const result = await audited.listTimerSessions(AUTH_INFO, input);
+  expect(handlers.listTimerSessions).toHaveBeenCalledWith(AUTH_INFO, input);
+  expect(result.isError).toBe(true);
+  expect(dependencies.writeAudit).toHaveBeenCalled();
+});

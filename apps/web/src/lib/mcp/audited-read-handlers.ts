@@ -1,3 +1,4 @@
+import type { McpTimerListInput } from "./timer-history";
 import { randomUUID } from "node:crypto";
 
 import type { AuthInfo } from "@modelcontextprotocol/server";
@@ -283,7 +284,7 @@ export function createAuditedMcpReadHandlers(
 
     listTimerSessions(
       authInfo: AuthInfo | undefined,
-      input: Parameters<BaseReadHandlers["listTimerSessions"]>[1],
+      input: McpTimerListInput,
       context?: ProtocolContext,
     ): Promise<CallToolResult> {
       return execute(

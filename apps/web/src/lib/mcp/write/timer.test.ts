@@ -77,6 +77,7 @@ function createDependencies(): McpWriteModuleDeps {
 
 function withRepositoryMock(overrides: Partial<Record<string, unknown>> = {}) {
   const repository = {
+    listSessions: vi.fn().mockResolvedValue({ ok: true, value: [] }),
     listOpenSessions: vi.fn(),
     listRecentSessions: vi.fn(),
     getStartableTask: vi.fn(),
@@ -313,11 +314,7 @@ describe("MCP timer write module handlers", () => {
   describe("listTimerSessions", () => {
     it("reads open and recent sessions owner-scoped through the canonical repository", async () => {
       const repository = withRepositoryMock();
-      repository.listOpenSessions.mockResolvedValue({ ok: true, value: [OPEN_SESSION] });
-      repository.listRecentSessions.mockResolvedValue({
-        ok: true,
-        value: [OPEN_SESSION, CLOSED_SESSION],
-      });
+      repository.listSessions.mockResolvedValue({ ok: true, value: [OPEN_SESSION, OPEN_SESSION, CLOSED_SESSION] });
       const handlers = createMcpTimerModuleHandlers(dependencies, false);
 
       const result = await handlers.listTimerSessions(
@@ -325,23 +322,19 @@ describe("MCP timer write module handlers", () => {
         { limit: 10, includeClosed: true },
       );
 
-      const [actor] = repository.listOpenSessions.mock.calls[0];
-      expect(actor).toEqual({ userId: PRINCIPAL.ownerUserId });
-      expect(repository.listRecentSessions).toHaveBeenCalledWith(
-        { userId: PRINCIPAL.ownerUserId },
-        { limit: 10 },
-      );
+      expect(repository.listSessions).toHaveBeenCalledWith({ userId: PRINCIPAL.ownerUserId }, { limit: 10, includeClosed: true });
       expect(structured(result)).toEqual({
         ok: true,
         sessions: [OPEN_SESSION, CLOSED_SESSION],
         count: 2,
         limit: 10,
+        filters: { limit: 10, includeClosed: true },
       });
     });
 
     it("skips recent sessions unless includeClosed is requested", async () => {
       const repository = withRepositoryMock();
-      repository.listOpenSessions.mockResolvedValue({ ok: true, value: [OPEN_SESSION] });
+      repository.listSessions.mockResolvedValue({ ok: true, value: [OPEN_SESSION] });
       const handlers = createMcpTimerModuleHandlers(dependencies, false);
 
       const result = await handlers.listTimerSessions(
@@ -355,6 +348,7 @@ describe("MCP timer write module handlers", () => {
         sessions: [OPEN_SESSION],
         count: 1,
         limit: 25,
+        filters: { limit: 25, includeClosed: false },
       });
     });
   });

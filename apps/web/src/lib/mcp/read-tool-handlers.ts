@@ -1,3 +1,4 @@
+import { listTimerHistory, type McpTimerListInput } from "./timer-history";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -26,7 +27,6 @@ import {
   SupabaseObligationRepository,
   SupabaseTasksRepository,
   SupabaseTimeContextRepository,
-  SupabaseTimerSessionRepository,
   SupabaseTodayReadPort,
 } from "@ega/data-access";
 import {
@@ -379,24 +379,8 @@ export function createMcpReadToolHandlers(
       }
     },
 
-    async listTimerSessions(
-      authInfo: AuthInfo | undefined,
-      input: { limit?: number; includeClosed?: boolean },
-    ): Promise<CallToolResult> {
-      try {
-        requireMcpPermission(authInfo, "timer.read");
-        const principal = requirePrincipal(authInfo);
-        const client = createClient(dependencies, authInfo!);
-        const limit = input.limit ?? 25;
-        const timerRepo = new SupabaseTimerSessionRepository(client as unknown as never);
-        const actor = { userId: principal.ownerUserId } as unknown as never;
-        const open = await timerRepo.listOpenSessions(actor as never);
-        const recent = input.includeClosed ? await timerRepo.listRecentSessions(actor as never, { limit } as never) : { ok: true, value: [] } as unknown as { ok: boolean; value: unknown[] };
-        const sessions = [...((open as unknown as { value?: unknown[] }).value ?? []), ...((recent as unknown as { value?: unknown[] }).value ?? [])].slice(0, limit);
-        return resultFromPayload({ ok: true, sessions, count: sessions.length });
-      } catch (error) {
-        return errorResult(error);
-      }
+    async listTimerSessions(authInfo: AuthInfo | undefined, input: McpTimerListInput): Promise<CallToolResult> {
+      return listTimerHistory(dependencies.createUserClient, authInfo, input);
     },
 
     // Personal Operations read tools (PO-13, issue #358). Each tool is

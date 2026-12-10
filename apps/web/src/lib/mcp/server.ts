@@ -1,3 +1,4 @@
+import type { McpTimerListInput } from "./timer-history";
 import type { MoneyExpenseBatchInput, MoneyPurchasePreviewInput, MoneyChargeMatchInput, MoneyReconciliationInput } from "./money/purchase-input";
 import type { AuthInfo, ServerContext } from "@modelcontextprotocol/server";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -62,7 +63,7 @@ export type McpReadToolHandlers = {
   ) => Promise<CallToolResult>;
   listTimerSessions: (
     authInfo: AuthInfo | undefined,
-    input: { limit?: number; includeClosed?: boolean },
+    input: McpTimerListInput,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   personalOpsSummary: (
@@ -749,7 +750,12 @@ const todayPlanInputSchema = z.object({
 
 const timerSessionsInputSchema = z.object({
   limit: limitSchema,
-  includeClosed: z.boolean().default(false),
+  includeClosed: z.boolean().optional().describe("Defaults to true for date ranges, false otherwise."),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  timezone: z.string().optional(),
+  projectId: uuidSchema.optional(),
+  taskId: uuidSchema.optional(),
 }).strict();
 
 const personalOpsSummaryInputSchema = z.object({
@@ -964,8 +970,16 @@ const timerSessionsOutputSchema = z.object({
     taskId: uuidSchema,
     startedAt: z.string(),
     endedAt: z.string().nullable(),
+    durationSeconds: z.number().int().nonnegative().nullable(),
+    taskTitle: nullableStringSchema,
+    projectId: uuidSchema.nullable().optional(),
+    projectName: nullableStringSchema.optional(),
+    workBlockId: uuidSchema.nullable().optional(),
+    handoffNote: nullableStringSchema.optional(),
   }).strict()),
   count: z.number().int().nonnegative(),
+  limit: limitSchema.optional(),
+  filters: timerSessionsInputSchema.optional(),
 }).strict();
 
 const createProjectInputSchema = z.object({
@@ -1885,7 +1899,7 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         "ega_list_timer_sessions",
         {
           title: "List timer sessions",
-          description: "List timer sessions (open and recent) for the authenticated user. Requires timer.read.",
+          description: "List timer sessions newest first, optionally overlapping inclusive owner-local from/to dates and filtered by projectId/taskId. Uses the owner timezone unless overridden. Date filters include closed sessions unless includeClosed is explicitly false; without dates only open sessions are returned by default. Requires timer.read.",
           inputSchema: timerSessionsInputSchema,
           outputSchema: timerSessionsOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,

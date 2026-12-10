@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import { createMcpHandler, McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod-v4";
 
@@ -42,7 +42,7 @@ function createHandlers() {
     listTasks: vi.fn().mockResolvedValue({ content: [] }),
     getTask: vi.fn().mockResolvedValue({ content: [] }),
     getTodayPlan: vi.fn().mockResolvedValue({ content: [] }),
-    listTimerSessions: vi.fn().mockResolvedValue({ content: [] }),
+    listTimerSessions: vi.fn().mockResolvedValue({ content: [] } as CallToolResult),
     personalOpsSummary: vi.fn().mockResolvedValue({ content: [] }),
     personalOpsExpensesList: vi.fn().mockResolvedValue({ content: [] }),
     personalOpsCheckinGet: vi.fn().mockResolvedValue({ content: [] }),
@@ -410,4 +410,31 @@ describe("registerMcpReadTools", () => {
       context,
     );
   });
+});
+
+
+it("validates full timer history output through the real MCP SDK", async () => {
+  const session = { id: "aaaaaaaa-0000-4000-8000-000000000001", taskId: "bbbbbbbb-0000-4000-8000-000000000001",
+    startedAt: "2026-03-08T00:00:00Z", endedAt: null, durationSeconds: null, taskTitle: "Focus",
+    workBlockId: "cccccccc-0000-4000-8000-000000000001", handoffNote: "Continue here",
+    projectId: "dddddddd-0000-4000-8000-000000000001", projectName: "Project" };
+  const handlers = createHandlers();
+  const payload = { ok: true, sessions: [session], count: 1, limit: 25 };
+  handlers.listTimerSessions.mockResolvedValue({ content: [], structuredContent: payload });
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name: "timer-test", version: "1" });
+    registerMcpReadTools(server, handlers);
+    return server;
+  }, { legacy: "reject" });
+  const response = await handler.fetch(new Request("https://ega.example.com/api/mcp", {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "ega_list_timer_sessions" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ega_list_timer_sessions", arguments: {},
+      _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }),
+  }));
+  expect(response.status).toBe(200);
+  const body = await response.text();
+  expect(body).toContain('"structuredContent"');
+  expect(body).toContain('"handoffNote":"Continue here"');
+  expect(body).not.toContain('"isError":true');
 });
