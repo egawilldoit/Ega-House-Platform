@@ -40,6 +40,10 @@ class FakeBuilder {
     this.steps.push({ method: "select", args: [columns, options] });
     return this;
   }
+  upsert(values: unknown, options: unknown) {
+    this.steps.push({ method: "upsert", args: [values, options] });
+    return this;
+  }
   eq(column: string, value: unknown) {
     this.steps.push({ method: "eq", args: [column, value] });
     return this;
@@ -238,4 +242,18 @@ test("weekly review repo sanitizes errors", async () => {
   const fake = new FakeSupabase([{ data: null, error: { message: "DB fail" } }]);
   const result = await weeklyReviewRepo(fake).getSavedReview(ACTOR, "2026-01-12", "2026-01-18");
   assert.equal(result.ok, false);
+});
+
+
+test("weekly review upsert derives owner and conflict key and sanitizes failures", async () => {
+  const fake = new FakeSupabase([{ data: { id: "review", week_start: "2026-08-24", week_end: "2026-08-30", summary: "Saved" }, error: null }, { data: null, error: { code: "42501", message: "private detail" } }]);
+  const repository = new SupabaseWeeklyReviewRepository(fake as unknown as SupabaseClient);
+  const input = { weekStart: "2026-08-24", weekEnd: "2026-08-30", summary: "Saved", wins: null, blockers: null, nextSteps: null };
+  const result = await repository.upsertReview(ACTOR, input);
+  assert.equal(result.ok, true);
+  const step = fake.calls[0].steps.find((step) => step.method === "upsert")!;
+  assert.equal((step.args[0] as Record<string, unknown>).owner_user_id, ACTOR.userId);
+  assert.deepEqual(step.args[1], { onConflict: "owner_user_id,week_start" });
+  const failed = await repository.upsertReview(ACTOR, input);
+  assert.deepEqual(failed, { ok: false, error: { code: "unknown" } });
 });

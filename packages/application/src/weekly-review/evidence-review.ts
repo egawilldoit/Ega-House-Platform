@@ -290,9 +290,36 @@ export function buildWeeklyRoutineEvidence(
     byArea.set(block.areaId, areaTotal);
   }
 
-  const budgets = Object.values(buildTodayWorkBlockBudgets(blocks, execution, canonicalTrackedSeconds).byBlock);
+  const budgetModel = buildTodayWorkBlockBudgets(blocks, execution, canonicalTrackedSeconds);
+  const budgets = Object.values(budgetModel.byBlock);
+  const plannedBlocks = blocks.filter((block) => block.kind !== "break").map((block) => ({
+    id: block.id,
+    title: block.title,
+    areaId: block.areaId,
+    plannedMinutes: block.budgetMinutes,
+    trackedSeconds: budgetModel.byBlock[block.id].trackedSeconds,
+    earlyReleasedMinutes: budgetModel.byBlock[block.id].earlyReleasedMinutes,
+    overtimeSeconds: budgetModel.byBlock[block.id].overtimeSeconds,
+  }));
+  const plannedAreas = new Map<string | null, { id: string | null; name: string; plannedMinutes: number; trackedSeconds: number; earlyReleasedMinutes: number; overtimeSeconds: number }>();
+  for (const block of blocks) {
+    if (block.kind === "break") continue;
+    const area = plannedAreas.get(block.areaId) ?? { id: block.areaId, name: block.areaName ?? (block.areaId ? "Unnamed area" : "No area"), plannedMinutes: 0, trackedSeconds: 0, earlyReleasedMinutes: 0, overtimeSeconds: 0 };
+    area.plannedMinutes += block.budgetMinutes;
+    area.trackedSeconds += budgetModel.byBlock[block.id].trackedSeconds;
+    area.earlyReleasedMinutes += budgetModel.byBlock[block.id].earlyReleasedMinutes;
+    area.overtimeSeconds += budgetModel.byBlock[block.id].overtimeSeconds;
+    plannedAreas.set(block.areaId, area);
+  }
   return {
     core,
+    plannedVsActual: {
+      plannedMinutes: budgetModel.plannedMinutes,
+      plannedCoreMinutes: blocks.filter((block) => block.kind === "core").reduce((sum, block) => sum + block.budgetMinutes, 0),
+      trackedSeconds: budgetModel.attributedSeconds,
+      byBlock: plannedBlocks,
+      byArea: Array.from(plannedAreas.values()),
+    },
     attributedSeconds,
     unallocatedSeconds: canonicalTrackedSeconds - attributedSeconds,
     byBlock: Array.from(byBlock.values()).sort((a, b) => b.trackedSeconds - a.trackedSeconds || a.title.localeCompare(b.title)),

@@ -2,6 +2,8 @@ import type {
   AuthenticatedActor,
   RepositoryResult,
   WeeklyReviewRepository,
+  WeeklyReviewWriteRepository,
+  WeeklyReviewWrite,
   WeeklyReviewRow,
   WeeklyRoutineBlock,
   WeeklyReviewTaskRepository,
@@ -45,7 +47,7 @@ function mapReviewRow(row: Row): WeeklyReviewRow {
 }
 
 function mapTaskActivity(row: Row): WeeklyReviewTaskActivityRow {
-  const projects = row.projects as { name?: string | null } | null | undefined;
+  const projects = row.projects as { name?: string | null; slug?: string | null } | null | undefined;
   const goals = row.goals as { title?: string | null } | null | undefined;
   return {
     id: String(row.id),
@@ -59,6 +61,7 @@ function mapTaskActivity(row: Row): WeeklyReviewTaskActivityRow {
       row.completed_at !== null && row.completed_at !== undefined ? String(row.completed_at) : null,
     updatedAt: String(row.updated_at),
     projectName: projects?.name ?? null,
+    projectSlug: projects?.slug ?? null,
     goalTitle: goals?.title ?? null,
   };
 }
@@ -70,8 +73,26 @@ function previousWeekStart(weekStart: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-export class SupabaseWeeklyReviewRepository implements WeeklyReviewRepository {
+export class SupabaseWeeklyReviewRepository implements WeeklyReviewRepository, WeeklyReviewWriteRepository {
   constructor(private readonly supabase: SupabaseClient) {}
+
+  async upsertReview(actor: AuthenticatedActor, input: WeeklyReviewWrite): Promise<RepositoryResult<WeeklyReviewRow>> {
+    const result = await this.supabase.from("week_reviews").upsert({
+      owner_user_id: actor.userId,
+      week_start: input.weekStart,
+      week_end: input.weekEnd,
+      summary: input.summary,
+      wins: input.wins,
+      blockers: input.blockers,
+      next_steps: input.nextSteps,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "owner_user_id,week_start" })
+      .select("id, week_start, week_end, summary, wins, blockers, next_steps, created_at, updated_at, official_email_status, official_email_sent_at")
+      .single();
+    if (result.error) return failure(result.error);
+    if (!result.data) return { ok: false, error: { code: "unknown" } };
+    return { ok: true, value: mapReviewRow(result.data as Row) };
+  }
 
   async listRoutineBlocks(
     actor: AuthenticatedActor,
@@ -213,11 +234,11 @@ export class SupabaseWeeklyReviewTaskRepository implements WeeklyReviewTaskRepos
   async listBlockedTasks(
     actor: AuthenticatedActor,
     limit: number,
-  ): Promise<RepositoryResult<Array<{ id: string; title: string; blockedReason: string | null; updatedAt: string }>>> {
+  ): Promise<RepositoryResult<Array<{ id: string; title: string; blockedReason: string | null; updatedAt: string; projectSlug?: string | null }>>> {
     // Mirrors previous web getTasksForReview: current blocked tasks, not window-bounded
     const result = await this.supabase
       .from("tasks")
-      .select("id, title, blocked_reason, updated_at, status")
+      .select("id, title, blocked_reason, updated_at, status, projects(slug)")
       .eq("owner_user_id", actor.userId)
       .is("archived_at", null)
       .or("blocked_reason.not.is.null,status.eq.blocked")
@@ -235,6 +256,7 @@ export class SupabaseWeeklyReviewTaskRepository implements WeeklyReviewTaskRepos
             ? String(row.blocked_reason)
             : null,
         updatedAt: String(row.updated_at),
+        projectSlug: (row.projects as { slug?: string } | null)?.slug ?? null,
       })),
     };
   }
@@ -247,12 +269,11 @@ export class SupabaseWeeklyReviewTaskRepository implements WeeklyReviewTaskRepos
     const result = await this.supabase
       .from("tasks")
       .select(
-        "id, title, status, blocked_reason, estimate_minutes, completed_at, updated_at, projects(name), goals(title)",
+        "id, title, status, blocked_reason, estimate_minutes, completed_at, updated_at, projects(name, slug), goals(title)",
       )
       .eq("owner_user_id", actor.userId)
       .eq("status", "done")
-      .lt("updated_at", window.endIso)
-      .or(`completed_at.gte.${window.startIso},updated_at.gte.${window.startIso}`)
+      .or(`and(completed_at.gte.${window.startIso},completed_at.lt.${window.endIso}),and(completed_at.is.null,updated_at.gte.${window.startIso},updated_at.lt.${window.endIso})`)
       .order("updated_at", { ascending: false })
       .limit(limit);
 
@@ -276,7 +297,7 @@ export class SupabaseWeeklyReviewTaskRepository implements WeeklyReviewTaskRepos
     const result = await this.supabase
       .from("tasks")
       .select(
-        "id, title, status, blocked_reason, estimate_minutes, completed_at, updated_at, projects(name), goals(title)",
+        "id, title, status, blocked_reason, estimate_minutes, completed_at, updated_at, projects(name, slug), goals(title)",
       )
       .eq("owner_user_id", actor.userId)
       .is("archived_at", null)
@@ -297,7 +318,7 @@ export class SupabaseWeeklyReviewTaskRepository implements WeeklyReviewTaskRepos
     const result = await this.supabase
       .from("tasks")
       .select(
-        "id, title, status, blocked_reason, estimate_minutes, completed_at, updated_at, projects(name), goals(title)",
+        "id, title, status, blocked_reason, estimate_minutes, completed_at, updated_at, projects(name, slug), goals(title)",
       )
       .eq("owner_user_id", actor.userId)
       .is("archived_at", null)

@@ -50,6 +50,7 @@ export type WeeklyReviewTaskActivityRow = Readonly<{
   estimateMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
+  projectSlug?: string | null;
   projectName: string | null;
   goalTitle: string | null;
 }>;
@@ -66,7 +67,7 @@ export interface WeeklyReviewTaskRepository {
   listBlockedTasks(
     actor: AuthenticatedActor,
     limit: number,
-  ): Promise<RepositoryResult<Array<{ id: string; title: string; blockedReason: string | null; updatedAt: string }>>>;
+  ): Promise<RepositoryResult<Array<{ id: string; title: string; blockedReason: string | null; updatedAt: string; projectSlug?: string | null }>>>;
   listCompletedTasksForWindow(
     actor: AuthenticatedActor,
     window: ExecutionEvidenceWindow,
@@ -88,3 +89,16 @@ export type WeeklyReviewPorts = Readonly<{
   weeklyReview: WeeklyReviewRepository;
   weeklyTasks: WeeklyReviewTaskRepository;
 }>;
+
+export type WeeklyReviewWrite = Readonly<{
+  weekStart: string;
+  weekEnd: string;
+  summary: string;
+  wins: string | null;
+  blockers: string | null;
+  nextSteps: string | null;
+}>;
+
+export interface WeeklyReviewWriteRepository {
+  upsertReview(actor: AuthenticatedActor, input: WeeklyReviewWrite): Promise<RepositoryResult<WeeklyReviewRow>>;
+}

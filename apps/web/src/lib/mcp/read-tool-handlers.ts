@@ -1,3 +1,4 @@
+import { readWeeklyReview, type WeeklyReviewInput } from "./weekly-review";
 import { getTaskCalendarSyncStatus, previewTaskReschedule, type CalendarStatusQuery, type PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
 import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
 import { listTimerHistory, type McpTimerListInput } from "./timer-history";
@@ -235,6 +236,17 @@ export function createMcpReadToolHandlers(
   });
 
   return {
+    async getWeeklyReview(authInfo: AuthInfo | undefined, input: WeeklyReviewInput): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "tasks.read");
+        requireMcpPermission(authInfo, "timer.read");
+        if (input.weekOf !== undefined && !isIsoDate(input.weekOf)) throw new McpInvalidArgumentError("weekOf must be a real calendar date in YYYY-MM-DD form.");
+        if (input.timezone !== undefined && !isValidIANATimeZone(input.timezone)) throw new McpInvalidArgumentError("timezone must be a valid IANA timezone.");
+        const review = await readWeeklyReview(createClient(dependencies, authInfo!) as unknown as SupabaseClient, principal.ownerUserId, input);
+        return resultFromPayload({ ok: true, ...review });
+      } catch (error) { return errorResult(error); }
+    },
+
     async getCalendarSyncStatus(authInfo: AuthInfo | undefined, input: CalendarStatusQuery): Promise<CallToolResult> {
       try {
         const principal = requireMcpPermission(authInfo, "tasks.read");

@@ -62,6 +62,7 @@ export type ExecutionEvidenceSessionTask = {
   goal_id?: string | null;
   estimate_minutes?: number | null;
   projects?: {
+    slug?: string | null;
     id?: string | null;
     name?: string | null;
     areas?: { id?: string | null; name?: string | null } | null;

@@ -36,6 +36,7 @@ function createFakeServer() {
 
 function createHandlers() {
   return {
+    getWeeklyReview: vi.fn().mockResolvedValue({ content: [] }),
     getCalendarSyncStatus: vi.fn().mockResolvedValue({ content: [] }),
     previewTaskReschedule: vi.fn().mockResolvedValue({ content: [] }),
     getCapabilities: vi.fn().mockResolvedValue({ content: [] }),
@@ -80,6 +81,7 @@ describe("registerMcpReadTools", () => {
     registerMcpReadTools(fake.server, createHandlers());
 
     expect(fake.registrations.map(({ name }) => name)).toEqual([
+      "ega_get_weekly_review",
       "ega_get_calendar_sync_status",
       "ega_preview_task_reschedule",
       "ega_get_capabilities",
