@@ -341,3 +341,38 @@ test("insertOpenSession returns the mapped session row on success and scopes wri
     "single",
   ]);
 });
+
+
+test("filtered history builds an owner-scoped overlap query and maps context", async () => {
+  const steps: unknown[][] = [];
+  const query = {
+    select: (value: string) => { steps.push(["select", value]); return query; },
+    eq: (column: string, value: unknown) => { steps.push(["eq", column, value]); return query; },
+    is: (column: string, value: unknown) => { steps.push(["is", column, value]); return query; },
+    lt: (column: string, value: unknown) => { steps.push(["lt", column, value]); return query; },
+    or: (value: string) => { steps.push(["or", value]); return query; },
+    order: (column: string, value: unknown) => { steps.push(["order", column, value]); return query; },
+    limit: async (limit: number) => { steps.push(["limit", limit]); return { error: null, data: [{
+      id: "s", task_id: "t", started_at: "2026-03-08T00:00:00Z", ended_at: "2026-03-08T00:01:00Z",
+      duration_seconds: null, work_block_id: "block", handoff_note: "Continue here",
+      tasks: { title: "Focus", project_id: "p", projects: { name: "Project" } },
+    }] }; },
+  };
+  const repository = new SupabaseTimerSessionRepository({ from: () => query } as unknown as SupabaseClient);
+  const result = await repository.listSessions(ACTOR, { limit: 10, includeClosed: true, projectId: "p", taskId: "t", startUtcIso: "2026-03-08T05:00:00Z", endUtcIso: "2026-03-09T04:00:00Z" });
+  assert.deepEqual(steps.slice(1), [
+    ["eq", "owner_user_id", ACTOR.userId], ["eq", "task_id", "t"], ["eq", "tasks.project_id", "p"],
+    ["lt", "started_at", "2026-03-09T04:00:00Z"], ["or", "ended_at.is.null,ended_at.gte.2026-03-08T05:00:00Z"],
+    ["order", "started_at", { ascending: false }], ["order", "id", { ascending: false }], ["limit", 10],
+  ]);
+  assert.match(String(steps[0][1]), /tasks!inner/);
+  assert.equal(result.ok, true);
+  if (result.ok) assert.deepEqual(result.value[0], { id: "s", taskId: "t", startedAt: "2026-03-08T00:00:00Z", endedAt: "2026-03-08T00:01:00Z", durationSeconds: 60, taskTitle: "Focus", projectId: "p", projectName: "Project", workBlockId: "block", handoffNote: "Continue here" });
+});
+
+
+test("history repository errors remain failures rather than empty success", async () => {
+  const repository = timerRepository(new FakeTimerSupabase([{ data: null, error: { code: "08006", message: "connection failed" } }]));
+  const result = await repository.listSessions(ACTOR, { limit: 25, includeClosed: false });
+  assert.equal(result.ok, false);
+});

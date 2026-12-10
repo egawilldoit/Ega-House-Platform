@@ -4,6 +4,8 @@ import type {
   TimerSessionRecord,
   TimerSessionRepository,
   StartableTask,
+  TimerSessionFilters,
+  TimerSessionHistoryRepository,
 } from "@ega/application";
 import { isTaskCanceledStatus, isTaskCompletedStatus } from "@ega/domain";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -35,7 +37,7 @@ function mapSession(row: Row): TimerSessionRecord {
   };
 }
 
-export class SupabaseTimerSessionRepository implements TimerSessionRepository {
+export class SupabaseTimerSessionRepository implements TimerSessionRepository, TimerSessionHistoryRepository {
   constructor(private readonly supabase: SupabaseClient) {}
 
   async listOpenSessions(actor: AuthenticatedActor): Promise<RepositoryResult<TimerSessionRecord[]>> {
@@ -49,6 +51,32 @@ export class SupabaseTimerSessionRepository implements TimerSessionRepository {
 
     if (result.error) return { ok: false, error: sanitizeSupabaseError(result.error) };
     return { ok: true, value: ((result.data ?? []) as Row[]).map(mapSession) };
+  }
+
+  async listSessions(actor: AuthenticatedActor, input: TimerSessionFilters): Promise<RepositoryResult<TimerSessionRecord[]>> {
+    const relation = input.projectId ? "tasks!inner(title, project_id, projects(name))" : "tasks(title, project_id, projects(name))";
+    let query = this.supabase.from("task_sessions")
+      .select(`id, task_id, started_at, ended_at, duration_seconds, work_block_id, handoff_note, ${relation}`)
+      .eq("owner_user_id", actor.userId);
+    if (!input.includeClosed) query = query.is("ended_at", null);
+    if (input.taskId) query = query.eq("task_id", input.taskId);
+    if (input.projectId) query = query.eq("tasks.project_id", input.projectId);
+    if (input.endUtcIso) query = query.lt("started_at", input.endUtcIso);
+    if (input.startUtcIso) query = query.or(`ended_at.is.null,ended_at.gte.${input.startUtcIso}`);
+    const result = await query.order("started_at", { ascending: false }).order("id", { ascending: false }).limit(input.limit);
+    if (result.error) return { ok: false, error: sanitizeSupabaseError(result.error) };
+    const sessions = ((result.data ?? []) as Row[]).map((row) => {
+      const task = row.tasks as { project_id?: string | null; projects?: { name?: string | null } | null } | null;
+      const session = mapSession(row);
+      return {
+        ...session,
+        durationSeconds: session.durationSeconds ?? (session.endedAt ? Math.max(0, Math.floor((Date.parse(session.endedAt) - Date.parse(session.startedAt)) / 1000)) : null),
+        projectId: task?.project_id ?? null,
+        projectName: task?.projects?.name ?? null,
+        handoffNote: typeof row.handoff_note === "string" ? row.handoff_note : null,
+      };
+    });
+    return { ok: true, value: sessions };
   }
 
   async listRecentSessions(

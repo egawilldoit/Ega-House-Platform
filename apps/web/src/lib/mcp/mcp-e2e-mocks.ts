@@ -466,6 +466,10 @@ function timerRecord(row: StoreRow) {
     endedAt: row.ended_at as string | null,
     durationSeconds: row.duration_seconds as number | null,
     taskTitle: (task?.title as string | undefined) ?? null,
+    workBlockId: (row.work_block_id as string | null) ?? null,
+    handoffNote: (row.handoff_note as string | null) ?? null,
+    projectId: (task?.project_id as string | null) ?? null,
+    projectName: task?.project_id ? (requireCurrentE2eStore().tables.get("projects") ?? []).find((project) => project.id === task.project_id)?.name ?? null : null,
   };
 }
 
@@ -841,6 +845,19 @@ export class FakeSupabaseTimerSessionRepository {
 
   rawClient(): SupabaseClient<McpDatabase> {
     return this.client;
+  }
+
+  async listSessions(actor: { userId: string }, input: import("@ega/application").TimerSessionFilters) {
+    const rows = requireCurrentE2eStore().tables.get("task_sessions") ?? [];
+    const tasks = requireCurrentE2eStore().tables.get("tasks") ?? [];
+    return { ok: true as const, value: rows.filter((row) => row.owner_user_id === actor.userId
+      && (input.includeClosed || row.ended_at == null)
+      && (!input.taskId || row.task_id === input.taskId)
+      && (!input.projectId || tasks.some((task) => task.id === row.task_id && task.project_id === input.projectId))
+      && (!input.endUtcIso || String(row.started_at) < input.endUtcIso)
+      && (!input.startUtcIso || row.ended_at == null || String(row.ended_at) >= input.startUtcIso))
+      .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)) || String(b.id).localeCompare(String(a.id)))
+      .slice(0, input.limit).map(timerRecord) };
   }
 
   async listOpenSessions(actor: { userId: string }): Promise<{ ok: true; value: StoreRow[] }> {

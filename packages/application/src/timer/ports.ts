@@ -4,7 +4,10 @@ import type { RepositoryResult } from "../shared/result";
 export type TimerSessionRecord = Readonly<{
   id: string;
   taskId: string;
-  workBlockId?: string;
+  workBlockId?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+  handoffNote?: string | null;
   startedAt: string;
   endedAt: string | null;
   durationSeconds: number | null;
@@ -47,4 +50,17 @@ export interface TimerSessionRepository {
     actor: AuthenticatedActor,
     input: Readonly<{ sessionId: string; endedAtIso: string; durationSeconds: number }>,
   ): Promise<RepositoryResult<boolean>>;
+}
+
+export type TimerSessionFilters = Readonly<{
+  limit: number;
+  includeClosed: boolean;
+  startUtcIso?: string;
+  endUtcIso?: string;
+  projectId?: string;
+  taskId?: string;
+}>;
+
+export interface TimerSessionHistoryRepository {
+  listSessions(actor: AuthenticatedActor, input: TimerSessionFilters): Promise<RepositoryResult<TimerSessionRecord[]>>;
 }

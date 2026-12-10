@@ -1,3 +1,5 @@
+import { listTimerHistory, type McpTimerListInput } from "../timer-history";
+export type { McpTimerListInput } from "../timer-history";
 import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -12,7 +14,6 @@ import {
   TIMER_NO_OPEN_SESSION_MATCH_MESSAGE,
   TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE,
   TIMER_TASK_UNAVAILABLE_MESSAGE,
-  type TimerSessionRecord,
 } from "@ega/application";
 import { SupabaseTimeContextRepository, SupabaseTimerSessionRepository, SupabaseTodayReadPort } from "@ega/data-access";
 
@@ -22,8 +23,6 @@ import { McpToolAuthorizationError, requireMcpPermission } from "@/lib/mcp/tool-
 export type McpWriteModuleDeps = {
   createUserClient: (accessToken: string) => SupabaseClient<McpDatabase>;
 };
-
-export type McpTimerListInput = Readonly<{ limit?: number; includeClosed?: boolean }>;
 
 export type McpTimerStartInput = Readonly<{ taskId: string; operationId?: string; workBlockId?: string; switchFromSessionId?: string }>;
 
@@ -44,8 +43,6 @@ type ToolPayload = {
   [key: string]: unknown;
 };
 
-const DEFAULT_SESSION_LIMIT = 25;
-const MAX_SESSION_LIMIT = 200;
 const DEPENDENCY_UNAVAILABLE_MESSAGE = "EGA House data is temporarily unavailable.";
 const WRITES_DISABLED_SNIPPET = "writes are disabled";
 
@@ -101,10 +98,6 @@ function mapModuleError(error: unknown): CallToolResult {
   return errorResult({ code: "INTERNAL_ERROR", message: "The MCP tool could not complete the request." });
 }
 
-function boundedSessionLimit(limit: number | undefined): number {
-  return Math.min(Math.max(limit ?? DEFAULT_SESSION_LIMIT, 1), MAX_SESSION_LIMIT);
-}
-
 export function createMcpTimerModuleHandlers(
   dependencies: McpWriteModuleDeps,
   writesEnabled = false,
@@ -123,38 +116,7 @@ export function createMcpTimerModuleHandlers(
 
   return {
     async listTimerSessions(authInfo, input = {}) {
-      try {
-        const principal = requireMcpPermission(authInfo, "timer.read");
-        const actor = createAuthenticatedActor(principal.ownerUserId);
-        const repository = createRepository(authInfo as AuthInfo);
-        const limit = boundedSessionLimit(input.limit);
-
-        const openResult = await repository.listOpenSessions(actor);
-        if (!openResult.ok) {
-          return errorResult({ code: "DEPENDENCY_UNAVAILABLE", message: DEPENDENCY_UNAVAILABLE_MESSAGE });
-        }
-
-        let recentSessions: TimerSessionRecord[] = [];
-        if (input.includeClosed) {
-          const recentResult = await repository.listRecentSessions(actor, { limit });
-          if (!recentResult.ok) {
-            return errorResult({ code: "DEPENDENCY_UNAVAILABLE", message: DEPENDENCY_UNAVAILABLE_MESSAGE });
-          }
-          recentSessions = recentResult.value;
-        }
-
-        const seenSessionIds = new Set<string>();
-        const sessions: TimerSessionRecord[] = [];
-        for (const session of [...openResult.value, ...recentSessions]) {
-          if (seenSessionIds.has(session.id) || sessions.length >= limit) continue;
-          seenSessionIds.add(session.id);
-          sessions.push(session);
-        }
-
-        return resultFromPayload({ ok: true, sessions, count: sessions.length, limit });
-      } catch (error) {
-        return mapModuleError(error);
-      }
+      return listTimerHistory(dependencies.createUserClient, authInfo, input);
     },
 
     async startTimer(authInfo, input) {

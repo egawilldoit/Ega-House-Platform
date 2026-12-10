@@ -102,6 +102,12 @@ describe("MCP v2 real client E2E over the production route", () => {
       priority: "medium",
     });
 
+    const session = runtime.store.seed("task_sessions", {
+      owner_user_id: OWNER_USER_IDS.readOnly, task_id: task.id,
+      started_at: "2026-08-28T10:00:00.000Z", ended_at: null, duration_seconds: null,
+      work_block_id: randomUUID(), handoff_note: "Continue here",
+    });
+
     const { client, close } = await connectEgaMcpClient(runtime.runtime, "ro-token");
     try {
       const calls = [
@@ -118,6 +124,12 @@ describe("MCP v2 real client E2E over the production route", () => {
         const result = await client.callTool({ name, arguments: args });
         expect(result.isError, `${name} should succeed`).toBeFalsy();
         expect(result.structuredContent, `${name} should have structuredContent`).toMatchObject({ ok: true });
+        if (name === "ega_list_timer_sessions") {
+          expect(result.structuredContent).toMatchObject({ sessions: [{ id: session.id,
+            taskId: task.id, taskTitle: "Contract Task", durationSeconds: null,
+            workBlockId: session.work_block_id, handoffNote: "Continue here",
+            projectId: project.id, projectName: "Contract Project" }], count: 1 });
+        }
         if (name === "ega_get_today_plan") {
           expect(result.structuredContent).toMatchObject({
             today: "2026-08-28",
