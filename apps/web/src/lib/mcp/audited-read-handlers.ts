@@ -285,6 +285,19 @@ export function createAuditedMcpReadHandlers(
       );
     },
 
+    previewTodayPlan(
+      authInfo: AuthInfo | undefined,
+      input: Parameters<BaseReadHandlers["previewTodayPlan"]>[1],
+      context?: ProtocolContext,
+    ): Promise<CallToolResult> {
+      return execute(
+        "ega_preview_today_plan",
+        authInfo,
+        context,
+        () => handlers.previewTodayPlan(authInfo, input),
+      );
+    },
+
     listTimerSessions(
       authInfo: AuthInfo | undefined,
       input: McpTimerListInput,

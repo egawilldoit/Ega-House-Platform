@@ -67,6 +67,11 @@ export type McpReadToolHandlers = {
     input: { date?: string },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
+  previewTodayPlan: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof previewTodayPlanInputSchema>,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
   listTimerSessions: (
     authInfo: AuthInfo | undefined,
     input: McpTimerListInput,
@@ -544,6 +549,21 @@ export type McpWriteToolHandlers = {
     authInfo: AuthInfo | undefined,
     input: { date: string; operationId: string },
     context?: ServerContext,
+  ) => Promise<CallToolResult>;
+  applyTodayPlan: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof applyTodayPlanInputSchema>,
+    context?: ServerContext,
+  ) => Promise<CallToolResult>;
+  updateTodayWorkBlockStatus: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof updateTodayWorkBlockStatusInputSchema>,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
+  addTodayMeeting: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof addTodayMeetingInputSchema>,
+    context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   createMoneyObligation: (
     authInfo: AuthInfo | undefined,
@@ -1461,6 +1481,43 @@ const clearCompletedTodayInputSchema = z.object({
   operationId: z.string().uuid(),
 }).strict();
 
+const todayPlanChangeFields = {
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  timezone: z.string().min(1).max(100).optional(),
+  addTaskIds: z.array(uuidSchema).max(100).optional(),
+  removeTaskIds: z.array(uuidSchema).max(100).optional(),
+  blockAssignments: z.array(z.object({
+    taskId: uuidSchema,
+    blockId: uuidSchema.nullable(),
+  }).strict()).max(100).optional(),
+  useSuggestedProposal: z.boolean().optional(),
+};
+
+const previewTodayPlanInputSchema = z.object(todayPlanChangeFields).strict();
+
+const applyTodayPlanInputSchema = z.object({
+  ...todayPlanChangeFields,
+  expectedPlanFingerprint: z.string().min(1).max(128).optional(),
+  operationId: z.string().uuid(),
+}).strict();
+
+const updateTodayWorkBlockStatusInputSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  timezone: z.string().min(1).max(100).optional(),
+  blockId: uuidSchema,
+  status: z.enum(["active", "completed", "skipped"]),
+  operationId: z.string().uuid(),
+}).strict();
+
+const addTodayMeetingInputSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  timezone: z.string().min(1).max(100).optional(),
+  title: z.string().trim().min(1).max(200),
+  startLocalTime: z.string().regex(/^\d{2}:\d{2}$/),
+  endLocalTime: z.string().regex(/^\d{2}:\d{2}$/),
+  operationId: z.string().uuid(),
+}).strict();
+
 const genericWriteOutputSchema = z
   .union([
     z.object({ ok: z.literal(true) }).passthrough(),
@@ -1608,6 +1665,22 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         },
         async (input, ctx) =>
           handlers.getTodayPlan(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_preview_today_plan",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_preview_today_plan",
+        {
+          title: "Preview Today plan changes",
+          description: "Preview proposed Today plan changes (adds, removes, block assignments, conflicts, fingerprint) without writes. Requires today.read. With no explicit changes, derives suggested adds from the operator proposal.",
+          inputSchema: previewTodayPlanInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.previewTodayPlan(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
   {
@@ -2841,6 +2914,54 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         },
         async (input, ctx) =>
           handlers.clearCompletedToday(getAuthInfo(ctx as unknown as ServerContext), input, ctx as unknown as ServerContext),
+      ),
+  },
+  {
+    name: "ega_apply_today_plan",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_apply_today_plan",
+        {
+          title: "Apply Today plan changes",
+          description: "Apply previewed Today plan changes (adds, removes, block assignments). Requires today.update, operationId, and human confirmation via MRTR. Pass expectedPlanFingerprint from preview to fail closed on drift.",
+          inputSchema: applyTodayPlanInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: WRITE_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.applyTodayPlan(getAuthInfo(ctx as unknown as ServerContext), input, ctx as unknown as ServerContext),
+      ),
+  },
+  {
+    name: "ega_update_today_work_block_status",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_update_today_work_block_status",
+        {
+          title: "Update Today work block status",
+          description: "Set a dated work block to active, completed, or skipped. Completing or skipping is rejected while a timer runs on the block. Requires today.update and operationId.",
+          inputSchema: updateTodayWorkBlockStatusInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: WRITE_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.updateTodayWorkBlockStatus(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_add_today_meeting",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_add_today_meeting",
+        {
+          title: "Add Today meeting",
+          description: "Add a meeting block to a Today date with local start/end times. Requires today.update and operationId.",
+          inputSchema: addTodayMeetingInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: WRITE_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.addTodayMeeting(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
 ];
