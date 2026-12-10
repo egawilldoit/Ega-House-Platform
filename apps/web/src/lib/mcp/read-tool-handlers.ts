@@ -23,8 +23,12 @@ import {
   createAuthenticatedActor,
   getTaskReadModel,
   getTodayPlan as getTodayPlanFromApplication,
+  listInboxItems,
   previewTodayPlanChanges,
+  resolveFrictionEvidenceWindow,
 } from "@ega/application";
+import { getFrictionRadarReadModel } from "@ega/application/friction/stale-blocked-signals";
+import { FRICTION_NEGLECTED_GOAL_WINDOW_DAYS } from "@ega/domain/friction";
 import { loadMoneyAnalyticsReport, loadMoneyDrilldownSlice } from "@ega/application/analytics/money-report";
 import { validateCustomDateRange, type MoneyDrilldownQuery, type WorkDrilldownQuery } from "@ega/application/analytics/ports";
 import { loadWorkAnalyticsReport, loadWorkDrilldownSlice } from "@ega/application/analytics/work-report";
@@ -32,12 +36,19 @@ import { SupabaseMoneyAnalyticsRepository } from "@ega/data-access/analytics/mon
 import { SupabaseWorkAnalyticsRepository } from "@ega/data-access/analytics/work-adapter";
 import { isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 import {
+  SupabaseExecutionEvidenceRepository,
+  SupabaseFrictionRepository,
+  SupabaseInboxRepository,
   SupabaseMoneyRepository,
   SupabaseObligationRepository,
   SupabaseTasksRepository,
   SupabaseTimeContextRepository,
   SupabaseTodayReadPort,
 } from "@ega/data-access";
+import {
+  searchMcpWorkspace,
+  type McpWorkspaceSearchInput,
+} from "@/lib/mcp/workspace-search";
 import {
   McpToolAuthorizationError,
   requireMcpPermission,
@@ -106,7 +117,26 @@ export type McpReadToolDependencies = {
     ownerUserId: string,
     query: { cutoff: string },
   ) => Promise<unknown>;
+  searchWorkspace?: typeof searchMcpWorkspace;
+  listQuickNotes?: (
+    client: SupabaseClient<McpDatabase>,
+    ownerUserId: string,
+    input: McpQuickNotesListInput,
+  ) => Promise<unknown>;
+  getWorkspaceHealth?: (
+    client: SupabaseClient<McpDatabase>,
+    ownerUserId: string,
+  ) => Promise<unknown>;
 };
+
+export type McpQuickNotesListInput = {
+  query?: string;
+  status?: "new" | "reviewing" | "converted" | "archived";
+  projectId?: string;
+  limit?: number;
+};
+
+export type { McpWorkspaceSearchInput };
 
 const DEFAULT_DEPENDENCIES: McpReadToolDependencies = {
   createUserClient: () => {
@@ -575,6 +605,137 @@ export function createMcpReadToolHandlers(
           input,
         );
         return resultFromPayload({ ok: true, tasks, count: tasks.length });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async search(
+      authInfo: AuthInfo | undefined,
+      input: McpWorkspaceSearchInput,
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requirePrincipal(authInfo);
+        const scope = input.scope ?? "all";
+        const permissions = principal.permissions;
+        const has = (permission: string) => permissions.includes(permission as never);
+        const allowedKinds = new Set<"tasks" | "projects" | "goals" | "quickNotes">();
+
+        if (scope === "all") {
+          if (!has("tasks.read") && !has("projects.read") && !has("goals.read")) {
+            throw new McpToolAuthorizationError(
+              "PERMISSION_DENIED",
+              "The active EGA grant does not allow tasks.read, projects.read, or goals.read.",
+            );
+          }
+          if (has("tasks.read")) {
+            allowedKinds.add("tasks");
+            allowedKinds.add("quickNotes");
+          }
+          if (has("projects.read")) allowedKinds.add("projects");
+          if (has("goals.read")) allowedKinds.add("goals");
+        } else if (scope === "tasks" || scope === "quick_notes") {
+          requireMcpPermission(authInfo, "tasks.read");
+          allowedKinds.add(scope === "tasks" ? "tasks" : "quickNotes");
+        } else if (scope === "projects") {
+          requireMcpPermission(authInfo, "projects.read");
+          allowedKinds.add("projects");
+        } else {
+          requireMcpPermission(authInfo, "goals.read");
+          allowedKinds.add("goals");
+        }
+
+        const query = (input.query ?? "").trim();
+        if (query.length < 1 || query.length > 120) {
+          throw new McpInvalidArgumentError("query must be between 1 and 120 characters.");
+        }
+        if (
+          input.limitPerKind !== undefined
+          && (!Number.isInteger(input.limitPerKind) || input.limitPerKind < 1 || input.limitPerKind > 25)
+        ) {
+          throw new McpInvalidArgumentError("limitPerKind must be an integer between 1 and 25.");
+        }
+
+        const results = await (dependencies.searchWorkspace ?? searchMcpWorkspace)(
+          createClient(dependencies, authInfo!),
+          principal.ownerUserId,
+          { query, scope, limitPerKind: input.limitPerKind },
+          allowedKinds,
+        );
+        return resultFromPayload({ ok: true, ...results });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async listQuickNotes(
+      authInfo: AuthInfo | undefined,
+      input: McpQuickNotesListInput,
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "tasks.read");
+        const limit = input?.limit ?? 25;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          throw new McpInvalidArgumentError("limit must be an integer between 1 and 100.");
+        }
+        if (input?.query !== undefined && (input.query.trim().length < 1 || input.query.trim().length > 120)) {
+          throw new McpInvalidArgumentError("query must be between 1 and 120 characters.");
+        }
+        const data = await (dependencies.listQuickNotes ?? defaultListQuickNotes)(
+          createClient(dependencies, authInfo!),
+          principal.ownerUserId,
+          input ?? {},
+        );
+        return resultFromPayload({ ok: true, ...((data as Record<string, unknown>) ?? {}) });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async getWorkspaceHealth(
+      authInfo: AuthInfo | undefined,
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "tasks.read");
+        requireMcpPermission(authInfo, "goals.read");
+        requireMcpPermission(authInfo, "timer.read");
+        const client = createClient(dependencies, authInfo!);
+        let data: unknown;
+        if (dependencies.getWorkspaceHealth) {
+          data = await dependencies.getWorkspaceHealth(client, principal.ownerUserId);
+        } else {
+          const actor = createAuthenticatedActor(principal.ownerUserId);
+          const now = dependencies.now?.() ?? new Date();
+          let evidenceWindow: { startIso: string; endIso: string };
+          try {
+            const windowResult = await resolveFrictionEvidenceWindow(
+              actor,
+              new SupabaseTimeContextRepository(client as never),
+              { now },
+            );
+            if (!windowResult.ok) throw new Error(windowResult.errorMessage);
+            evidenceWindow = { startIso: windowResult.data.startIso, endIso: windowResult.data.endIso };
+          } catch {
+            const start = new Date(now.getTime() - FRICTION_NEGLECTED_GOAL_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+            evidenceWindow = { startIso: start.toISOString(), endIso: now.toISOString() };
+          }
+          const result = await getFrictionRadarReadModel(
+            actor,
+            new SupabaseFrictionRepository(client as never),
+            {
+              now,
+              evidence: {
+                window: evidenceWindow,
+                repository: new SupabaseExecutionEvidenceRepository(client as never),
+                includeOpenSessions: false,
+                nowIso: now.toISOString(),
+              },
+            },
+          );
+          if (!result.ok) throw new Error("Failed to load EGA workspace health.");
+          data = result.data;
+        }
+        return resultFromPayload({ ok: true, ...((data as Record<string, unknown>) ?? {}) });
       } catch (error) {
         return errorResult(error);
       }
@@ -1334,4 +1495,41 @@ async function defaultMoneyObligationsSummary(
     summary: result.data,
     note: "Totals cover complete occurrences at the inclusive cutoff; waived and cancelled hold zero reserve.",
   };
+}
+
+const QUICK_NOTE_STATUS_MAP = {
+  new: "inbox",
+  reviewing: "reviewing",
+  converted: "converted",
+  archived: "archived",
+} as const;
+
+/**
+ * Saved Quick Notes are canonical inbox items (`idea_notes`) read through
+ * `@ega/application` + `@ega/data-access`, always owner-scoped. Unsaved
+ * browser-local drafts are not in this table and stay in the browser until
+ * the owner saves them.
+ */
+export async function defaultListQuickNotes(
+  client: SupabaseClient<McpDatabase>,
+  ownerUserId: string,
+  input: McpQuickNotesListInput,
+) {
+  const limit = input.limit ?? 25;
+  const status = input.status ? QUICK_NOTE_STATUS_MAP[input.status] : undefined;
+  const result = await listInboxItems(
+    createAuthenticatedActor(ownerUserId),
+    new SupabaseInboxRepository(client as never),
+    {
+      view: status ? "all" : "active",
+      ...(status ? { status: status as never } : {}),
+      ...(input.query?.trim() ? { search: input.query.trim() } : {}),
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+    },
+  );
+  if (!result.ok) {
+    throw new Error("Failed to load EGA quick notes.");
+  }
+  const quickNotes = result.data.slice(0, limit);
+  return { quickNotes, count: quickNotes.length };
 }

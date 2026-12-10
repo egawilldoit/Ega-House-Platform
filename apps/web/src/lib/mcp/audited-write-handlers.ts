@@ -185,6 +185,7 @@ const HANDLER_TOOL_NAMES: Readonly<Record<keyof McpWriteToolHandlers, string>> =
   applyTodayPlan: "ega_apply_today_plan",
   updateTodayWorkBlockStatus: "ega_update_today_work_block_status",
   addTodayMeeting: "ega_add_today_meeting",
+  captureQuickNote: "ega_capture_quick_note",
 };
 
 type WriteHandlerMethod = (authInfo: AuthInfo | undefined, input: never, context?: unknown) => Promise<CallToolResult>;

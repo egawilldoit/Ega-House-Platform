@@ -99,12 +99,18 @@ export class SupabaseInboxRepository implements InboxRepository {
       .eq("owner_user_id", actor.userId);
 
     const view = query.view ?? "active";
-    if (view === "archived") {
-      request = request.eq("status", "archived");
-    } else if (view === "all") {
-      request = request.in("status", [...ALL_VISIBLE_INBOX_STATUSES]);
-    } else {
-      request = request.in("status", [...ACTIVE_INBOX_STATUSES]);
+    // An explicit status filter wins over the view's status set: callers that
+    // ask for one exact status (e.g. MCP Quick Notes filtered by "converted")
+    // must not be intersected away by the default active/all view semantics.
+    // The eq("status", ...) filter below applies the exact predicate.
+    if (!query.status) {
+      if (view === "archived") {
+        request = request.eq("status", "archived");
+      } else if (view === "all") {
+        request = request.in("status", [...ALL_VISIBLE_INBOX_STATUSES]);
+      } else {
+        request = request.in("status", [...ACTIVE_INBOX_STATUSES]);
+      }
     }
 
     if (query.search) {

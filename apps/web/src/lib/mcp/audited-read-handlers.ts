@@ -257,6 +257,9 @@ export function createAuditedMcpReadHandlers(
     },
 
     getWeeklyReview(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["getWeeklyReview"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_get_weekly_review", authInfo, context, () => handlers.getWeeklyReview(authInfo, input)); },
+    search(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["search"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_search", authInfo, context, () => handlers.search(authInfo, input)); },
+    listQuickNotes(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["listQuickNotes"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_list_quick_notes", authInfo, context, () => handlers.listQuickNotes(authInfo, input)); },
+    getWorkspaceHealth(authInfo: AuthInfo | undefined, context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_get_workspace_health", authInfo, context, () => handlers.getWorkspaceHealth(authInfo)); },
     analyticsWork(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["analyticsWork"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_analytics_work", authInfo, context, () => handlers.analyticsWork(authInfo, input)); },
     analyticsMoney(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["analyticsMoney"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_analytics_money", authInfo, context, () => handlers.analyticsMoney(authInfo, input)); },
     getCalendarSyncStatus(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["getCalendarSyncStatus"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_get_calendar_sync_status", authInfo, context, () => handlers.getCalendarSyncStatus(authInfo, input)); },

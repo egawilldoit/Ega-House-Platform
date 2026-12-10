@@ -154,6 +154,17 @@ test("inbox list all view includes archived but not converted", async () => {
   assert.equal(values.includes("converted"), false);
 });
 
+test("inbox list explicit status filter wins over the all view (converted reachable)", async () => {
+  const fake = new FakeSupabase();
+  fake.push("idea_notes", { data: [], error: null });
+
+  const result = await repository(fake).listInboxItems(ACTOR, { view: "all", status: "converted" as never });
+  assert.equal(result.ok, true);
+  const inStep = fake.calls[0].steps.find((s) => s.method === "in" && s.args[0] === "status");
+  assert.equal(inStep, undefined);
+  assert.ok(fake.calls[0].steps.some((s) => s.method === "eq" && s.args[0] === "status" && s.args[1] === "converted"));
+});
+
 test("inbox list filters by type status project priority tag and search with owner scoping", async () => {
   const fake = new FakeSupabase();
   fake.push("idea_notes", { data: [inboxRow()], error: null });

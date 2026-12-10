@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { excludeArchivedAncestry, loadArchivedAncestorScope } from "@ega/data-access";
+
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 
 export type McpProject = {
@@ -60,7 +62,23 @@ export type McpTaskFilters = {
   priority?: string;
   includeArchived?: boolean;
   limit?: number;
+  /** Case-insensitive title search (trimmed, 1..120 chars; wildcards escaped). */
+  query?: string;
+  /**
+   * Active unplanned/unscheduled backlog: not archived, `todo` unless an
+   * explicit status was passed, no planned date, no scheduled start, and no
+   * archived project/goal ancestry.
+   */
+  backlogOnly?: boolean;
+  /** false -> planned_for_date IS NULL; true -> planned_for_date IS NOT NULL. */
+  planned?: boolean;
+  /** false -> due_date IS NULL; true -> due_date IS NOT NULL. */
+  hasDueDate?: boolean;
 };
+
+export function escapeMcpSearchPattern(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -242,8 +260,25 @@ export async function listMcpTasks(
   if (filters.projectId) query = query.eq("project_id", filters.projectId);
   if (filters.goalId) query = query.eq("goal_id", filters.goalId);
   if (filters.status) query = query.eq("status", filters.status);
+  else if (filters.backlogOnly) query = query.eq("status", "todo");
   if (filters.priority) query = query.eq("priority", filters.priority);
-  if (!filters.includeArchived) query = query.is("archived_at", null);
+  if (filters.backlogOnly || !filters.includeArchived) query = query.is("archived_at", null);
+
+  const trimmedQuery = filters.query?.trim();
+  if (trimmedQuery) {
+    query = query.ilike("title", `%${escapeMcpSearchPattern(trimmedQuery)}%`);
+  }
+
+  if (filters.backlogOnly) {
+    query = query.is("planned_for_date", null).is("scheduled_start_at", null);
+    const ancestorScope = await loadArchivedAncestorScope(client as never, ownerUserId);
+    if (!ancestorScope.ok) throw new Error("Failed to load EGA tasks.");
+    query = excludeArchivedAncestry(query as never, ancestorScope.value) as typeof query;
+  }
+  if (filters.planned === false) query = query.is("planned_for_date", null);
+  else if (filters.planned === true) query = query.not("planned_for_date", "is", null);
+  if (filters.hasDueDate === false) query = query.is("due_date", null);
+  else if (filters.hasDueDate === true) query = query.not("due_date", "is", null);
 
   const { data, error } = await query
     .order("updated_at", { ascending: false })

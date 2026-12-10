@@ -1,4 +1,4 @@
-import type { McpAnalyticsMoneyInput, McpAnalyticsWorkInput } from "./read-tool-handlers";
+import type { McpAnalyticsMoneyInput, McpAnalyticsWorkInput, McpQuickNotesListInput, McpWorkspaceSearchInput } from "./read-tool-handlers";
 import type { WeeklyReviewInput } from "./weekly-review";
 import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import type { CalendarStatusQuery, PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
@@ -56,6 +56,20 @@ export type McpReadToolHandlers = {
   listTasks: (
     authInfo: AuthInfo | undefined,
     input: McpTaskFilters,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
+  search: (
+    authInfo: AuthInfo | undefined,
+    input: McpWorkspaceSearchInput,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
+  listQuickNotes: (
+    authInfo: AuthInfo | undefined,
+    input: McpQuickNotesListInput,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
+  getWorkspaceHealth: (
+    authInfo: AuthInfo | undefined,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   getCalendarSyncStatus: (authInfo: AuthInfo | undefined, input: CalendarStatusQuery, context?: McpProtocolContext) => Promise<CallToolResult>;
@@ -694,6 +708,11 @@ export type McpWriteToolHandlers = {
     input: { obligationId: string; version: number; operationId: string },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
+  captureQuickNote: (
+    authInfo: AuthInfo | undefined,
+    input: McpCaptureQuickNoteInput,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
 };
 
 const READ_ONLY_ANNOTATIONS = {
@@ -783,7 +802,40 @@ const tasksInputSchema = z.object({
   priority: z.enum(TASK_PRIORITY_VALUES).optional(),
   includeArchived: z.boolean().default(false),
   limit: limitSchema,
+  query: z.string().trim().min(1).max(120).optional(),
+  backlogOnly: z.boolean().optional(),
+  planned: z.boolean().optional(),
+  hasDueDate: z.boolean().optional(),
 }).strict();
+
+const workspaceSearchInputSchema = z.object({
+  query: z.string().trim().min(1).max(120),
+  scope: z.enum(["all", "tasks", "projects", "goals", "quick_notes"]).default("all"),
+  limitPerKind: z.number().int().min(1).max(25).default(10),
+}).strict();
+
+export type McpWorkspaceSearchToolInput = z.output<typeof workspaceSearchInputSchema>;
+
+const quickNotesListInputSchema = z.object({
+  query: z.string().trim().min(1).max(120).optional(),
+  status: z.enum(["new", "reviewing", "converted", "archived"]).optional(),
+  projectId: uuidSchema.optional(),
+  limit: limitSchema,
+}).strict();
+
+const workspaceHealthInputSchema = z.object({}).strict();
+
+const captureQuickNoteInputSchema = z.object({
+  title: z.string().trim().min(1).max(240),
+  body: z.string().max(8000).nullable().optional(),
+  type: z.string().optional(),
+  projectId: uuidSchema.nullable().optional(),
+  priority: z.string().optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+  operationId: uuidSchema,
+}).strict();
+
+export type McpCaptureQuickNoteInput = z.output<typeof captureQuickNoteInputSchema>;
 
 const todayPlanInputSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -1699,13 +1751,64 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         {
           title: "List EGA House tasks",
           description:
-            "List tasks owned by the authenticated EGA House user with optional project, goal, status, priority, and archive filters.",
+            "List tasks owned by the authenticated EGA House user with optional project, goal, status, priority, archive, title-search (query), backlog (backlogOnly: active unplanned/unscheduled todo tasks outside archived ancestry), planned, and hasDueDate filters.",
           inputSchema: tasksInputSchema,
           outputSchema: tasksOutputSchema,
           annotations: READ_ONLY_ANNOTATIONS,
         },
         async (input, ctx) =>
           handlers.listTasks(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_search",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_search",
+        {
+          title: "Search EGA House workspace",
+          description:
+            "Search active workspace task titles, project names, goal titles and saved Quick Notes by title text. Archived items and items under archived projects/goals are excluded. Scope tasks/quick_notes requires tasks.read, projects requires projects.read, goals requires goals.read; scope all requires at least one of those reads and only returns kinds the grant permits.",
+          inputSchema: workspaceSearchInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.search(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_list_quick_notes",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_list_quick_notes",
+        {
+          title: "List saved Quick Notes",
+          description:
+            "List saved Quick Notes / Backlog items (idea_notes) owned by the authenticated user, optionally filtered by title/body search, status, or project. Unsaved browser-local drafts are not returned; they stay in the browser until saved. Requires tasks.read.",
+          inputSchema: quickNotesListInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.listQuickNotes(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_get_workspace_health",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_get_workspace_health",
+        {
+          title: "Get workspace health (Friction Radar)",
+          description:
+            "Get Friction Radar workspace health: stale/blocked tasks and goals, estimate accuracy, context switching, neglected goals and workload imbalance over the canonical evidence window. Requires tasks.read AND goals.read AND timer.read. Never includes Money data.",
+          inputSchema: workspaceHealthInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (_input, ctx) =>
+          handlers.getWorkspaceHealth(getAuthInfo(ctx as unknown as ServerContext), getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
   {
@@ -3035,6 +3138,23 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         },
         async (input, ctx) =>
           handlers.addTodayMeeting(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
+  {
+    name: "ega_capture_quick_note",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_capture_quick_note",
+        {
+          title: "Capture a Quick Note",
+          description:
+            "Save a Quick Note as an owned inbox/backlog item (idea_notes) so it survives outside the browser. Requires tasks.create, writes enabled, and an operationId; retrying the same operationId with the same arguments replays the original saved note.",
+          inputSchema: captureQuickNoteInputSchema,
+          outputSchema: genericWriteOutputSchema,
+          annotations: WRITE_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.captureQuickNote(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
 ];
