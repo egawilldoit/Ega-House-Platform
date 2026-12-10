@@ -177,6 +177,8 @@ const HANDLER_TOOL_NAMES: Readonly<Record<keyof McpWriteToolHandlers, string>> =
   updateTodayTaskStatus: "ega_update_today_task_status",
   startTimer: "ega_start_timer",
   stopTimer: "ega_stop_timer",
+  logTimerSession: "ega_log_timer_session",
+  updateTimerSession: "ega_update_timer_session",
   clearCompletedToday: "ega_clear_completed_today",
 };
 

@@ -286,6 +286,16 @@ export type McpWriteToolHandlers = {
     input: { taskId: string; status: string; blockedReason?: string | null; operationId: string },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
+  logTimerSession: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof logTimerSessionInputSchema>,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
+  updateTimerSession: (
+    authInfo: AuthInfo | undefined,
+    input: z.infer<typeof updateTimerSessionInputSchema>,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
   startTimer: (
     authInfo: AuthInfo | undefined,
     input: z.infer<typeof startTimerInputSchema>,
@@ -519,7 +529,7 @@ export type McpWriteToolHandlers = {
   ) => Promise<CallToolResult>;
   stopTimer: (
     authInfo: AuthInfo | undefined,
-    input: { sessionId: string; operationId: string },
+    input: z.infer<typeof stopTimerInputSchema>,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   clearCompletedToday: (
@@ -1121,6 +1131,23 @@ const setTodayBlockAssignmentInputSchema = z.object({
   operationId: z.string().uuid(),
 }).strict();
 
+const logTimerSessionInputSchema = z.object({
+  taskId: uuidSchema,
+  startedAt: z.string().datetime({ offset: true }),
+  endedAt: z.string().datetime({ offset: true }),
+  timezone: z.string().optional(),
+  handoffNote: z.string().max(1000).nullable().optional(),
+  operationId: z.string().uuid(),
+}).strict();
+
+const updateTimerSessionInputSchema = z.object({
+  sessionId: uuidSchema,
+  startedAt: z.string().datetime({ offset: true }),
+  endedAt: z.string().datetime({ offset: true }),
+  handoffNote: z.string().max(1000).nullable().optional(),
+  operationId: z.string().uuid(),
+}).strict();
+
 const startTimerInputSchema = z.object({
   taskId: uuidSchema,
   workBlockId: uuidSchema.optional(),
@@ -1394,6 +1421,7 @@ const moneyObligationReadOutputSchema = z.object({
 
 const stopTimerInputSchema = z.object({
   sessionId: uuidSchema,
+  handoffNote: z.string().max(1000).nullable().optional(),
   operationId: z.string().uuid(),
 }).strict();
 
@@ -2678,6 +2706,26 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         async (input, ctx) =>
           handlers.undoMoneyObligationPayment(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
+  },
+  {
+    name: "ega_log_timer_session",
+    register: (server, handlers) => server.registerTool("ega_log_timer_session", {
+      title: "Log past timer session",
+      description: "Log actual hours worked as completed task_sessions, split at owner-local midnight. Never changes planned blocks or task schedules. Requires timer.create.",
+      inputSchema: logTimerSessionInputSchema,
+      outputSchema: genericWriteOutputSchema,
+      annotations: WRITE_ANNOTATIONS,
+    }, async (input, ctx) => handlers.logTimerSession(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))),
+  },
+  {
+    name: "ega_update_timer_session",
+    register: (server, handlers) => server.registerTool("ega_update_timer_session", {
+      title: "Correct timer session",
+      description: "Correct start/end times of a completed task_sessions row without changing planned blocks or task schedules. Requires timer.update.",
+      inputSchema: updateTimerSessionInputSchema,
+      outputSchema: genericWriteOutputSchema,
+      annotations: WRITE_ANNOTATIONS,
+    }, async (input, ctx) => handlers.updateTimerSession(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))),
   },
   {
     name: "ega_start_timer",

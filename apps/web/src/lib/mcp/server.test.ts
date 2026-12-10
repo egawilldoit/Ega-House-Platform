@@ -438,3 +438,21 @@ it("validates full timer history output through the real MCP SDK", async () => {
   expect(body).toContain('"handoffNote":"Continue here"');
   expect(body).not.toContain('"isError":true');
 });
+
+it("timing tools require offset timestamps and operation ids and exclude planning inputs", () => {
+  const fake = createFakeServer();
+  registerMcpWriteTools(fake.server, {} as McpWriteToolHandlers);
+  for (const [name, idKey] of [["ega_log_timer_session", "taskId"], ["ega_update_timer_session", "sessionId"]]) {
+    const registration = fake.registrations.find(item => item.name === name)!;
+    const schema = getInputSchema(registration);
+    const args = { [idKey]: "550e8400-e29b-41d4-a716-446655440000", startedAt: "2026-08-26T12:00:00Z", endedAt: "2026-08-26T13:00:00+00:00", operationId: "650e8400-e29b-41d4-a716-446655440000" };
+    expect(schema.safeParse(args).success).toBe(true);
+    expect(schema.safeParse({ ...args, operationId: undefined }).success).toBe(false);
+    expect(schema.safeParse({ ...args, startedAt: "2026-08-26T12:00:00" }).success).toBe(false);
+    expect(schema.safeParse({ ...args, durationSeconds: 99999 }).success).toBe(false);
+    expect(schema.safeParse({ ...args, scheduled_start_at: args.startedAt }).success).toBe(false);
+    expect(filterToolsByPermissions([name === "ega_log_timer_session" ? "timer.create" : "timer.update"], true)).toContain(name);
+    expect(filterToolsByPermissions(["timer.read"], true)).not.toContain(name);
+    expect(filterToolsByPermissions(["timer.create", "timer.update"], false)).not.toContain(name);
+  }
+});

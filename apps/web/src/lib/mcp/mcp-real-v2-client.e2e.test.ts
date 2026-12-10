@@ -292,15 +292,56 @@ describe("MCP v2 real client E2E over the production route", () => {
 
       const stopped = await client.callTool({
         name: "ega_stop_timer",
-        arguments: { sessionId, operationId: randomUUID() },
+        arguments: { sessionId, handoffNote: " Resume here ", operationId: randomUUID() },
       });
       expect(stopped.structuredContent).toMatchObject({ ok: true });
       const sessions = runtime.store.tables.get("task_sessions") ?? [];
       expect(sessions[0]?.ended_at).not.toBeNull();
+      expect(sessions[0]?.handoff_note).toBe("Resume here");
       expect(sessions[0]?.duration_seconds).toBeGreaterThanOrEqual(0);
     } finally {
       await close();
     }
+  });
+
+  it("logs and corrects actual sessions with receipt replay while preserving all planning state", async () => {
+    const owner = OWNER_USER_IDS.workspaceManager;
+    const task = runtime.store.seed("tasks", { owner_user_id: owner, title: "Retroactive work", status: "review",
+      scheduled_start_at: "2026-08-28T10:00:00Z", scheduled_end_at: "2026-08-28T11:00:00Z" });
+    runtime.store.seed("task_sessions", { owner_user_id: owner, task_id: task.id, started_at: "2026-08-28T12:00:00Z", ended_at: null });
+    const block = runtime.store.seed("daily_work_blocks", { owner_user_id: owner, starts_at: "10:00", ends_at: "11:00" });
+    runtime.store.seed("daily_work_block_tasks", { owner_user_id: owner, block_id: block.id, task_id: task.id });
+    runtime.store.seed("routine_blocks", { owner_user_id: owner, title: "Planned focus" });
+    const planningTables = ["tasks", "daily_work_blocks", "daily_work_block_tasks", "routine_blocks"];
+    const before = planningTables.map(table => structuredClone(runtime.store.tables.get(table)));
+    const { client, close } = await connectEgaMcpClient(runtime.runtime, "wm-token");
+    try {
+      const args = { taskId: task.id, startedAt: "2026-08-26T23:30:00Z", endedAt: "2026-08-27T00:30:00Z",
+        timezone: "UTC", handoffNote: " next step ", operationId: randomUUID() };
+      const logged = await client.callTool({ name: "ega_log_timer_session", arguments: args });
+      expect(logged.structuredContent).toMatchObject({ ok: true, session: { durationSeconds: 1800, handoffNote: "next step" } });
+      const replay = await client.callTool({ name: "ega_log_timer_session", arguments: args });
+      expect(replay.structuredContent).toEqual(logged.structuredContent);
+      const rows = runtime.store.tables.get("task_sessions") ?? [];
+      expect(rows).toHaveLength(3);
+      expect(rows.filter(row => row.mcp_operation_id === args.operationId)).toHaveLength(1);
+      const id = (logged.structuredContent as { session: { id: string } }).session.id;
+      const updateArgs = { sessionId: id, startedAt: "2026-08-26T23:00:00Z", endedAt: "2026-08-26T23:45:00Z", handoffNote: " corrected ", operationId: randomUUID() };
+      const updated = await client.callTool({ name: "ega_update_timer_session", arguments: updateArgs });
+      expect(updated.structuredContent).toMatchObject({ ok: true, session: { id, durationSeconds: 2700, handoffNote: "corrected" } });
+      const updateReplay = await client.callTool({ name: "ega_update_timer_session", arguments: updateArgs });
+      expect(updateReplay.structuredContent).toEqual(updated.structuredContent);
+      expect(rows.find(row => row.id === id)).toMatchObject({ duration_seconds: 2700, handoff_note: "corrected" });
+      expect(rows[0].ended_at).toBeNull();
+      expect(planningTables.map(table => runtime.store.tables.get(table))).toEqual(before);
+      expect(runtime.store.mutations.filter(mutation => planningTables.includes(mutation.table))).toEqual([]);
+    } finally { await close(); }
+    const readOnly = await connectEgaMcpClient(runtime.runtime, "ro-token");
+    try {
+      for (const name of ["ega_log_timer_session", "ega_update_timer_session"]) {
+        await expect(readOnly.client.callTool({ name, arguments: { operationId: randomUUID() } })).rejects.toThrow(/not found/i);
+      }
+    } finally { await readOnly.close(); }
   });
 
   it("MRTR accept: input_required → elicitation → retry echoes requestState → single mutation", async () => {

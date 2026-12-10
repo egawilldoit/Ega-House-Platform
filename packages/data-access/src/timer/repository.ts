@@ -2,7 +2,8 @@ import type {
   AuthenticatedActor,
   RepositoryResult,
   TimerSessionRecord,
-  TimerSessionRepository,
+  TimerSessionTimingRepository,
+  CompletedSessionTiming,
   StartableTask,
   TimerSessionFilters,
   TimerSessionHistoryRepository,
@@ -18,7 +19,7 @@ import {
 
 type Row = Record<string, unknown>;
 
-const SESSION_SELECT = "id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id";
+const SESSION_SELECT = "id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id, handoff_note";
 
 function asRow(value: unknown): Row {
   return (value ?? {}) as Row;
@@ -33,11 +34,12 @@ function mapSession(row: Row): TimerSessionRecord {
     endedAt: row.ended_at === null || row.ended_at === undefined ? null : String(row.ended_at),
     durationSeconds: typeof row.duration_seconds === "number" ? row.duration_seconds : null,
     taskTitle: tasks?.title ?? null,
+    handoffNote: typeof row.handoff_note === "string" ? row.handoff_note : null,
     ...(typeof row.work_block_id === "string" ? { workBlockId: row.work_block_id } : {}),
   };
 }
 
-export class SupabaseTimerSessionRepository implements TimerSessionRepository, TimerSessionHistoryRepository {
+export class SupabaseTimerSessionRepository implements TimerSessionTimingRepository, TimerSessionHistoryRepository {
   constructor(private readonly supabase: SupabaseClient) {}
 
   async listOpenSessions(actor: AuthenticatedActor): Promise<RepositoryResult<TimerSessionRecord[]>> {
@@ -117,7 +119,7 @@ export class SupabaseTimerSessionRepository implements TimerSessionRepository, T
 
   async getStartableTask(
     actor: AuthenticatedActor,
-    input: Readonly<{ taskId: string }>,
+    input: Readonly<{ taskId: string; allowReview?: boolean }>,
   ): Promise<RepositoryResult<StartableTask | null>> {
     const result = await this.supabase
       .from("tasks")
@@ -142,11 +144,60 @@ export class SupabaseTimerSessionRepository implements TimerSessionRepository, T
     if (isTaskCanceledStatus(status)) {
       return { ok: true, value: { eligible: false, reason: "Canceled tasks cannot start a timer.", taskTitle: title } };
     }
-    if (status === "review") {
+    if (status === "review" && !input.allowReview) {
       return { ok: true, value: { eligible: false, reason: "Move this task to In progress before starting a timer.", taskTitle: title } };
     }
 
     return { ok: true, value: { eligible: true, reason: null, taskTitle: title } };
+  }
+
+  async getLoggableTask(actor: AuthenticatedActor, input: Readonly<{ taskId: string }>) {
+    return this.getStartableTask(actor, { ...input, allowReview: true });
+  }
+
+  async insertCompletedSessions(
+    actor: AuthenticatedActor,
+    input: Readonly<{ taskId: string; segments: readonly CompletedSessionTiming[]; mcpOperationId?: string; mcpClientId?: string }>,
+  ): Promise<RepositoryResult<TimerSessionRecord>> {
+    const identity = mcpOperationIdentity(input);
+    const rows = input.segments.map((segment, index) => ({
+      owner_user_id: actor.userId,
+      task_id: input.taskId,
+      started_at: segment.startedAtIso,
+      ended_at: segment.endedAtIso,
+      duration_seconds: segment.durationSeconds,
+      handoff_note: segment.handoffNote ?? null,
+      ...(index === 0 && identity ? { mcp_operation_id: identity.mcpOperationId, mcp_client_id: identity.mcpClientId } : {}),
+    }));
+    // One statement makes the multi-day insert atomic, including the operation fence.
+    const result = await this.supabase.from("task_sessions").insert(rows).select(SESSION_SELECT);
+    if (result.error) {
+      if (identity && isSupabaseUniqueConstraintViolation(result.error, "task_sessions_mcp_operation_unique")) {
+        const replay = await this.findSessionByOperation(actor, identity);
+        if (!replay.ok) return replay;
+        if (replay.value) return { ok: true, value: replay.value };
+      }
+      return { ok: false, error: sanitizeSupabaseError(result.error) };
+    }
+    const first = (result.data as Row[] | null)?.[0];
+    if (!first) return { ok: false, error: { code: "unknown" } };
+    return { ok: true, value: mapSession(first) };
+  }
+
+  async updateCompletedSession(
+    actor: AuthenticatedActor,
+    input: CompletedSessionTiming & Readonly<{ sessionId: string; updatedAtIso: string }>,
+  ): Promise<RepositoryResult<TimerSessionRecord | null>> {
+    const result = await this.supabase.from("task_sessions").update({
+      started_at: input.startedAtIso,
+      ended_at: input.endedAtIso,
+      duration_seconds: input.durationSeconds,
+      updated_at: input.updatedAtIso,
+      ...(input.handoffNote !== undefined ? { handoff_note: input.handoffNote } : {}),
+    }).eq("id", input.sessionId).eq("owner_user_id", actor.userId)
+      .not("ended_at", "is", null).select(SESSION_SELECT).maybeSingle();
+    if (result.error) return { ok: false, error: sanitizeSupabaseError(result.error) };
+    return { ok: true, value: result.data ? mapSession(asRow(result.data)) : null };
   }
 
   async findSessionByOperation(
@@ -248,13 +299,14 @@ export class SupabaseTimerSessionRepository implements TimerSessionRepository, T
 
   async finalizeOpenSession(
     actor: AuthenticatedActor,
-    input: Readonly<{ sessionId: string; endedAtIso: string; durationSeconds: number }>,
+    input: Readonly<{ sessionId: string; endedAtIso: string; durationSeconds: number; handoffNote?: string | null }>,
   ): Promise<RepositoryResult<boolean>> {
     const result = await this.supabase
       .from("task_sessions")
       .update({
         ended_at: input.endedAtIso,
         duration_seconds: input.durationSeconds,
+        ...(input.handoffNote !== undefined ? { handoff_note: input.handoffNote } : {}),
         updated_at: input.endedAtIso,
       })
       .eq("id", input.sessionId)

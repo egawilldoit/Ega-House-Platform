@@ -645,6 +645,8 @@ export function buildApplicationModuleMock(): Record<string, unknown> {
     updateTodayTaskStatus: notReachedService("updateTodayTaskStatus"),
     clearCompletedToday: clearCompletedTodayInApplication,
 
+    logPastTaskSession: notReachedService("logPastTaskSession"),
+    updateTaskSessionTiming: notReachedService("updateTaskSessionTiming"),
     startTaskSession: startTaskSessionInApplication,
     stopTaskSession: stopTaskSessionInApplication,
   };
@@ -882,6 +884,39 @@ export class FakeSupabaseTimerSessionRepository {
     return { ok: true as const, value: task ? { eligible: true, reason: null, taskTitle: task.title as string } : null };
   }
 
+  async getLoggableTask(actor: { userId: string }, input: { taskId: string }) {
+    return this.getStartableTask(actor, input);
+  }
+
+  async insertCompletedSessions(actor: { userId: string }, input: {
+    taskId: string; segments: readonly import("@ega/application").CompletedSessionTiming[];
+    mcpOperationId?: string; mcpClientId?: string;
+  }) {
+    const store = requireCurrentE2eStore();
+    const replay = input.mcpOperationId && input.mcpClientId ? await this.findSessionByOperation(actor, {
+      mcpOperationId: input.mcpOperationId, mcpClientId: input.mcpClientId,
+    }) : null;
+    if (replay?.value) return replay;
+    const rows = input.segments.map((segment, index) => store.seed("task_sessions", {
+      owner_user_id: actor.userId, task_id: input.taskId,
+      started_at: segment.startedAtIso, ended_at: segment.endedAtIso,
+      duration_seconds: segment.durationSeconds, handoff_note: segment.handoffNote ?? null,
+      ...(index === 0 ? { mcp_operation_id: input.mcpOperationId, mcp_client_id: input.mcpClientId } : {}),
+    }));
+    store.mutations.push({ table: "task_sessions", op: "insert", rowIds: rows.map(row => row.id) });
+    return { ok: true as const, value: timerRecord(rows[0]) };
+  }
+
+  async updateCompletedSession(actor: { userId: string }, input: import("@ega/application").CompletedSessionTiming & { sessionId: string }) {
+    const store = requireCurrentE2eStore();
+    const row = (store.tables.get("task_sessions") ?? []).find(candidate => candidate.id === input.sessionId && candidate.owner_user_id === actor.userId && candidate.ended_at != null);
+    if (!row) return { ok: true as const, value: null };
+    Object.assign(row, { started_at: input.startedAtIso, ended_at: input.endedAtIso, duration_seconds: input.durationSeconds,
+      ...(input.handoffNote !== undefined ? { handoff_note: input.handoffNote } : {}), });
+    store.mutations.push({ table: "task_sessions", op: "update", rowIds: [row.id] });
+    return { ok: true as const, value: timerRecord(row) };
+  }
+
   async findSessionByOperation(
     actor: { userId: string },
     input: { mcpOperationId: string; mcpClientId: string },
@@ -936,13 +971,14 @@ export class FakeSupabaseTimerSessionRepository {
     return { ok: true as const, value: timerRecord(row) };
   }
 
-  async finalizeOpenSession(actor: { userId: string }, input: { sessionId: string; endedAtIso: string; durationSeconds: number }) {
+  async finalizeOpenSession(actor: { userId: string }, input: { sessionId: string; endedAtIso: string; durationSeconds: number; handoffNote?: string | null }) {
     const row = (requireCurrentE2eStore().tables.get("task_sessions") ?? []).find(
       (candidate) => candidate.owner_user_id === actor.userId && candidate.id === input.sessionId && candidate.ended_at == null,
     );
     if (!row) return { ok: true as const, value: false };
     row.ended_at = input.endedAtIso;
     row.duration_seconds = input.durationSeconds;
+    if (input.handoffNote !== undefined) row.handoff_note = input.handoffNote;
     return { ok: true as const, value: true };
   }
 }

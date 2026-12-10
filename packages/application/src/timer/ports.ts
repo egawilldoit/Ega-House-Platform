@@ -48,7 +48,7 @@ export interface TimerSessionRepository {
   ): Promise<RepositoryResult<TimerSessionRecord>>;
   finalizeOpenSession(
     actor: AuthenticatedActor,
-    input: Readonly<{ sessionId: string; endedAtIso: string; durationSeconds: number }>,
+    input: Readonly<{ sessionId: string; endedAtIso: string; durationSeconds: number; handoffNote?: string | null }>,
   ): Promise<RepositoryResult<boolean>>;
 }
 
@@ -63,4 +63,26 @@ export type TimerSessionFilters = Readonly<{
 
 export interface TimerSessionHistoryRepository {
   listSessions(actor: AuthenticatedActor, input: TimerSessionFilters): Promise<RepositoryResult<TimerSessionRecord[]>>;
+}
+
+export type CompletedSessionTiming = Readonly<{
+  startedAtIso: string;
+  endedAtIso: string;
+  durationSeconds: number;
+  handoffNote?: string | null;
+}>;
+
+export interface TimerSessionTimingRepository extends TimerSessionRepository {
+  getLoggableTask(actor: AuthenticatedActor, input: Readonly<{ taskId: string }>): Promise<RepositoryResult<StartableTask | null>>;
+  /** Insert all day segments in one atomic statement; return the first row for replay. */
+  insertCompletedSessions(actor: AuthenticatedActor, input: Readonly<{
+    taskId: string;
+    segments: readonly CompletedSessionTiming[];
+    mcpOperationId?: string;
+    mcpClientId?: string;
+  }>): Promise<RepositoryResult<TimerSessionRecord>>;
+  updateCompletedSession(actor: AuthenticatedActor, input: CompletedSessionTiming & Readonly<{
+    sessionId: string;
+    updatedAtIso: string;
+  }>): Promise<RepositoryResult<TimerSessionRecord | null>>;
 }
