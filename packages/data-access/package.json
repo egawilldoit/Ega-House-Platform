@@ -31,7 +31,8 @@
     "./notifications/email-provider": "./src/notifications/email-provider.ts",
     "./fcm": "./src/notifications/fcm-provider.ts",
     "./calendar/repository": "./src/calendar/repository.ts",
-    "./calendar/google-calendar-provider": "./src/calendar/google-calendar-provider.ts"
+    "./calendar/google-calendar-provider": "./src/calendar/google-calendar-provider.ts",
+    "./calendar/task-status": "./src/calendar/task-status-repository.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

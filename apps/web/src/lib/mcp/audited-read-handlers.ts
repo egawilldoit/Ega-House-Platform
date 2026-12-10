@@ -256,6 +256,8 @@ export function createAuditedMcpReadHandlers(
       );
     },
 
+    getCalendarSyncStatus(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["getCalendarSyncStatus"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_get_calendar_sync_status", authInfo, context, () => handlers.getCalendarSyncStatus(authInfo, input)); },
+    previewTaskReschedule(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["previewTaskReschedule"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_preview_task_reschedule", authInfo, context, () => handlers.previewTaskReschedule(authInfo, input)); },
     getTask(
       authInfo: AuthInfo | undefined,
       input: Parameters<BaseReadHandlers["getTask"]>[1],

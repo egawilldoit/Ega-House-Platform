@@ -152,6 +152,7 @@ export async function updateTask(
     estimateMinutes?: unknown;
     projectId?: unknown;
     goalId?: unknown;
+    schedule?: Parameters<typeof createTask>[2]["schedule"] | null;
   },
 ): Promise<ApplicationResult<TaskRecord>> {
   const taskId = String(input.taskId ?? "").trim();
@@ -190,6 +191,41 @@ export async function updateTask(
     Object.assign(update, { projectId });
   }
   if (input.goalId !== undefined) Object.assign(update, { goalId: optionalTrimmedString(input.goalId) });
+
+  if (input.schedule !== undefined) {
+    if (input.schedule === null) {
+      Object.assign(update, { scheduledStartAt: null, scheduledEndAt: null, calendarSyncEnabled: false });
+    } else {
+      const schedule = normalizeTaskScheduleInput({
+        scheduledStartAt: input.schedule.start,
+        scheduledEndAt: input.schedule.end,
+        timezone: input.schedule.timezone,
+      });
+      if (schedule.error || !schedule.scheduledStartAtIso || !schedule.scheduledEndAtIso) {
+        return applicationFailure(schedule.error ?? "Scheduled start and end are required.", "validation");
+      }
+      Object.assign(update, {
+        scheduledStartAt: schedule.scheduledStartAtIso,
+        scheduledEndAt: schedule.scheduledEndAtIso,
+        ...(input.schedule.calendarSyncEnabled !== undefined ? { calendarSyncEnabled: input.schedule.calendarSyncEnabled } : {}),
+        ...(input.schedule.calendarReminderMinutes !== undefined ? {
+          calendarReminderMinutes: normalizeCalendarReminderMinutes(input.schedule.calendarReminderMinutes),
+        } : {}),
+      });
+    }
+  }
+
+  if (input.projectId !== undefined || input.goalId !== undefined) {
+    const [scope, current] = await Promise.all([repository.getScope(actor), repository.getTask(actor, taskId)]);
+    if (!scope.ok || !current.ok) return applicationFailure("Unable to validate task scope right now.");
+    if (!current.value) return applicationFailure("Task not found.", "notFound");
+    const projectId = update.projectId ?? current.value.projectId;
+    const goalId = update.goalId === undefined ? current.value.goalId : update.goalId;
+    if (!scope.value.projectIds.includes(projectId)) return applicationFailure("Selected project is unavailable.", "validation");
+    if (goalId && !scope.value.goals.some((goal) => goal.id === goalId && goal.projectId === projectId)) {
+      return applicationFailure("Selected goal does not belong to the chosen project.", "validation");
+    }
+  }
 
   const result = await repository.updateTask(actor, update);
   if (result.ok) return applicationSuccess(result.value);

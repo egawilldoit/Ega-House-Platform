@@ -1,3 +1,4 @@
+import type { CalendarStatusQuery, PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
 import type { McpTimerListInput } from "./timer-history";
 import type { MoneyExpenseBatchInput, MoneyPurchasePreviewInput, MoneyChargeMatchInput, MoneyReconciliationInput } from "./money/purchase-input";
 import type { AuthInfo, ServerContext } from "@modelcontextprotocol/server";
@@ -51,6 +52,8 @@ export type McpReadToolHandlers = {
     input: McpTaskFilters,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
+  getCalendarSyncStatus: (authInfo: AuthInfo | undefined, input: CalendarStatusQuery, context?: McpProtocolContext) => Promise<CallToolResult>;
+  previewTaskReschedule: (authInfo: AuthInfo | undefined, input: PreviewTaskRescheduleInput, context?: McpProtocolContext) => Promise<CallToolResult>;
   getTask: (
     authInfo: AuthInfo | undefined,
     input: { taskId: string },
@@ -175,6 +178,7 @@ export type McpReadToolHandlers = {
 };
 
 export type McpWriteToolHandlers = {
+  retryCalendarSync: (authInfo: AuthInfo | undefined, input: { taskId?: string; operationId: string }, context?: McpProtocolContext) => Promise<CallToolResult>;
   createProject: (
     authInfo: AuthInfo | undefined,
     input: { name: string; slug?: string; description?: string | null; operationId: string },
@@ -238,7 +242,7 @@ export type McpWriteToolHandlers = {
   ) => Promise<CallToolResult>;
   updateTask: (
     authInfo: AuthInfo | undefined,
-    input: { taskId: string; title?: string; status?: string; priority?: string; description?: string | null; blockedReason?: string | null; dueDate?: string | null; estimateMinutes?: number | null; operationId: string },
+    input: McpUpdateTaskInput,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   archiveTask: (
@@ -1044,6 +1048,10 @@ const archiveGoalInputSchema = z.object({
   operationId: z.string().uuid(),
 }).strict();
 
+const calendarSyncStatusInputSchema = z.object({ taskId: z.string().uuid().optional(), onlyFailed: z.boolean().optional(), limit: z.number().int().min(1).max(50).default(20) }).strict();
+const previewTaskRescheduleInputSchema = z.object({ taskId: z.string().uuid(), start: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(), end: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(), targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), targetTime: z.string().regex(/^\d{2}:\d{2}$/).optional(), timezone: z.string().optional(), calendarSyncEnabled: z.boolean().optional(), calendarReminderMinutes: z.number().int().min(0).max(10080).optional() }).strict();
+const retryCalendarSyncInputSchema = z.object({ taskId: z.string().uuid().optional(), operationId: z.string().uuid() }).strict();
+
 const getTaskInputSchema = z.object({
   taskId: uuidSchema,
 }).strict();
@@ -1072,6 +1080,9 @@ export type McpCreateTaskInput = z.output<typeof createTaskInputSchema>;
 
 const updateTaskInputSchema = z.object({
   taskId: uuidSchema,
+  projectId: uuidSchema.optional(),
+  goalId: uuidSchema.nullable().optional(),
+  schedule: createTaskInputSchema.shape.schedule.unwrap().nullable().optional(),
   title: z.string().min(1).max(TASK_TITLE_MAX).optional(),
   status: z.enum(TASK_STATUS_VALUES).optional(),
   priority: z.enum(TASK_PRIORITY_VALUES).optional(),
@@ -1081,6 +1092,8 @@ const updateTaskInputSchema = z.object({
   estimateMinutes: z.number().int().min(1).max(10080).nullable().optional(),
   operationId: z.string().uuid(),
 }).strict();
+
+export type McpUpdateTaskInput = z.output<typeof updateTaskInputSchema>;
 
 const archiveTaskInputSchema = z.object({
   taskId: uuidSchema,
@@ -1460,6 +1473,8 @@ type ReadToolRegistration = {
 };
 
 const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
+  { name: "ega_get_calendar_sync_status", register: (server, handlers) => server.registerTool("ega_get_calendar_sync_status", { title: "ega_get_calendar_sync_status", description: "Get sanitized Calendar connection, run and task sync status. Requires tasks.read.", inputSchema: calendarSyncStatusInputSchema, outputSchema: genericWriteOutputSchema, annotations: READ_ONLY_ANNOTATIONS }, async (input, ctx) => handlers.getCalendarSyncStatus(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))) },
+  { name: "ega_preview_task_reschedule", register: (server, handlers) => server.registerTool("ega_preview_task_reschedule", { title: "ega_preview_task_reschedule", description: "Preview a task schedule and conflicts without writes. Existing destination mappings are reused in place. Requires tasks.read.", inputSchema: previewTaskRescheduleInputSchema, outputSchema: genericWriteOutputSchema, annotations: READ_ONLY_ANNOTATIONS }, async (input, ctx) => handlers.previewTaskReschedule(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))) },
   {
     name: "ega_get_capabilities",
     register: (server, handlers) =>
@@ -1953,6 +1968,7 @@ type WriteToolRegistration = {
 };
 
 const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
+  { name: "ega_retry_calendar_sync", register: (server, handlers) => server.registerTool("ega_retry_calendar_sync", { title: "ega_retry_calendar_sync", description: "Queue failed Calendar syncs using the existing mapping or deterministic event identity. Requires tasks.update and operationId.", inputSchema: retryCalendarSyncInputSchema, outputSchema: genericWriteOutputSchema, annotations: WRITE_ANNOTATIONS }, async (input, ctx) => handlers.retryCalendarSync(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext))) },
   {
     name: "ega_create_project",
     register: (server, handlers) =>

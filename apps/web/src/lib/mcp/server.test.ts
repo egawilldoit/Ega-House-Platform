@@ -36,6 +36,8 @@ function createFakeServer() {
 
 function createHandlers() {
   return {
+    getCalendarSyncStatus: vi.fn().mockResolvedValue({ content: [] }),
+    previewTaskReschedule: vi.fn().mockResolvedValue({ content: [] }),
     getCapabilities: vi.fn().mockResolvedValue({ content: [] }),
     listProjects: vi.fn().mockResolvedValue({ content: [] }),
     listGoals: vi.fn().mockResolvedValue({ content: [] }),
@@ -78,6 +80,8 @@ describe("registerMcpReadTools", () => {
     registerMcpReadTools(fake.server, createHandlers());
 
     expect(fake.registrations.map(({ name }) => name)).toEqual([
+      "ega_get_calendar_sync_status",
+      "ega_preview_task_reschedule",
       "ega_get_capabilities",
       "ega_list_projects",
       "ega_list_goals",
@@ -314,7 +318,7 @@ describe("registerMcpReadTools", () => {
     expect(getInputSchema(tasks).safeParse({ goalId: "goal-1" }).success).toBe(false);
   });
 
-  it("keeps task relocation fields unavailable through the MCP update schema", () => {
+  it("accepts task relocation fields through the MCP update schema", () => {
     const fake = createFakeServer();
     registerMcpToolsForPrincipal(
       fake.server,
@@ -331,12 +335,12 @@ describe("registerMcpReadTools", () => {
       taskId: "550e8400-e29b-41d4-a716-446655440000",
       operationId: "650e8400-e29b-41d4-a716-446655440000",
       projectId: "750e8400-e29b-41d4-a716-446655440000",
-    }).success).toBe(false);
+    }).success).toBe(true);
     expect(schema.safeParse({
       taskId: "550e8400-e29b-41d4-a716-446655440000",
       operationId: "650e8400-e29b-41d4-a716-446655440000",
       goalId: "750e8400-e29b-41d4-a716-446655440000",
-    }).success).toBe(false);
+    }).success).toBe(true);
   });
 
   it("registers every advertised read/write tool exactly once", () => {
