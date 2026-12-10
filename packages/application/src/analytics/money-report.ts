@@ -6,7 +6,7 @@ import type { AuthenticatedActor } from "../auth/actor";
 import { movementEffect } from "../money/summary";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
 import { resolveEffectiveTimezone, type TimeContextRepository } from "../shared/time-context";
-import { MONEY_DRILLDOWN_MAX_LIMIT } from "./ports";
+import { validateCustomDateRange, MONEY_DRILLDOWN_MAX_LIMIT } from "./ports";
 import type {
   MoneyAnalyticsData,
   MoneyAnalyticsMovementRow,
@@ -25,6 +25,20 @@ export type MoneyReportInput = Readonly<{
   range?: MoneyRange;
   timezone?: string;
   now?: Date;
+  /** Inclusive owner-local custom bounds; both or neither, max 366 days. Forces calendar mode. */
+  from?: string;
+  to?: string;
+}>;
+
+export type MoneyDrilldownInput = Readonly<{
+  mode?: MoneyMode;
+  range?: MoneyRange;
+  timezone?: string;
+  now?: Date;
+  from?: string;
+  to?: string;
+  drilldown: import("./ports").MoneyDrilldownQuery;
+  detailLimit?: number;
 }>;
 
 export function resolveMoneyWindow(input: MoneyReportInput = {}): MoneyAnalyticsWindow {
@@ -32,6 +46,17 @@ export function resolveMoneyWindow(input: MoneyReportInput = {}): MoneyAnalytics
   const requestedTimezone = input.timezone ?? MONEY_DEFAULT_TIMEZONE;
   const timezone = isValidIANATimeZone(requestedTimezone) ? requestedTimezone : "UTC";
   const localToday = getLocalDateInTimezone(now, timezone);
+  const customValidation = validateCustomDateRange(input.from, input.to);
+  if (customValidation.ok && customValidation.range) {
+    const startDate = customValidation.range.from;
+    const endDateExclusive = addDaysToIsoDate(customValidation.range.to, 1);
+    const days = (Date.parse(endDateExclusive) - Date.parse(startDate)) / 86_400_000;
+    return {
+      timezone, localToday, endDateExclusive,
+      mode: "calendar", range: "custom", startDate,
+      previousStartDate: addDaysToIsoDate(startDate, -days),
+    };
+  }
   const endDateExclusive = addDaysToIsoDate(localToday, 1);
   const base = { timezone, localToday, endDateExclusive };
   if (mode === "periods") return { ...base, mode, range: range === "3p" ? "3p" : "6p" };
@@ -475,6 +500,11 @@ export async function loadMoneyAnalyticsReport(
   actor: AuthenticatedActor,
   input: MoneyReportInput = {},
 ): Promise<ApplicationResult<MoneyAnalyticsReport>> {
+  const customValidation = validateCustomDateRange(input.from, input.to);
+  if (!customValidation.ok) return applicationFailure(customValidation.message, "validation");
+  if (input.range === "custom" && !customValidation.range) {
+    return applicationFailure("from and to must be supplied together for a custom date range.", "validation");
+  }
   const now = input.now ?? new Date();
   if (!Number.isFinite(now.getTime())) return applicationFailure("Current time is invalid.");
   const time = await resolveEffectiveTimezone(actor, timeContext, input.timezone);
@@ -484,4 +514,31 @@ export async function loadMoneyAnalyticsReport(
   const result = await repository.listMoneyAnalyticsData(actor, window);
   if (!result.ok) return applicationFailure("Unable to load money analytics right now.", result.error.code);
   return applicationSuccess(buildMoneyAnalyticsReport(result.value, window));
+}
+
+/** On-demand bounded drilldown slice over the same canonical window rules. */
+export async function loadMoneyDrilldownSlice(
+  repository: MoneyAnalyticsRepository,
+  timeContext: TimeContextRepository,
+  actor: AuthenticatedActor,
+  input: MoneyDrilldownInput,
+): Promise<ApplicationResult<MoneyDrilldownSlice>> {
+  const customValidation = validateCustomDateRange(input.from, input.to);
+  if (!customValidation.ok) return applicationFailure(customValidation.message, "validation");
+  if (input.range === "custom" && !customValidation.range) {
+    return applicationFailure("from and to must be supplied together for a custom date range.", "validation");
+  }
+  const now = input.now ?? new Date();
+  if (!Number.isFinite(now.getTime())) return applicationFailure("Current time is invalid.");
+  const time = await resolveEffectiveTimezone(actor, timeContext, input.timezone);
+  if (!time.ok) return applicationFailure(time.errorMessage, time.code);
+  const timezone = time.data.fallback === "missing_timezone" ? MONEY_DEFAULT_TIMEZONE : time.data.timezone;
+  const window = resolveMoneyWindow({ ...input, now, timezone });
+  const result = await repository.listMoneyDrilldownSlice(actor, {
+    window,
+    drilldown: input.drilldown,
+    limit: moneyDrilldownLimit(input.detailLimit ?? 25),
+  });
+  if (!result.ok) return applicationFailure("Unable to load money analytics right now.", result.error.code);
+  return applicationSuccess(result.value);
 }

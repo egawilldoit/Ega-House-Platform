@@ -1,3 +1,4 @@
+import type { McpAnalyticsMoneyInput, McpAnalyticsWorkInput } from "./read-tool-handlers";
 import type { WeeklyReviewInput } from "./weekly-review";
 import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import type { CalendarStatusQuery, PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
@@ -36,6 +37,8 @@ export type McpProtocolContext = {
 
 export type McpReadToolHandlers = {
   getWeeklyReview: (authInfo: AuthInfo | undefined, input: WeeklyReviewInput, context?: McpProtocolContext) => Promise<CallToolResult>;
+  analyticsWork: (authInfo: AuthInfo | undefined, input: McpAnalyticsWorkInput, context?: McpProtocolContext) => Promise<CallToolResult>;
+  analyticsMoney: (authInfo: AuthInfo | undefined, input: McpAnalyticsMoneyInput, context?: McpProtocolContext) => Promise<CallToolResult>;
   getCapabilities: (
     authInfo: AuthInfo | undefined,
     context?: McpProtocolContext,
@@ -1086,6 +1089,42 @@ const saveWeeklyReviewInputSchema = z.object({
   nextSteps: z.string().max(8000).nullable().optional(),
   operationId: z.string().uuid(),
 }).strict();
+const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const workDrilldownSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("day"), localDate: isoDateSchema }).strict(),
+  z.object({ kind: z.literal("week"), weekStart: isoDateSchema }).strict(),
+  z.object({ kind: z.literal("heatmapCell"), dayOfWeek: z.number().int().min(0).max(6), hour: z.number().int().min(0).max(23) }).strict(),
+  z.object({ kind: z.literal("project"), id: z.string().min(1).max(128) }).strict(),
+  z.object({ kind: z.literal("goal"), id: z.string().min(1).max(128) }).strict(),
+  z.object({ kind: z.literal("area"), id: z.string().min(1).max(128) }).strict(),
+]);
+const moneyDrilldownSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("period"), periodId: z.string().min(1).max(128) }).strict(),
+  z.object({ kind: z.literal("day"), localDate: isoDateSchema }).strict(),
+  z.object({ kind: z.literal("week"), weekStart: isoDateSchema }).strict(),
+  z.object({ kind: z.literal("category"), category: z.string().min(1).max(64) }).strict(),
+  z.object({ kind: z.literal("merchant"), label: z.string().min(1).max(200) }).strict(),
+]);
+const analyticsWorkInputSchema = z.object({
+  range: z.enum(["7d", "30d", "90d", "ytd"]).optional(),
+  from: isoDateSchema.optional(),
+  to: isoDateSchema.optional(),
+  timezone: z.string().min(1).max(100).optional(),
+  actor: z.enum(["owner", "all"]).optional(),
+  includeDetails: z.boolean().optional(),
+  drilldown: workDrilldownSchema.optional(),
+  detailLimit: z.number().int().min(1).max(100).optional(),
+}).strict();
+const analyticsMoneyInputSchema = z.object({
+  mode: z.enum(["periods", "calendar"]).optional(),
+  range: z.enum(["3p", "6p", "30d", "90d", "ytd"]).optional(),
+  from: isoDateSchema.optional(),
+  to: isoDateSchema.optional(),
+  timezone: z.string().min(1).max(100).optional(),
+  includeDetails: z.boolean().optional(),
+  drilldown: moneyDrilldownSchema.optional(),
+  detailLimit: z.number().int().min(1).max(100).optional(),
+}).strict();
 const calendarSyncStatusInputSchema = z.object({ taskId: z.string().uuid().optional(), onlyFailed: z.boolean().optional(), limit: z.number().int().min(1).max(50).default(20) }).strict();
 const previewTaskRescheduleInputSchema = z.object({ taskId: z.string().uuid(), start: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(), end: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(), targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), targetTime: z.string().regex(/^\d{2}:\d{2}$/).optional(), timezone: z.string().optional(), calendarSyncEnabled: z.boolean().optional(), calendarReminderMinutes: z.number().int().min(0).max(10080).optional() }).strict();
 const retryCalendarSyncInputSchema = z.object({ taskId: z.string().uuid().optional(), operationId: z.string().uuid() }).strict();
@@ -1560,6 +1599,40 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
         annotations: READ_ONLY_ANNOTATIONS,
       },
       async (input, ctx) => handlers.getWeeklyReview(
+        getAuthInfo(ctx as unknown as ServerContext), input,
+        getProtocolContext(ctx as unknown as ServerContext),
+      ),
+    ),
+  },
+  {
+    name: "ega_analytics_work",
+    register: (server, handlers) => server.registerTool(
+      "ega_analytics_work",
+      {
+        title: "EGA House Work analytics",
+        description: "Work analytics summary by preset range or inclusive custom from/to dates (max 366 days), with optional details and bounded drilldown. Requires tasks.read AND timer.read. Never includes Money data.",
+        inputSchema: analyticsWorkInputSchema,
+        outputSchema: genericWriteOutputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      async (input, ctx) => handlers.analyticsWork(
+        getAuthInfo(ctx as unknown as ServerContext), input,
+        getProtocolContext(ctx as unknown as ServerContext),
+      ),
+    ),
+  },
+  {
+    name: "ega_analytics_money",
+    register: (server, handlers) => server.registerTool(
+      "ega_analytics_money",
+      {
+        title: "EGA House Money analytics",
+        description: "Money analytics summary in MAD minor units (centimes) by period or calendar range, or inclusive custom from/to dates (max 366 days), with optional details and bounded drilldown. Requires personal_ops.read only.",
+        inputSchema: analyticsMoneyInputSchema,
+        outputSchema: genericWriteOutputSchema,
+        annotations: READ_ONLY_ANNOTATIONS,
+      },
+      async (input, ctx) => handlers.analyticsMoney(
         getAuthInfo(ctx as unknown as ServerContext), input,
         getProtocolContext(ctx as unknown as ServerContext),
       ),

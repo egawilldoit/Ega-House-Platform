@@ -2,6 +2,8 @@ import type { ExpenseCategory, ExpenseNeedVsWant, ExpensePaymentMethod } from "@
 import type { MoneyBudgetAllocations, MoneyCurrency, MoneyDirection, MoneyKind, MoneyPeriodInitialization, MoneyPeriodLifecycle, MoneyPurpose } from "@ega/domain/money";
 import type { ObligationKind, ObligationState } from "@ega/domain/obligations";
 
+import { isIsoDate } from "@ega/domain/time-context";
+
 import type { RepositoryResult } from "../shared/result";
 import type { AuthenticatedActor } from "../auth/actor";
 
@@ -12,8 +14,51 @@ import type { AuthenticatedActor } from "../auth/actor";
  * drilldowns are served on demand through `listWorkDrilldownSlice`.
  */
 
-export type WorkRange = "7d" | "30d" | "90d" | "ytd";
+export type WorkRange = "7d" | "30d" | "90d" | "ytd" | "custom";
 export type WorkActorFilter = "owner" | "all";
+
+/** Inclusive owner-local custom window bounds (YYYY-MM-DD). */
+export type CustomDateRange = Readonly<{ from: string; to: string }>;
+
+export const MAX_CUSTOM_ANALYTICS_DAYS = 366;
+
+export type CustomDateRangeValidation =
+  | Readonly<{ ok: true; range: CustomDateRange | null; dayCount: number }>
+  | Readonly<{ ok: false; message: string }>;
+
+/**
+ * Validate an optional custom date range. Both bounds must be supplied
+ * together, be real calendar dates, satisfy `from <= to`, and span at most
+ * `MAX_CUSTOM_ANALYTICS_DAYS` inclusive days. Arithmetic is calendar-based
+ * (UTC date components only), so DST cannot shift a bound.
+ */
+export function validateCustomDateRange(
+  from: string | undefined,
+  to: string | undefined,
+): CustomDateRangeValidation {
+  if (from === undefined && to === undefined) return { ok: true, range: null, dayCount: 0 };
+  if (from === undefined || to === undefined) {
+    return { ok: false, message: "from and to must be supplied together for a custom date range." };
+  }
+  if (!isIsoDate(from)) {
+    return { ok: false, message: "from must be a real calendar date in YYYY-MM-DD form." };
+  }
+  if (!isIsoDate(to)) {
+    return { ok: false, message: "to must be a real calendar date in YYYY-MM-DD form." };
+  }
+  if (to < from) {
+    return { ok: false, message: "to must be on or after from." };
+  }
+  const toMs = (d: string) => {
+    const [y, m, day] = d.split("-").map(Number);
+    return Date.UTC(y ?? 1970, (m ?? 1) - 1, day ?? 1);
+  };
+  const dayCount = Math.floor((toMs(to) - toMs(from)) / 86400000) + 1;
+  if (dayCount > MAX_CUSTOM_ANALYTICS_DAYS) {
+    return { ok: false, message: `Custom date range must span at most ${MAX_CUSTOM_ANALYTICS_DAYS} days.` };
+  }
+  return { ok: true, range: { from, to }, dayCount };
+}
 
 /** Resolved local window for a report, plus the previous equal window. */
 export type WorkLocalWindow = Readonly<{
@@ -34,6 +79,9 @@ export type WorkLocalWindow = Readonly<{
   previousEndUtcIso: string;
   /** Number of local days in the active window (= previous window length). */
   dayCount: number;
+  /** Inclusive owner-local custom bounds when `range === "custom"`. */
+  from?: string;
+  to?: string;
 }>;
 
 /** Owner-scoped query the repository must bound to [previousStart, end). */
@@ -47,6 +95,15 @@ export type WorkAnalyticsQuery = Readonly<{
   startDate: string;
   endDateExclusive: string;
   nowIso: string;
+  /** Inclusive owner-local custom bounds when `range === "custom"`. */
+  from?: string;
+  to?: string;
+  /**
+   * When explicitly `false`, the adapter skips `daily_checkins` entirely
+   * (MCP workspace-only tokens never touch that table). Defaults to true
+   * for the direct-user web report.
+   */
+  includeCheckins?: boolean;
 }>;
 
 /** Normalized session row (adapter joins nothing; builder links by id). */
@@ -165,7 +222,7 @@ export const WORK_DRILLDOWN_MAX_LIMIT = 500;
 export const WORK_ANALYTICS_DEFAULT_LIMIT = 5000;
 
 export type MoneyMode = "periods" | "calendar";
-export type MoneyRange = "3p" | "6p" | "30d" | "90d" | "ytd";
+export type MoneyRange = "3p" | "6p" | "30d" | "90d" | "ytd" | "custom";
 export type MoneyAnalyticsWindow = Readonly<{
   timezone: string;
   localToday: string;
@@ -174,7 +231,7 @@ export type MoneyAnalyticsWindow = Readonly<{
   | Readonly<{ mode: "periods"; range: "3p" | "6p" }>
   | Readonly<{
       mode: "calendar";
-      range: "30d" | "90d" | "ytd";
+      range: "30d" | "90d" | "ytd" | "custom";
       startDate: string;
       previousStartDate: string;
     }>

@@ -23,19 +23,22 @@ import {
 } from "../timer/tracked-time";
 import { calculateWorkTargetProgress } from "../work-targets/progress";
 import type {
+  CustomDateRange,
   WorkActorFilter,
   WorkAnalyticsData,
   WorkAnalyticsQuery,
   WorkAnalyticsRepository,
   WorkBlockRow,
+  WorkDrilldownQuery,
   WorkDrilldownRow,
+  WorkDrilldownSlice,
   WorkDrilldownSliceQuery,
   WorkLocalWindow,
   WorkRange,
   WorkReferenceRow,
   WorkSessionRow,
 } from "./ports";
-import { WORK_DRILLDOWN_MAX_LIMIT } from "./ports";
+import { validateCustomDateRange, WORK_DRILLDOWN_MAX_LIMIT } from "./ports";
 
 /**
  * Work analytics report builder — pure single-pass aggregation.
@@ -58,8 +61,28 @@ export type WorkReportInput = Readonly<{
   actor?: WorkActorFilter;
   timezone?: string;
   now?: Date;
+  /** Inclusive owner-local custom bounds; both or neither, max 366 days. */
+  from?: string;
+  to?: string;
+  /**
+   * When `false`, the adapter skips `daily_checkins` (MCP workspace-only
+   * tokens lack that access). Defaults to true.
+   */
+  includeCheckins?: boolean;
   /** When supplied, daily targets/pace reuse work-targets progress. */
   personalOperations?: PersonalOperations | null;
+}>;
+
+export type WorkDrilldownInput = Readonly<{
+  range?: WorkRange;
+  actor?: WorkActorFilter;
+  timezone?: string;
+  now?: Date;
+  from?: string;
+  to?: string;
+  includeCheckins?: boolean;
+  drilldown: WorkDrilldownQuery;
+  detailLimit?: number;
 }>;
 
 export type WorkWindowBucket = Readonly<{
@@ -185,9 +208,36 @@ export function resolveWorkWindow(
   actor: WorkActorFilter,
   timezone: string,
   now: Date,
+  custom?: CustomDateRange | null,
 ): WorkLocalWindow {
   const tz = validTimezone(timezone);
   const localToday = getLocalDateInTimezone(now, tz);
+  if (custom) {
+    const dayCount = daysBetweenInclusive(custom.from, custom.to);
+    const startDate = custom.from;
+    const endDateExclusive = addDaysToIsoDate(custom.to, 1);
+    const previousStartDate = addDaysToIsoDate(custom.from, -dayCount);
+    const startUtcIso = getLocalDayWindow(tz, startDate).startUtcIso;
+    return {
+      range: "custom",
+      actor,
+      timezone: tz,
+      localToday,
+      startDate,
+      endDateExclusive,
+      // Day after `to` starts at its local window end — DST-safe via the
+      // canonical domain day window.
+      startUtcIso,
+      endUtcIso: getLocalDayWindow(tz, custom.to).endUtcIso,
+      previousStartDate,
+      previousEndDateExclusive: startDate,
+      previousStartUtcIso: getLocalDayWindow(tz, previousStartDate).startUtcIso,
+      previousEndUtcIso: startUtcIso,
+      dayCount,
+      from: custom.from,
+      to: custom.to,
+    };
+  }
   let startDate: string;
   let dayCount: number;
   if (range === "ytd") {
@@ -217,7 +267,11 @@ export function resolveWorkWindow(
   };
 }
 
-export function workWindowQuery(window: WorkLocalWindow, nowIso: string): WorkAnalyticsQuery {
+export function workWindowQuery(
+  window: WorkLocalWindow,
+  nowIso: string,
+  options: Readonly<{ includeCheckins?: boolean }> = {},
+): WorkAnalyticsQuery {
   return {
     range: window.range,
     actor: window.actor,
@@ -228,6 +282,10 @@ export function workWindowQuery(window: WorkLocalWindow, nowIso: string): WorkAn
     startDate: window.startDate,
     endDateExclusive: window.endDateExclusive,
     nowIso,
+    ...(window.from !== undefined && window.to !== undefined
+      ? { from: window.from, to: window.to }
+      : {}),
+    ...(options.includeCheckins !== undefined ? { includeCheckins: options.includeCheckins } : {}),
   };
 }
 
@@ -796,16 +854,21 @@ export async function loadWorkAnalyticsReport(
   actor: AuthenticatedActor,
   input: WorkReportInput = {},
 ): Promise<ApplicationResult<WorkAnalyticsReport>> {
-  const range: WorkRange = input.range ?? "30d";
+  const customValidation = validateCustomDateRange(input.from, input.to);
+  if (!customValidation.ok) return applicationFailure(customValidation.message, "validation");
+  if (input.range === "custom" && !customValidation.range) {
+    return applicationFailure("from and to must be supplied together for a custom date range.", "validation");
+  }
   const actorFilter: WorkActorFilter = input.actor ?? "owner";
   const now = input.now ?? new Date();
   if (Number.isNaN(now.getTime())) return applicationFailure("Current time is invalid.");
   const tzResult = await resolveEffectiveTimezone(actor, timeContext, input.timezone);
   if (!tzResult.ok) return applicationFailure(tzResult.errorMessage, tzResult.code);
-  const window = resolveWorkWindow(range, actorFilter, tzResult.data.timezone, now);
+  const range: WorkRange = customValidation.range ? "custom" : (input.range ?? "30d");
+  const window = resolveWorkWindow(range, actorFilter, tzResult.data.timezone, now, customValidation.range);
   const dataResult = await repository.listWorkAnalyticsData(
     actor,
-    workWindowQuery(window, now.toISOString()),
+    workWindowQuery(window, now.toISOString(), { includeCheckins: input.includeCheckins }),
   );
   if (!dataResult.ok) return applicationFailure("Unable to load work analytics right now.", dataResult.error.code);
   return applicationSuccess(
@@ -814,4 +877,33 @@ export async function loadWorkAnalyticsReport(
       personalOperations: input.personalOperations ?? null,
     }),
   );
+}
+
+/** On-demand bounded drilldown slice over the same canonical window rules. */
+export async function loadWorkDrilldownSlice(
+  repository: WorkAnalyticsRepository,
+  timeContext: TimeContextRepository,
+  actor: AuthenticatedActor,
+  input: WorkDrilldownInput,
+): Promise<ApplicationResult<WorkDrilldownSlice>> {
+  const customValidation = validateCustomDateRange(input.from, input.to);
+  if (!customValidation.ok) return applicationFailure(customValidation.message, "validation");
+  if (input.range === "custom" && !customValidation.range) {
+    return applicationFailure("from and to must be supplied together for a custom date range.", "validation");
+  }
+  const actorFilter: WorkActorFilter = input.actor ?? "owner";
+  const now = input.now ?? new Date();
+  if (Number.isNaN(now.getTime())) return applicationFailure("Current time is invalid.");
+  const tzResult = await resolveEffectiveTimezone(actor, timeContext, input.timezone);
+  if (!tzResult.ok) return applicationFailure(tzResult.errorMessage, tzResult.code);
+  const range: WorkRange = customValidation.range ? "custom" : (input.range ?? "30d");
+  const window = resolveWorkWindow(range, actorFilter, tzResult.data.timezone, now, customValidation.range);
+  const limit = Math.max(1, Math.min(WORK_DRILLDOWN_MAX_LIMIT, Math.floor(input.detailLimit ?? 25) || 25));
+  const result = await repository.listWorkDrilldownSlice(actor, {
+    window: workWindowQuery(window, now.toISOString(), { includeCheckins: input.includeCheckins }),
+    drilldown: input.drilldown,
+    limit,
+  });
+  if (!result.ok) return applicationFailure("Unable to load work analytics right now.", result.error.code);
+  return applicationSuccess(result.value);
 }

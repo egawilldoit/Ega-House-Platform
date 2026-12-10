@@ -209,3 +209,25 @@ test("candidate cap signals possible additional matches even when the filtered s
   if (result.ok) { assert.equal(result.value.rows.length, 0); assert.equal(result.value.hasMore, true); }
   assert.ok(fake.calls.find((c) => c.table === "task_sessions")?.steps.includes("limit:2001"));
 });
+
+test("includeCheckins=false skips daily_checkins and tolerates areas RLS failure (MCP workspace-only)", async () => {
+  const fake = new FakeSupabase({
+    areas: { data: null, error: { code: "42501", message: "permission denied for table areas" } },
+  });
+  const result = await repo(fake).listWorkAnalyticsData(ACTOR, { ...QUERY, includeCheckins: false });
+  assert.equal(result.ok, true);
+  assert.equal(fake.calls.some((c) => c.table === "daily_checkins"), false);
+  assert.equal(fake.calls.some((c) => c.table === "personal_expenses"), false);
+  if (result.ok) {
+    assert.deepEqual(result.value.checkins, []);
+    assert.deepEqual(result.value.areas, []);
+  }
+
+  // Direct-user reads (default) keep strict areas error propagation.
+  const strictFake = new FakeSupabase({
+    areas: { data: null, error: { code: "42501", message: "permission denied for table areas" } },
+  });
+  const strict = await repo(strictFake).listWorkAnalyticsData(ACTOR, QUERY);
+  assert.equal(strict.ok, false);
+  assert.equal(strictFake.calls.some((c) => c.table === "daily_checkins"), true);
+});

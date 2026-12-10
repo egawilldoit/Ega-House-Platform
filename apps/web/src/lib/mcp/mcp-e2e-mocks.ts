@@ -220,7 +220,7 @@ function matchesFilters(state: QueryState, row: StoreRow): boolean {
     if (row[filter.col] !== filter.val) return false;
   }
   for (const filter of state.isFilters) {
-    if (row[filter.col] !== filter.val) return false;
+    if (filter.val === null ? row[filter.col] != null : row[filter.col] !== filter.val) return false;
   }
   return state.predicates.every((predicate) => predicate(row));
 }
@@ -317,6 +317,7 @@ export function createFakeSupabaseClient(
       lte(col: string, val: string) { state.predicates.push((row) => String(row[col]) <= val); return builder; },
       lt(col: string, val: string) { state.predicates.push((row) => String(row[col]) < val); return builder; },
       neq(col: string, val: unknown) { state.predicates.push((row) => row[col] !== val); return builder; },
+      in(col: string, vals: readonly unknown[]) { state.predicates.push((row) => vals.includes(row[col])); return builder; },
       or(expression: string) {
         const splitTerms = (value: string) => value.split(/,(?![^()]*\))/);
         const matches = (value: string, row: StoreRow): boolean => {
@@ -1066,5 +1067,162 @@ export class FakeSupabaseTimerSessionRepository {
     row.duration_seconds = input.durationSeconds;
     if (input.handoffNote !== undefined) row.handoff_note = input.handoffNote;
     return { ok: true as const, value: true };
+  }
+}
+
+/**
+ * Store-backed analytics fakes for the E2E harness (Slice 6). They mirror the
+ * production adapters' owner/window bounds over seeded tables; canonical
+ * aggregation still lives in @ega/application. Drilldown day/week matching in
+ * this fake is UTC-date based — production timezone splitting is proved by
+ * the application/data-access suites.
+ */
+function fakeOwned(store: McpE2eStore, table: string, ownerUserId: string): StoreRow[] {
+  return (store.tables.get(table) ?? []).filter((row) => row.owner_user_id === ownerUserId);
+}
+
+export class FakeSupabaseWorkAnalyticsRepository {
+  constructor(private readonly client: SupabaseClient<McpDatabase>) { void this.client; }
+
+  async listWorkAnalyticsData(actor: { userId: string }, query: {
+    actor: string; startUtcIso: string; endUtcIso: string; previousStartUtcIso: string;
+    startDate: string; endDateExclusive: string; includeCheckins?: boolean;
+  }) {
+    const store = requireCurrentE2eStore();
+    const sessions = fakeOwned(store, "task_sessions", actor.userId)
+      .filter((row) => String(row.started_at) < query.endUtcIso
+        && (row.ended_at == null || String(row.ended_at) >= query.previousStartUtcIso)
+        && (query.actor !== "owner" || row.actor_kind == null || row.actor_kind === "owner"))
+      .map((row) => ({
+        id: String(row.id), taskId: String(row.task_id), workBlockId: (row.work_block_id as string | null) ?? null,
+        startedAtIso: String(row.started_at), endedAtIso: (row.ended_at as string | null) ?? null,
+        actorKind: typeof row.actor_kind === "string" ? row.actor_kind : "owner",
+      }));
+    const tasks = fakeOwned(store, "tasks", actor.userId).map((row) => ({
+      id: String(row.id), title: (row.title as string | null) ?? null,
+      projectId: (row.project_id as string | null) ?? null, goalId: (row.goal_id as string | null) ?? null,
+      estimateMinutes: (row.estimate_minutes as number | null) ?? null,
+      status: typeof row.status === "string" ? row.status : "todo",
+      blockedReason: (row.blocked_reason as string | null) ?? null,
+      dueDate: (row.due_date as string | null) ?? null,
+      createdAtIso: String(row.created_at), archivedAtIso: (row.archived_at as string | null) ?? null,
+    }));
+    const statusEvents = fakeOwned(store, "task_status_events", actor.userId)
+      .filter((row) => ["done", "complete", "completed"].includes(String(row.to_status))
+        && String(row.occurred_at) >= query.previousStartUtcIso && String(row.occurred_at) < query.endUtcIso)
+      .map((row) => ({ taskId: (row.task_id as string | null) ?? null, toStatus: String(row.to_status), occurredAtIso: String(row.occurred_at) }));
+    const workBlocks = fakeOwned(store, "daily_work_blocks", actor.userId)
+      .filter((row) => row.kind === "core" && String(row.local_date) >= query.startDate && String(row.local_date) < query.endDateExclusive)
+      .map((row) => ({ id: String(row.id), localDate: String(row.local_date), kind: String(row.kind), status: String(row.status), budgetMinutes: Number(row.budget_minutes ?? 0) }));
+    const checkins = query.includeCheckins === false ? [] : fakeOwned(store, "daily_checkins", actor.userId)
+      .filter((row) => String(row.local_date) >= query.startDate && String(row.local_date) < query.endDateExclusive)
+      .map((row) => ({ localDate: String(row.local_date), overtimeMinutes: (row.overtime_minutes as number | null) ?? null, overtimeReason: (row.overtime_reason as string | null) ?? null, personalMinutes: (row.personal_minutes as number | null) ?? null }));
+    const projects = fakeOwned(store, "projects", actor.userId).map((row) => ({ id: String(row.id), label: String(row.name ?? "Project"), areaId: (row.area_id as string | null) ?? null }));
+    const goals = fakeOwned(store, "goals", actor.userId).map((row) => ({ id: String(row.id), label: String(row.title ?? "Goal") }));
+    const areas = query.includeCheckins === false ? [] : fakeOwned(store, "areas", actor.userId).map((row) => ({ id: String(row.id), label: String(row.name ?? "Area") }));
+    return { ok: true as const, value: { sessions, tasks, statusEvents, workBlocks, checkins, projects, goals, areas } };
+  }
+
+  async listWorkDrilldownSlice(actor: { userId: string }, query: {
+    window: { startUtcIso: string; endUtcIso: string; nowIso: string; includeCheckins?: boolean; actor: string };
+    drilldown: { kind: string; localDate?: string; weekStart?: string; id?: string };
+    limit: number;
+  }) {
+    const dataResult = await this.listWorkAnalyticsData(actor, {
+      actor: query.window.actor, startUtcIso: query.window.startUtcIso, endUtcIso: query.window.endUtcIso,
+      previousStartUtcIso: query.window.startUtcIso, startDate: "0000-01-01", endDateExclusive: "9999-12-31",
+      includeCheckins: query.window.includeCheckins,
+    });
+    if (!dataResult.ok) return dataResult;
+    const { sessions, tasks, projects, goals } = dataResult.value;
+    const taskById = new Map(tasks.map((t) => [t.id, t]));
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const goalById = new Map(goals.map((g) => [g.id, g]));
+    const d = query.drilldown;
+    const matched = sessions.filter((s) => {
+      const day = s.startedAtIso.slice(0, 10);
+      const task = taskById.get(s.taskId);
+      switch (d.kind) {
+        case "day": return day === d.localDate;
+        case "project": return task?.projectId === d.id;
+        case "goal": return task?.goalId === d.id;
+        case "area": return (task?.projectId ? projectById.get(task.projectId)?.areaId : undefined) === d.id;
+        default: return true;
+      }
+    });
+    const limit = Math.max(1, Math.min(500, Math.floor(query.limit) || 1));
+    const rows = matched.slice(0, limit).map((s) => {
+      const task = taskById.get(s.taskId);
+      return {
+        id: s.id, taskId: s.taskId, taskTitle: task?.title ?? null,
+        projectId: task?.projectId ?? null, projectLabel: task?.projectId ? projectById.get(task.projectId)?.label ?? null : null,
+        goalId: task?.goalId ?? null, goalLabel: task?.goalId ? goalById.get(task.goalId)?.label ?? null : null,
+        startedAtIso: s.startedAtIso, endedAtIso: s.endedAtIso,
+        durationSeconds: s.endedAtIso ? Math.max(0, Math.floor((Date.parse(s.endedAtIso) - Date.parse(s.startedAtIso)) / 1000)) : 0,
+        actorKind: s.actorKind,
+      };
+    });
+    return { ok: true as const, value: { rows, hasMore: matched.length > limit, limit } };
+  }
+}
+
+export class FakeSupabaseMoneyAnalyticsRepository {
+  constructor(private readonly client: SupabaseClient<McpDatabase>) { void this.client; }
+
+  private mapMovement(row: StoreRow) {
+    return {
+      id: String(row.id), bookingDate: String(row.booking_date), kind: row.kind, direction: row.direction,
+      amountMinor: Number(row.amount_minor), currency: row.currency, category: row.category ?? null,
+      itemLabel: row.item_label ?? null, merchant: row.merchant ?? null, needVsWant: row.need_vs_want ?? null,
+      paymentMethod: row.payment_method ?? null, purpose: row.purpose ?? null,
+      countsInDaily: row.counts_in_daily !== false, periodId: row.period_id ?? null, deletedAtIso: row.deleted_at ?? null,
+    };
+  }
+
+  async listMoneyAnalyticsData(actor: { userId: string }, window: { mode: string; endDateExclusive: string; startDate?: string; previousStartDate?: string }) {
+    const store = requireCurrentE2eStore();
+    const periods = (store.tables.get("money_periods") ?? []).filter((r) => r.owner_user_id === actor.userId)
+      .map((r) => ({ id: String(r.id), startDate: String(r.start_date), endDate: String(r.end_date), activeDate: String(r.active_date), timezone: String(r.timezone), lifecycle: r.lifecycle, initialization: r.initialization, openingMovementId: r.opening_movement_id ?? null }));
+    const movements = fakeOwned(store, "personal_expenses", actor.userId)
+      .filter((r) => r.deleted_at == null && r.kind !== "opening" && String(r.booking_date) < window.endDateExclusive
+        && (window.mode !== "calendar" || String(r.booking_date) >= (window.previousStartDate ?? "")))
+      .map((r) => this.mapMovement(r));
+    const budgetPlans = fakeOwned(store, "money_budget_plans", actor.userId).map((r) => ({
+      id: String(r.id), periodId: String(r.period_id), allocations: (r.allocations as Record<string, number>) ?? {},
+      savingsTargetMinor: r.savings_target_minor ?? null, emergencyTargetMinor: r.emergency_target_minor ?? null,
+      coffeeWeeklySpendLimitMinor: r.coffee_weekly_spend_limit_minor ?? null, coffeeWeeklyVisitLimit: r.coffee_weekly_visit_limit ?? null,
+    }));
+    const dayCloses = fakeOwned(store, "money_day_closes", actor.userId).map((r) => ({ id: String(r.id), periodId: String(r.period_id), closeDate: String(r.close_date), snapshot: r.snapshot }));
+    const coffeeVisits = fakeOwned(store, "money_coffee_visits", actor.userId).map((r) => ({ id: String(r.id), localDate: String(r.local_date), timezone: String(r.timezone), note: r.note ?? null }));
+    const coffeeVisitLines = fakeOwned(store, "money_coffee_visit_lines", actor.userId).map((r) => ({ visitId: String(r.visit_id), expenseId: String(r.expense_id) }));
+    const obligations = fakeOwned(store, "money_obligations", actor.userId).map((r) => ({
+      id: String(r.id), kind: r.kind, description: String(r.description), amountMinor: Number(r.amount_minor),
+      periodStart: String(r.period_start), periodEnd: String(r.period_end), dueDate: r.due_date ?? null,
+      state: r.state, category: r.category ?? null, purpose: r.purpose ?? null, paymentExpenseId: r.payment_expense_id ?? null,
+    }));
+    return { ok: true as const, value: { periods, movements, budgetPlans, dayCloses, coffeeVisits, coffeeVisitLines, obligations, truncated: false } };
+  }
+
+  async listMoneyDrilldownSlice(actor: { userId: string }, input: {
+    window: { mode: string; endDateExclusive: string; startDate?: string };
+    drilldown: { kind: string; periodId?: string; localDate?: string; weekStart?: string; category?: string; label?: string };
+    limit?: number;
+  }) {
+    const dataResult = await this.listMoneyAnalyticsData(actor, input.window);
+    if (!dataResult.ok) return dataResult;
+    const d = input.drilldown;
+    const movements = dataResult.value.movements.filter((m) => {
+      if (input.window.mode === "calendar" && input.window.startDate && m.bookingDate < input.window.startDate) return false;
+      switch (d.kind) {
+        case "period": return m.periodId === d.periodId;
+        case "day": return m.bookingDate === d.localDate;
+        case "week": return !!d.weekStart && m.bookingDate >= d.weekStart && m.bookingDate < new Date(Date.parse(`${d.weekStart}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+        case "category": return m.kind === "expense" && m.category === d.category;
+        case "merchant": return m.kind === "expense" && (m.merchant ?? m.itemLabel) === d.label;
+        default: return true;
+      }
+    });
+    const limit = Math.max(1, Math.min(500, Math.floor(input.limit ?? 50) || 50));
+    return { ok: true as const, value: { rows: movements.slice(0, limit), hasMore: movements.length > limit } };
   }
 }

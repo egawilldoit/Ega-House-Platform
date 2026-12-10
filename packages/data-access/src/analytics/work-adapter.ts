@@ -90,6 +90,7 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
 
   private async fetchReferences(
     actor: AuthenticatedActor,
+    options: Readonly<{ tolerateAreaErrors?: boolean }> = {},
   ): Promise<RepositoryResult<{ projects: WorkReferenceRow[]; goals: WorkReferenceRow[]; areas: WorkReferenceRow[] }>> {
     const [projectsRes, goalsRes, areasRes] = await Promise.all([
       this.supabase
@@ -110,7 +111,11 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
     ]);
     if (projectsRes.error) return { ok: false, error: sanitizeSupabaseError(projectsRes.error) };
     if (goalsRes.error) return { ok: false, error: sanitizeSupabaseError(goalsRes.error) };
-    if (areasRes.error) return { ok: false, error: sanitizeSupabaseError(areasRes.error) };
+    // Workspace-only MCP tokens have no direct `areas` access: RLS normally
+    // returns [] and must never fail the whole Work report. Only tolerated
+    // for MCP-style queries (includeCheckins === false); direct-user reads
+    // keep strict error propagation.
+    if (areasRes.error && !options.tolerateAreaErrors) return { ok: false, error: sanitizeSupabaseError(areasRes.error) };
     return {
       ok: true,
       value: {
@@ -145,7 +150,11 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
     if (query.actor === "owner") {
       sessionQuery = sessionQuery.eq("actor_kind", "owner");
     }
-    // All six reads are independent: run them concurrently.
+    const mcpStyle = query.includeCheckins === false;
+    // All reads are independent: run them concurrently. When
+    // `includeCheckins === false` (MCP workspace-only tokens), never touch
+    // `daily_checkins` — those tokens have no `personal_ops.read` access and
+    // RLS would only return [].
     const [sessionsRes, tasksRes, eventsRes, blocksRes, checkinsRes, refsRes] = await Promise.all([
       sessionQuery.limit(WORK_SESSIONS_LIMIT),
       this.fetchTasks(actor, WORK_TASKS_LIMIT),
@@ -166,14 +175,16 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
         .gte("local_date", query.startDate)
         .lt("local_date", query.endDateExclusive)
         .limit(WORK_BLOCKS_LIMIT),
-      this.supabase
-        .from("daily_checkins")
-        .select("local_date, overtime_minutes, overtime_reason, personal_minutes")
-        .eq("owner_user_id", actor.userId)
-        .gte("local_date", query.startDate)
-        .lt("local_date", query.endDateExclusive)
-        .limit(WORK_CHECKINS_LIMIT),
-      this.fetchReferences(actor),
+      mcpStyle
+        ? Promise.resolve({ data: [] as unknown[], error: null })
+        : this.supabase
+          .from("daily_checkins")
+          .select("local_date, overtime_minutes, overtime_reason, personal_minutes")
+          .eq("owner_user_id", actor.userId)
+          .gte("local_date", query.startDate)
+          .lt("local_date", query.endDateExclusive)
+          .limit(WORK_CHECKINS_LIMIT),
+      this.fetchReferences(actor, { tolerateAreaErrors: mcpStyle }),
     ]);
     if (sessionsRes.error) return { ok: false, error: sanitizeSupabaseError(sessionsRes.error) };
     if (!tasksRes.ok) return tasksRes;
@@ -235,14 +246,17 @@ export class SupabaseWorkAnalyticsRepository implements WorkAnalyticsRepository 
     const [sessionsRes, tasksRes, refsRes] = await Promise.all([
       sessionQuery.limit(DRILLDOWN_FETCH_LIMIT + 1),
       this.fetchTasks(actor, WORK_TASKS_LIMIT),
-      this.fetchReferences(actor),
+      this.fetchReferences(actor, { tolerateAreaErrors: query.window.includeCheckins === false }),
     ]);
     if (sessionsRes.error) return { ok: false, error: sanitizeSupabaseError(sessionsRes.error) };
     if (!tasksRes.ok) return tasksRes;
     if (!refsRes.ok) return refsRes;
 
     const now = new Date(query.window.nowIso);
-    const window = resolveWorkWindow(query.window.range, query.window.actor, query.window.timezone, now);
+    const custom = query.window.from !== undefined && query.window.to !== undefined
+      ? { from: query.window.from, to: query.window.to }
+      : null;
+    const window = resolveWorkWindow(query.window.range, query.window.actor, query.window.timezone, now, custom);
     const rawRows = (sessionsRes.data ?? []) as unknown as Row[];
     const candidatesTruncated = rawRows.length > DRILLDOWN_FETCH_LIMIT;
     const data: WorkAnalyticsData = {

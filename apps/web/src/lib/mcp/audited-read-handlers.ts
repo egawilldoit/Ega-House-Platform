@@ -257,6 +257,8 @@ export function createAuditedMcpReadHandlers(
     },
 
     getWeeklyReview(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["getWeeklyReview"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_get_weekly_review", authInfo, context, () => handlers.getWeeklyReview(authInfo, input)); },
+    analyticsWork(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["analyticsWork"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_analytics_work", authInfo, context, () => handlers.analyticsWork(authInfo, input)); },
+    analyticsMoney(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["analyticsMoney"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_analytics_money", authInfo, context, () => handlers.analyticsMoney(authInfo, input)); },
     getCalendarSyncStatus(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["getCalendarSyncStatus"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_get_calendar_sync_status", authInfo, context, () => handlers.getCalendarSyncStatus(authInfo, input)); },
     previewTaskReschedule(authInfo: AuthInfo | undefined, input: Parameters<BaseReadHandlers["previewTaskReschedule"]>[1], context?: ProtocolContext): Promise<CallToolResult> { return execute("ega_preview_task_reschedule", authInfo, context, () => handlers.previewTaskReschedule(authInfo, input)); },
     getTask(

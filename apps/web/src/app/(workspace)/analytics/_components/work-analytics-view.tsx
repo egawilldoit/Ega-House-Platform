@@ -30,7 +30,9 @@ export function WorkAnalyticsView({ report }: { report: WorkAnalyticsReport }) {
     opener.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setTitle(label); setSlice(null); setError(null); setLoading(true); setOpen(true);
     try {
-      const result = await fetchWorkDrilldownAction({ range: report.range, actor: report.actor, drilldown });
+      // This view only ever renders preset ranges (page normalizes selection);
+      // "custom" reports arrive via MCP, not this action.
+      const result = await fetchWorkDrilldownAction({ range: report.range === "custom" ? "30d" : report.range, actor: report.actor, drilldown });
       if (id !== request.current) return;
       if (result.ok) setSlice(result.slice); else setError(result.errorMessage);
     } catch { if (id === request.current) setError("Unable to load sessions right now."); }

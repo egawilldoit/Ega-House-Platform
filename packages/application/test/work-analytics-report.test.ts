@@ -4,12 +4,15 @@ import test from "node:test";
 import { DEFAULT_PERSONAL_OPERATIONS } from "@ega/domain";
 
 import type { WorkAnalyticsData, WorkSessionRow } from "../src/analytics/ports";
+import { createAuthenticatedActor } from "../src/auth/actor";
 import {
   buildWorkAnalyticsReport,
   filterWorkDrilldownRows,
+  loadWorkAnalyticsReport,
   workWindowQuery,
   resolveWorkWindow,
 } from "../src/analytics/work-report";
+import { validateCustomDateRange } from "../src/analytics/ports";
 
 const NOW = new Date("2026-06-15T12:00:00.000Z"); // Monday
 
@@ -269,4 +272,80 @@ test("week drilldown includes all seven local days and excludes adjacent days", 
     window: workWindowQuery(window, NOW.toISOString()), drilldown: { kind: "week", weekStart: "2026-06-08" }, limit: 50,
   });
   assert.deepEqual(result.rows.map((row) => row.id), ["14", "13", "12", "11", "10", "09", "08"]);
+});
+
+test("custom range resolves bounded inclusive window with equal-length previous window (DST-safe)", () => {
+  const window = resolveWorkWindow("custom", "owner", "America/New_York", NOW, { from: "2026-03-07", to: "2026-03-09" });
+  assert.equal(window.range, "custom");
+  assert.equal(window.startDate, "2026-03-07");
+  assert.equal(window.endDateExclusive, "2026-03-10");
+  assert.equal(window.dayCount, 3);
+  assert.equal(window.previousStartDate, "2026-03-04");
+  assert.equal(window.previousEndDateExclusive, "2026-03-07");
+  // Mar 7 2026 is EST (UTC-5); Mar 9 is EDT (UTC-4) after spring-forward.
+  assert.equal(window.startUtcIso, "2026-03-07T05:00:00.000Z");
+  assert.equal(window.endUtcIso, "2026-03-10T04:00:00.000Z");
+  const query = workWindowQuery(window, NOW.toISOString(), { includeCheckins: false });
+  assert.equal(query.from, "2026-03-07");
+  assert.equal(query.to, "2026-03-09");
+  assert.equal(query.includeCheckins, false);
+});
+
+test("custom range validation rejects incomplete, reversed, unreal and >366-day spans", async () => {
+  assert.deepEqual(validateCustomDateRange(undefined, undefined), { ok: true, range: null, dayCount: 0 });
+  assert.equal(validateCustomDateRange("2026-01-01", undefined).ok, false);
+  assert.equal(validateCustomDateRange(undefined, "2026-01-01").ok, false);
+  assert.equal(validateCustomDateRange("2026-02-30", "2026-03-01").ok, false);
+  assert.equal(validateCustomDateRange("2026-03-02", "2026-03-01").ok, false);
+  assert.equal(validateCustomDateRange("2025-01-01", "2026-01-02").ok, false); // 367 days
+  const exactly366 = validateCustomDateRange("2025-01-01", "2026-01-01");
+  assert.equal(exactly366.ok, true);
+
+  const actor = createAuthenticatedActor("actor");
+  const repository = {
+    async listWorkAnalyticsData() { return { ok: true as const, value: baseData() }; },
+    async listWorkDrilldownSlice() { throw new Error("unexpected drilldown"); },
+  };
+  const timeContext = {
+    async getTimezone() { return { ok: true as const, value: "UTC" }; },
+    async setTimezone() { throw new Error("unexpected timezone write"); },
+  };
+  for (const input of [
+    { from: "2026-06-01" },
+    { from: "2026-06-10", to: "2026-06-01" },
+    { from: "2026-02-30", to: "2026-03-01" },
+    { from: "2025-01-01", to: "2026-02-04" },
+    { range: "custom" as const },
+  ]) {
+    const result = await loadWorkAnalyticsReport(repository, timeContext, actor, { ...input, now: NOW });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "validation");
+  }
+});
+
+test("loader applies custom bounds so period-over-period deltas use the equal previous window", async () => {
+  const actor = createAuthenticatedActor("actor");
+  const data = baseData({
+    sessions: [
+      closed("current", "2026-06-03T09:00:00.000Z", "2026-06-03T10:00:00.000Z"),
+      closed("previous", "2026-05-27T09:00:00.000Z", "2026-05-27T09:30:00.000Z"),
+      closed("outside", "2026-06-20T09:00:00.000Z", "2026-06-20T10:00:00.000Z"),
+    ],
+  });
+  const result = await loadWorkAnalyticsReport({
+    async listWorkAnalyticsData() { return { ok: true as const, value: data }; },
+    async listWorkDrilldownSlice() { throw new Error("unexpected drilldown"); },
+  }, {
+    async getTimezone() { return { ok: true as const, value: "UTC" }; },
+    async setTimezone() { throw new Error("unexpected timezone write"); },
+  }, actor, { from: "2026-06-01", to: "2026-06-07", now: NOW });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.data.range, "custom");
+    assert.equal(result.data.focus.totalTrackedSeconds, 3600);
+    assert.equal(result.data.focus.previousTotalTrackedSeconds, 1800);
+    assert.equal(result.data.window.dayCount, 7);
+    assert.equal(result.data.previousWindow.startDate, "2026-05-25");
+    assert.equal(result.data.previousWindow.endDateExclusive, "2026-06-01");
+  }
 });
