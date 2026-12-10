@@ -388,6 +388,7 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
           todayPort: port,
           timeContextRepository: new SupabaseTimeContextRepository(client),
           scheduleRepository: port,
+          taskLookup: new SupabaseTasksRepository(client),
         }, input);
         if (!result.ok) return applicationErrorResult(result.errorMessage);
         return resultFromPayload({ ok: true, ...result.data });
@@ -420,6 +421,7 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
             todayPort: port,
             timeContextRepository,
             scheduleRepository: port,
+            taskLookup: new SupabaseTasksRepository(client),
           }, input);
           if (!preview.ok) return applicationErrorResult(preview.errorMessage);
           const pending = await deps.applyPlanMrtr.firstRound({
@@ -434,11 +436,13 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
         if (!resolved.ok) return resolved.result;
         await deps.applyPlanMrtr?.verifySecondRound(ctx, input, principal, resolved.date);
         requireMcpPermission(authInfo, "today.update");
+        const tasksRepo = todayRepositoryFor(deps, authInfo!);
         const result = await applyTodayPlanChanges(actor, {
           todayPort: port,
           timeContextRepository,
-          todayTaskRepository: todayRepositoryFor(deps, authInfo!),
+          todayTaskRepository: tasksRepo,
           scheduleRepository: port,
+          taskLookup: new SupabaseTasksRepository(client),
         }, input);
         if (!result.ok) {
           return result.code === "conflict"

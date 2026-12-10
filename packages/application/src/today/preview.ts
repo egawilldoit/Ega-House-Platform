@@ -1,9 +1,9 @@
-import { isTaskCanceledStatus, isTaskCompletedStatus, isValidIANATimeZone } from "@ega/domain";
+import { isIsoDate, isTaskCanceledStatus, isTaskCompletedStatus, isValidIANATimeZone } from "@ega/domain";
 
 import type { AuthenticatedActor } from "../auth/actor";
 import { buildOperatorProposal, OPERATOR_PROPOSAL_MAX_ESTIMATE_MINUTES } from "../operator/proposal";
 import { buildOperatorSnapshot } from "../operator/snapshot";
-import type { TaskRecord } from "../tasks/ports";
+import type { TaskRecord, TasksRepository } from "../tasks/ports";
 import type { TodayTaskRepository } from "../tasks/mutations-ports";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
 import { sha256Hex } from "../shared/hash";
@@ -108,6 +108,7 @@ export type TodayPlanPreviewDeps = Readonly<{
   todayPort: TodayReadPort;
   timeContextRepository: TimeContextRepository;
   scheduleRepository?: TodayScheduleReader;
+  taskLookup?: Pick<TasksRepository, "getTask">;
 }>;
 
 export type ApplyTodayPlanDeps = Readonly<{
@@ -115,6 +116,7 @@ export type ApplyTodayPlanDeps = Readonly<{
   timeContextRepository: TimeContextRepository;
   todayTaskRepository: TodayTaskRepository;
   scheduleRepository: TodayScheduleRepository;
+  taskLookup?: Pick<TasksRepository, "getTask">;
 }>;
 
 export type ApplyTodayPlanInput = PreviewTodayPlanInput &
@@ -212,7 +214,7 @@ export async function previewTodayPlanChanges(
   if (Number.isNaN(now.getTime())) return applicationFailure("Current time is invalid.", "validation");
 
   const rawDate = typeof input.date === "string" ? input.date.trim() : "";
-  if (rawDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+  if (rawDate && !isIsoDate(rawDate)) {
     return applicationFailure("Today date is invalid.", "validation");
   }
   const rawTimezone =
@@ -228,7 +230,7 @@ export async function previewTodayPlanChanges(
   if (!timeContext.ok) return applicationFailure(timeContext.errorMessage, timeContext.code);
   const timezone = timeContext.data.timezone;
   const date = rawDate || timeContext.data.localDate;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isIsoDate(date)) {
     return applicationFailure("Today date is invalid.", "validation");
   }
 
@@ -307,6 +309,35 @@ export async function previewTodayPlanChanges(
       blockId: entry.blockId === null || entry.blockId === undefined ? null : String(entry.blockId).trim() || null,
     }))
     .filter((entry) => entry.taskId);
+
+  // Look up any explicitly referenced backlog/unpinned tasks not present in
+  // the Today/suggestion pool so normal todo tasks can be previewed & added.
+  if (deps.taskLookup) {
+    const missingIds = [...new Set([
+      ...requestedAddIds,
+      ...blockAssignmentsInput.map((entry) => entry.taskId),
+    ])].filter((id) => !pool.has(id));
+    if (missingIds.length > 0) {
+      const lookups = await Promise.all(
+        missingIds.map((id) => deps.taskLookup!.getTask(actor, id)),
+      );
+      for (const lookup of lookups) {
+        if (!lookup.ok || !lookup.value) continue;
+        const found = lookup.value;
+        pool.set(found.id, {
+          id: found.id,
+          title: found.title,
+          status: found.archivedAt ? "archived" : found.status,
+          priority: found.priority,
+          estimateMinutes: found.estimateMinutes,
+          scheduledStartAt: found.scheduledStartAt ?? null,
+          scheduledEndAt: found.scheduledEndAt ?? null,
+          plannedForDate: found.plannedForDate,
+          hasActiveTimer: plan.activeTimer?.taskId === found.id,
+        });
+      }
+    }
+  }
 
   const conflicts: TodayPlanConflict[] = [];
   const moves: TodayPlanMove[] = [];

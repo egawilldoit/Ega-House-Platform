@@ -432,6 +432,7 @@ export function createMcpReadToolHandlers(
             todayPort: port as never,
             timeContextRepository: new SupabaseTimeContextRepository(client as never),
             scheduleRepository: port as never,
+            taskLookup: new SupabaseTasksRepository(client as never),
           },
           input ?? {},
         );

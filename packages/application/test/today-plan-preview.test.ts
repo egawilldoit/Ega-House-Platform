@@ -314,8 +314,40 @@ test("preview rejects invalid date and timezone", async () => {
   const world = makeWorld({ selected: [] });
   const badDate = await previewTodayPlanChanges(actor, world.deps, { date: "10/08/2026" });
   assert.equal(badDate.ok, false);
+  const impossibleDate = await previewTodayPlanChanges(actor, world.deps, { date: "2026-02-30" });
+  assert.equal(impossibleDate.ok, false);
   const badTz = await previewTodayPlanChanges(actor, world.deps, { date: TODAY, timezone: "Not/AZone" });
   assert.equal(badTz.ok, false);
+});
+
+test("preview resolves unpinned backlog todo tasks via taskLookup and flags archived ones", async () => {
+  const world = makeWorld({ selected: [] });
+  const backlogMap = new Map([
+    ["backlog-todo", {
+      id: "backlog-todo", title: "Unpinned todo", description: null, blockedReason: null,
+      status: "todo" as const, priority: "medium" as const, dueDate: null, estimateMinutes: 30,
+      projectId: "proj-1", goalId: null, plannedForDate: null, focusRank: null,
+      archivedAt: null, updatedAt: "2026-08-10T08:00:00.000Z", reminders: [], recurrence: null,
+    }],
+    ["archived-task", {
+      id: "archived-task", title: "Old archived", description: null, blockedReason: null,
+      status: "todo" as const, priority: "low" as const, dueDate: null, estimateMinutes: 15,
+      projectId: "proj-1", goalId: null, plannedForDate: null, focusRank: null,
+      archivedAt: "2026-08-01T00:00:00.000Z", updatedAt: "2026-08-01T00:00:00.000Z", reminders: [], recurrence: null,
+    }],
+  ]);
+  const taskLookup = {
+    getTask: async (_actor: AuthenticatedActor, id: string) => ok(backlogMap.get(id) ?? null),
+  };
+
+  const result = await previewTodayPlanChanges(actor, { ...world.deps, taskLookup }, {
+    date: TODAY,
+    addTaskIds: ["backlog-todo", "archived-task"],
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.data.moves.map((m) => [m.action, m.taskId]), [["add", "backlog-todo"]]);
+  assert.equal(result.data.conflicts.some((c) => c.kind === "ineligible_task" && c.taskId === "archived-task"), true);
 });
 
 test("apply executes adds, removes and block moves", async () => {
