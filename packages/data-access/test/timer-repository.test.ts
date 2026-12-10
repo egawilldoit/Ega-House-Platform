@@ -64,6 +64,11 @@ class FakeTimerQueryBuilder {
     return this;
   }
 
+  not(column: string, operator: string, value: null) {
+    this.steps.push(`not:${column}:${operator}:${value}`);
+    return this;
+  }
+
   order(column: string) {
     this.steps.push(`order:${column}`);
     return this;
@@ -204,7 +209,7 @@ test("listOpenSessions bounds the active-session read to the single-owner invari
 
   assert.equal(result.ok, true);
   assert.deepEqual(builderCapture[0]?.recordedSteps(), [
-    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id",
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id, handoff_note",
     "eq:owner_user_id=user-timer",
     "is:ended_at=null",
     "order:started_at",
@@ -244,7 +249,7 @@ test("findSessionById scopes the exact id read by actor owner", async () => {
     assert.equal(result.value?.endedAt, null);
   }
   assert.deepEqual(builderCapture[0]?.recordedSteps(), [
-    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id",
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id, handoff_note",
     "eq:id=session-1",
     "eq:owner_user_id=user-timer",
     "maybeSingle",
@@ -337,7 +342,7 @@ test("insertOpenSession returns the mapped session row on success and scopes wri
   }
   assert.deepEqual(builderCapture[0]?.recordedSteps(), [
     'insert:{"owner_user_id":"user-timer","task_id":"task-1","started_at":"2026-08-22T10:00:00.000Z"}',
-    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id",
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id, handoff_note",
     "single",
   ]);
 });
@@ -375,4 +380,77 @@ test("history repository errors remain failures rather than empty success", asyn
   const repository = timerRepository(new FakeTimerSupabase([{ data: null, error: { code: "08006", message: "connection failed" } }]));
   const result = await repository.listSessions(ACTOR, { limit: 25, includeClosed: false });
   assert.equal(result.ok, false);
+});
+
+function captureQueries(fake: FakeTimerSupabase) {
+  const queries: FakeTimerQueryBuilder[] = [];
+  const from = fake.from.bind(fake);
+  fake.from = table => { const query = from(table); queries.push(query); return query; };
+  return queries;
+}
+
+const CLOSED_ROW = { id: "closed", task_id: "task-1", started_at: "2026-08-09T23:00:00Z",
+  ended_at: "2026-08-10T00:00:00Z", duration_seconds: 3600, handoff_note: "next" };
+const SEGMENT = { startedAtIso: CLOSED_ROW.started_at, endedAtIso: CLOSED_ROW.ended_at, durationSeconds: 3600 };
+
+test("past-session batch stamps operation identity only on first segment and writes only execution evidence", async () => {
+  const fake = new FakeTimerSupabase([{ data: [CLOSED_ROW, { ...CLOSED_ROW, id: "second" }], error: null }]);
+  const queries = captureQueries(fake);
+  const result = await timerRepository(fake).insertCompletedSessions(ACTOR, {
+    taskId: "task-1", segments: [SEGMENT, { ...SEGMENT, handoffNote: "next" }], mcpOperationId: "op", mcpClientId: "client",
+  });
+  assert.equal(result.ok, true);
+  const insert = queries[0].recordedSteps().find(step => step.startsWith("insert:"))!;
+  const rows = JSON.parse(insert.slice(7));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].mcp_operation_id, "op");
+  assert.equal(rows[0].mcp_client_id, "client");
+  assert.equal(rows[1].mcp_operation_id, undefined);
+  assert.equal(rows[1].mcp_client_id, undefined);
+  assert.ok(rows.every((row: Record<string, unknown>) => row.owner_user_id === ACTOR.userId && row.duration_seconds === 3600));
+  assert.equal(queries.length, 1);
+});
+
+test("concurrent past-session operation collision replays exact owner and client without another batch", async () => {
+  const fake = new FakeTimerSupabase([
+    { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "task_sessions_mcp_operation_unique"' } },
+    { data: CLOSED_ROW, error: null },
+  ]);
+  const queries = captureQueries(fake);
+  const result = await timerRepository(fake).insertCompletedSessions(ACTOR, {
+    taskId: "task-1", segments: [SEGMENT, SEGMENT], mcpOperationId: "op", mcpClientId: "client",
+  });
+  assert.equal(result.ok && result.value.id, "closed");
+  for (const step of ["eq:owner_user_id=user-timer", "eq:mcp_operation_id=op", "eq:mcp_client_id=client"]) {
+    assert.ok(queries[1].recordedSteps().includes(step));
+  }
+});
+
+test("completed timing update is owner scoped, closed-row fenced, and preserves omitted handoff", async () => {
+  for (const handoffNote of [undefined, null, "fixed"]) {
+    const fake = new FakeTimerSupabase([{ data: CLOSED_ROW, error: null }]);
+    const queries = captureQueries(fake);
+    const result = await timerRepository(fake).updateCompletedSession(ACTOR, {
+      ...SEGMENT, sessionId: "closed", updatedAtIso: "2026-08-10T12:00:00Z", ...(handoffNote !== undefined ? { handoffNote } : {}),
+    });
+    assert.equal(result.ok, true);
+    const steps = queries[0].recordedSteps();
+    assert.ok(steps.includes("eq:owner_user_id=user-timer"));
+    assert.ok(steps.includes("eq:id=closed"));
+    assert.ok(steps.includes("not:ended_at:is:null"));
+    const payload = JSON.parse(steps.find(step => step.startsWith("update:"))!.slice(7));
+    assert.equal(Object.hasOwn(payload, "handoff_note"), handoffNote !== undefined);
+    assert.equal(payload.handoff_note, handoffNote);
+    assert.deepEqual(Object.keys(payload).sort(), ["started_at", "ended_at", "duration_seconds", "updated_at", ...(handoffNote !== undefined ? ["handoff_note"] : [])].sort());
+  }
+});
+
+test("retroactive eligibility allows review but rejects archived, completed, canceled and foreign tasks", async () => {
+  for (const [status, archived_at, eligible] of [["review", null, true], ["completed", null, false], ["canceled", null, false], ["pending", "2026-01-01", false]] as const) {
+    const fake = new FakeTimerSupabase([{ data: { id: "task", title: "Task", status, archived_at }, error: null }], "tasks");
+    const queries = captureQueries(fake);
+    const result = await timerRepository(fake).getLoggableTask(ACTOR, { taskId: "task" });
+    assert.equal(result.ok && result.value?.eligible, eligible);
+    assert.ok(queries[0].recordedSteps().includes("eq:owner_user_id=user-timer"));
+  }
 });

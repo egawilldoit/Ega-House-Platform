@@ -4,6 +4,10 @@ import test from "node:test";
 import {
   createAuthenticatedActor,
   getTimerWorkspace,
+  logPastTaskSession,
+  updateTaskSessionTiming,
+  type CompletedSessionTiming,
+  type TimerSessionTimingRepository,
   startTaskSession,
   stopTaskSession,
   summarizeTimerSessions,
@@ -12,7 +16,6 @@ import {
   type StartableTask,
   type TimeContextRepository,
   type TimerSessionRecord,
-  type TimerSessionRepository,
 } from "../src/index";
 
 function ok<T>(value: T): RepositoryResult<T> {
@@ -30,7 +33,7 @@ class FakeTimeContextRepo implements TimeContextRepository {
   }
 }
 
-class FakeTimerRepository implements TimerSessionRepository {
+class FakeTimerRepository implements TimerSessionTimingRepository {
   sessions: TimerSessionRecord[] = [];
   finalized: Array<{ sessionId: string; endedAtIso: string; durationSeconds: number }> = [];
   nextId = 1;
@@ -135,9 +138,36 @@ class FakeTimerRepository implements TimerSessionRepository {
     return ok(session);
   }
 
+  async getLoggableTask(actor: AuthenticatedActor, input: { taskId: string }) {
+    return this.getStartableTask(actor, input);
+  }
+
+  async insertCompletedSessions(actor: AuthenticatedActor, input: {
+    taskId: string; segments: readonly CompletedSessionTiming[]; mcpOperationId?: string; mcpClientId?: string;
+  }) {
+    const rows = input.segments.map(segment => ({
+      id: `session-${this.nextId++}`, taskId: input.taskId, startedAt: segment.startedAtIso,
+      endedAt: segment.endedAtIso, durationSeconds: segment.durationSeconds,
+      handoffNote: segment.handoffNote ?? null, taskTitle: "Seeded task",
+    }));
+    this.sessions.push(...rows);
+    for (const row of rows) this.owners.set(row.id, actor.userId);
+    if (input.mcpOperationId && input.mcpClientId) this.operationSessions.set(`${input.mcpClientId}:${input.mcpOperationId}`, rows[0]);
+    return ok(rows[0]);
+  }
+
+  async updateCompletedSession(actor: AuthenticatedActor, input: CompletedSessionTiming & { sessionId: string }) {
+    const row = this.sessions.find(session => session.id === input.sessionId && this.owns(actor, session.id) && session.endedAt !== null);
+    if (!row) return ok(null);
+    const updated = { ...row, startedAt: input.startedAtIso, endedAt: input.endedAtIso, durationSeconds: input.durationSeconds,
+      ...(input.handoffNote !== undefined ? { handoffNote: input.handoffNote } : {}), };
+    this.sessions = this.sessions.map(session => session.id === row.id ? updated : session);
+    return ok(updated);
+  }
+
   async finalizeOpenSession(
     actor: AuthenticatedActor,
-    input: { sessionId: string; endedAtIso: string; durationSeconds: number },
+    input: { sessionId: string; endedAtIso: string; durationSeconds: number; handoffNote?: string | null },
   ) {
     const session = this.sessions.find(
       (candidate) =>
@@ -162,7 +192,7 @@ class FakeTimerRepository implements TimerSessionRepository {
     }
     this.sessions = this.sessions.map((candidate) =>
       candidate.id === input.sessionId && candidate.endedAt === null
-        ? { ...candidate, endedAt: input.endedAtIso, durationSeconds: input.durationSeconds }
+        ? { ...candidate, endedAt: input.endedAtIso, durationSeconds: input.durationSeconds, ...(input.handoffNote !== undefined ? { handoffNote: input.handoffNote } : {}) }
         : candidate,
     );
     this.finalized.push(input);
@@ -583,3 +613,98 @@ function summarizeTimerEntries() {
     "2026-08-10T23:40:00.000Z",
   );
 }
+
+const PAST = { taskId: "task-1", startedAt: "2026-08-09T21:30:00Z", endedAt: "2026-08-09T23:30:00Z" };
+
+test("past logging works with a live timer and splits at owner-local midnight with stable replay", async () => {
+  const repository = new FakeTimerRepository();
+  repository.seed({ id: "running" });
+  const actor = createAuthenticatedActor("user-timer");
+  const context = new FakeTimeContextRepo("Europe/Paris");
+  const input = { ...PAST, handoffNote: "  Continue tomorrow  ", mcpOperationId: "op", mcpClientId: "client" };
+  const first = await logPastTaskSession(actor, repository, context, input, { now: NOW });
+  assert.equal(first.ok, true);
+  const closed = repository.sessions.filter(row => row.endedAt !== null);
+  assert.deepEqual(closed.map(row => [row.startedAt, row.endedAt, row.durationSeconds]), [
+    ["2026-08-09T21:30:00.000Z", "2026-08-09T22:00:00.000Z", 1800],
+    ["2026-08-09T22:00:00.000Z", "2026-08-09T23:30:00.000Z", 5400],
+  ]);
+  assert.equal(closed[0].handoffNote, "Continue tomorrow");
+  assert.equal(repository.sessions[0].endedAt, null);
+  repository.startableOverride = { eligible: false, reason: "Completed", taskTitle: "Task" };
+  const retry = await logPastTaskSession(actor, repository, context, input, { now: NOW });
+  assert.deepEqual(retry, first);
+  assert.equal(repository.sessions.length, 3);
+});
+
+test("single-day logging derives duration and normalizes an empty handoff note", async () => {
+  const repository = new FakeTimerRepository();
+  const result = await logPastTaskSession(createAuthenticatedActor("user-timer"), repository, new FakeTimeContextRepo("UTC"), {
+    ...PAST, handoffNote: "  ",
+  }, { now: NOW });
+  assert.equal(result.ok, true);
+  assert.equal(repository.sessions.length, 1);
+  assert.equal(repository.sessions[0].durationSeconds, 7200);
+  assert.equal(repository.sessions[0].handoffNote, null);
+});
+
+test("timing mutations reject invalid intervals and notes without any writes", async () => {
+  for (const patch of [
+    { endedAt: "2026-08-10T12:01:01Z" },
+    { endedAt: PAST.startedAt },
+    { endedAt: "2026-08-09T20:00:00Z" },
+    { startedAt: "2026-08-09T21:30:00" },
+    { endedAt: "2026-08-09T23:30:00" },
+    { startedAt: "2026-08-01T21:30:00Z" },
+    { startedAt: "invalid" },
+    { startedAt: "2026-02-30T10:00:00Z", endedAt: "2026-03-03T10:00:00Z" },
+    { handoffNote: "x".repeat(1001) },
+  ]) {
+    const repository = new FakeTimerRepository();
+    const actor = createAuthenticatedActor("user-timer");
+    assert.equal((await logPastTaskSession(actor, repository, new FakeTimeContextRepo("UTC"), { ...PAST, ...patch }, { now: NOW })).ok, false);
+    assert.equal((await updateTaskSessionTiming(actor, repository, { ...PAST, sessionId: "missing", ...patch }, { now: NOW })).ok, false);
+    assert.equal(repository.sessions.length, 0);
+  }
+});
+
+test("past logging rejects missing and ineligible tasks", async () => {
+  for (const reason of ["Archived", "Completed", "Canceled"]) {
+    const repository = new FakeTimerRepository();
+    repository.startableOverride = { eligible: false, reason, taskTitle: "Task" };
+    const result = await logPastTaskSession(createAuthenticatedActor("user-timer"), repository, new FakeTimeContextRepo(), PAST, { now: NOW });
+    assert.equal(result.ok, false);
+    assert.equal(repository.sessions.length, 0);
+  }
+  const result = await logPastTaskSession(createAuthenticatedActor("user-timer"), new FakeTimerRepository(), new FakeTimeContextRepo(), { ...PAST, taskId: "missing" }, { now: NOW });
+  assert.equal(result.ok, false);
+});
+
+test("completed timing edits derive duration, preserve omitted notes, and reject open or foreign sessions", async () => {
+  const repository = new FakeTimerRepository();
+  const actor = createAuthenticatedActor("user-timer");
+  repository.seed({ id: "closed", endedAt: "2026-08-10T09:00:00Z", handoffNote: "original" });
+  repository.seed({ id: "running" });
+  const input = { sessionId: "closed", startedAt: PAST.startedAt, endedAt: PAST.endedAt };
+  const updated = await updateTaskSessionTiming(actor, repository, input, { now: NOW });
+  assert.equal(updated.ok, true);
+  if (updated.ok) { assert.equal(updated.data.durationSeconds, 7200); assert.equal(updated.data.handoffNote, "original"); }
+  const note = await updateTaskSessionTiming(actor, repository, { ...input, handoffNote: " fixed " }, { now: NOW });
+  assert.equal(note.ok && note.data.handoffNote, "fixed");
+  const cleared = await updateTaskSessionTiming(actor, repository, { ...input, handoffNote: null }, { now: NOW });
+  assert.equal(cleared.ok && cleared.data.handoffNote, null);
+  const before = structuredClone(repository.sessions);
+  assert.equal((await updateTaskSessionTiming(actor, repository, { ...input, sessionId: "running" }, { now: NOW })).ok, false);
+  assert.equal((await updateTaskSessionTiming(createAuthenticatedActor("other"), repository, input, { now: NOW })).ok, false);
+  assert.deepEqual(repository.sessions, before);
+});
+
+test("stop captures handoff atomically and replay cannot overwrite the winner's note", async () => {
+  const repository = new FakeTimerRepository();
+  repository.seed({ id: "running" });
+  const actor = createAuthenticatedActor("user-timer");
+  assert.equal((await stopTaskSession(actor, repository, { sessionId: "running", handoffNote: " next " }, { now: NOW })).ok, true);
+  assert.equal(repository.sessions[0].handoffNote, "next");
+  await stopTaskSession(actor, repository, { sessionId: "running", handoffNote: "different" }, { now: NOW });
+  assert.equal(repository.sessions[0].handoffNote, "next");
+});

@@ -1,4 +1,4 @@
-import { getLocalDayWindow } from "@ega/domain";
+import { getLocalDayWindow, getLocalDateInTimezone } from "@ega/domain";
 
 import {
   formatDurationLabel,
@@ -9,7 +9,7 @@ import {
 import type { AuthenticatedActor } from "../auth/actor";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
 import { resolveTimeContext, type TimeContextRepository } from "../shared/time-context";
-import type { TimerSessionRecord, TimerSessionRepository } from "./ports";
+import type { CompletedSessionTiming, TimerSessionRecord, TimerSessionRepository, TimerSessionTimingRepository } from "./ports";
 
 /**
  * Canonical timer failure messages. Transport layers map these to protocol
@@ -262,11 +262,14 @@ export async function startTaskSession(
 export async function stopTaskSession(
   actor: AuthenticatedActor,
   repository: TimerSessionRepository,
-  input: Readonly<{ sessionId?: unknown }>,
+  input: Readonly<{ sessionId?: unknown; handoffNote?: string | null }>,
   options: Readonly<{ now?: Date }> = {},
 ): Promise<ApplicationResult<TimerStopOutcome>> {
   const sessionId = String(input.sessionId ?? "").trim();
   if (!sessionId) return applicationFailure(TIMER_SESSION_ID_REQUIRED_MESSAGE);
+
+  const note = normalizeTimerHandoffNote(input.handoffNote);
+  if (!note.ok) return note;
 
   // Stop must target the exact session the caller observed. Falling back to a
   // "newest open" session can end a different device's newer timer.
@@ -290,6 +293,7 @@ export async function stopTaskSession(
     sessionId: session.id,
     endedAtIso,
     durationSeconds,
+    ...(input.handoffNote !== undefined ? { handoffNote: note.data } : {}),
   });
   if (!finalizeResult.ok) return applicationFailure("Unable to stop the timer right now.");
   if (finalizeResult.value) {
@@ -314,4 +318,132 @@ export async function stopTaskSession(
   }
 
   return applicationFailure(TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE);
+}
+
+export type LogPastTaskSessionInput = Readonly<{
+  taskId: string;
+  startedAt: string;
+  endedAt: string;
+  timezone?: string;
+  handoffNote?: string | null;
+  mcpOperationId?: string;
+  mcpClientId?: string;
+}>;
+
+export type UpdateTaskSessionTimingInput = Readonly<{
+  sessionId: string;
+  startedAt: string;
+  endedAt: string;
+  handoffNote?: string | null;
+}>;
+
+function normalizeTimerHandoffNote(note: unknown): ApplicationResult<string | null> {
+  if (note === undefined || note === null) return applicationSuccess(null);
+  if (typeof note !== "string") return applicationFailure("Handoff note must be a string or null.");
+  const trimmed = note.trim();
+  if (trimmed.length > 1000) return applicationFailure("Handoff note must be 1000 characters or fewer.");
+  return applicationSuccess(trimmed || null);
+}
+
+function validateCompletedTiming(
+  input: Readonly<{ startedAt: string; endedAt: string; handoffNote?: string | null }>,
+  now: Date,
+): ApplicationResult<CompletedSessionTiming> {
+  // Explicit offsets are mandatory; Date.parse alone accepts naive/local dates.
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+  const isValidTimestamp = (value: string): boolean => {
+    if (typeof value !== "string" || !iso.test(value) || !Number.isFinite(Date.parse(value))) return false;
+    // Date.parse normalizes impossible dates such as February 30; reject them.
+    const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+    const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
+  };
+  if (![input.startedAt, input.endedAt].every(isValidTimestamp)) {
+    return applicationFailure("Start and end must be valid ISO timestamps with an explicit timezone offset or Z.");
+  }
+  if (!Number.isFinite(now.getTime())) return applicationFailure("Current time is invalid.");
+  const start = Date.parse(input.startedAt);
+  const end = Date.parse(input.endedAt);
+  if (end <= start) return applicationFailure("End time must be after start time.");
+  if (end > now.getTime() + 60_000) return applicationFailure("End time cannot be in the future.");
+  if (end - start > 7 * 86400_000) return applicationFailure("A session cannot span more than 7 days.");
+  const note = normalizeTimerHandoffNote(input.handoffNote);
+  if (!note.ok) return note;
+  return applicationSuccess({
+    startedAtIso: new Date(start).toISOString(),
+    endedAtIso: new Date(end).toISOString(),
+    durationSeconds: Math.floor((end - start) / 1000),
+    ...(input.handoffNote !== undefined ? { handoffNote: note.data } : {}),
+  });
+}
+
+/** Actual execution evidence only: this use case never changes planning state. */
+export async function logPastTaskSession(
+  actor: AuthenticatedActor,
+  repository: TimerSessionTimingRepository,
+  timeContextRepository: TimeContextRepository,
+  input: LogPastTaskSessionInput,
+  options: Readonly<{ now?: Date }> = {},
+): Promise<ApplicationResult<TimerSessionRecord>> {
+  const now = options.now ?? new Date();
+  const timing = validateCompletedTiming(input, now);
+  if (!timing.ok) return timing;
+  const taskId = input.taskId.trim();
+  if (!taskId) return applicationFailure("Task is required.");
+  if (Boolean(input.mcpOperationId) !== Boolean(input.mcpClientId)) {
+    return applicationFailure("Both MCP operation and client ids are required.");
+  }
+  if (input.mcpOperationId && input.mcpClientId) {
+    const replay = await repository.findSessionByOperation(actor, { mcpOperationId: input.mcpOperationId, mcpClientId: input.mcpClientId });
+    if (!replay.ok) return applicationFailure("Unable to verify the timer operation right now.");
+    if (replay.value) return applicationSuccess(replay.value);
+  }
+  const task = await repository.getLoggableTask(actor, { taskId });
+  if (!task.ok) return applicationFailure("Unable to verify the task right now.");
+  if (!task.value) return applicationFailure(TIMER_TASK_UNAVAILABLE_MESSAGE);
+  if (!task.value.eligible) return applicationFailure(task.value.reason ?? "This task cannot receive logged sessions.");
+  const context = await resolveTimeContext(actor, timeContextRepository, { requestedTimezone: input.timezone, now });
+  if (!context.ok) return context;
+  const segments: CompletedSessionTiming[] = [];
+  let cursor = Date.parse(timing.data.startedAtIso);
+  const end = Date.parse(timing.data.endedAtIso);
+  while (cursor < end) {
+    const day = getLocalDayWindow(context.data.timezone, getLocalDateInTimezone(new Date(cursor), context.data.timezone));
+    const segmentEnd = Math.min(end, Date.parse(day.endUtcIso));
+    segments.push({
+      ...timing.data,
+      startedAtIso: new Date(cursor).toISOString(),
+      endedAtIso: new Date(segmentEnd).toISOString(),
+      durationSeconds: Math.floor((segmentEnd - cursor) / 1000),
+    });
+    cursor = segmentEnd;
+  }
+  const inserted = await repository.insertCompletedSessions(actor, {
+    taskId, segments, mcpOperationId: input.mcpOperationId, mcpClientId: input.mcpClientId,
+  });
+  return inserted.ok ? applicationSuccess(inserted.value) : applicationFailure("Unable to log this session right now.");
+}
+
+export async function updateTaskSessionTiming(
+  actor: AuthenticatedActor,
+  repository: TimerSessionTimingRepository,
+  input: UpdateTaskSessionTimingInput,
+  options: Readonly<{ now?: Date }> = {},
+): Promise<ApplicationResult<TimerSessionRecord>> {
+  const now = options.now ?? new Date();
+  const timing = validateCompletedTiming(input, now);
+  if (!timing.ok) return timing;
+  const sessionId = input.sessionId.trim();
+  if (!sessionId) return applicationFailure("Session is required.");
+  const existing = await repository.findSessionById(actor, { sessionId });
+  if (!existing.ok) return applicationFailure("Unable to load this session right now.");
+  if (!existing.value) return applicationFailure("Session not found.");
+  if (existing.value.endedAt === null) return applicationFailure("Only completed sessions can be edited right now.");
+  // Match the web editor: correct the single completed row in place. Readers
+  // clip interval overlaps to owner-local days, including cross-midnight rows.
+  const updated = await repository.updateCompletedSession(actor, { sessionId, ...timing.data, updatedAtIso: now.toISOString() });
+  if (!updated.ok) return applicationFailure("Unable to update this session right now.");
+  if (!updated.value) return applicationFailure("Only completed sessions can be edited right now.");
+  return applicationSuccess(updated.value);
 }

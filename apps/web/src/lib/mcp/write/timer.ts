@@ -9,6 +9,8 @@ import {
   resolveTimeContext,
   resolveTimerWorkBlock,
   startTaskSession,
+  logPastTaskSession,
+  updateTaskSessionTiming,
   stopTaskSession,
   TIMER_ALREADY_RUNNING_MESSAGE,
   TIMER_NO_OPEN_SESSION_MATCH_MESSAGE,
@@ -26,9 +28,14 @@ export type McpWriteModuleDeps = {
 
 export type McpTimerStartInput = Readonly<{ taskId: string; operationId?: string; workBlockId?: string; switchFromSessionId?: string }>;
 
-export type McpTimerStopInput = Readonly<{ sessionId: string; operationId?: string }>;
+export type McpTimerStopInput = Readonly<{ sessionId: string; operationId?: string; handoffNote?: string | null }>;
+
+export type McpTimerLogInput = Readonly<{ taskId: string; startedAt: string; endedAt: string; timezone?: string; handoffNote?: string | null; operationId: string }>;
+export type McpTimerUpdateInput = Readonly<{ sessionId: string; startedAt: string; endedAt: string; handoffNote?: string | null; operationId: string }>;
 
 export type McpTimerModuleHandlers = {
+  logTimerSession(authInfo: AuthInfo | undefined, input: McpTimerLogInput): Promise<CallToolResult>;
+  updateTimerSession(authInfo: AuthInfo | undefined, input: McpTimerUpdateInput): Promise<CallToolResult>;
   listTimerSessions(
     authInfo: AuthInfo | undefined,
     input?: McpTimerListInput,
@@ -161,6 +168,29 @@ export function createMcpTimerModuleHandlers(
       }
     },
 
+    async logTimerSession(authInfo, input) {
+      try {
+        assertWritesEnabled();
+        const principal = requireMcpPermission(authInfo, "timer.create");
+        const client = createClient(authInfo as AuthInfo);
+        const result = await logPastTaskSession(createAuthenticatedActor(principal.ownerUserId),
+          new SupabaseTimerSessionRepository(client), new SupabaseTimeContextRepository(client), {
+            ...input, mcpOperationId: input.operationId, mcpClientId: principal.oauthClientId,
+          });
+        return result.ok ? resultFromPayload({ ok: true, session: result.data }) : errorResult(mapCanonicalTimerFailure(result.errorMessage));
+      } catch (error) { return mapModuleError(error); }
+    },
+
+    async updateTimerSession(authInfo, input) {
+      try {
+        assertWritesEnabled();
+        const principal = requireMcpPermission(authInfo, "timer.update");
+        const result = await updateTaskSessionTiming(createAuthenticatedActor(principal.ownerUserId),
+          createRepository(authInfo as AuthInfo), input);
+        return result.ok ? resultFromPayload({ ok: true, session: result.data }) : errorResult(mapCanonicalTimerFailure(result.errorMessage));
+      } catch (error) { return mapModuleError(error); }
+    },
+
     async stopTimer(authInfo, input) {
       try {
         assertWritesEnabled();
@@ -168,7 +198,7 @@ export function createMcpTimerModuleHandlers(
         const actor = createAuthenticatedActor(principal.ownerUserId);
         const repository = createRepository(authInfo as AuthInfo);
 
-        const result = await stopTaskSession(actor, repository, { sessionId: input.sessionId });
+        const result = await stopTaskSession(actor, repository, { sessionId: input.sessionId, ...(input.handoffNote !== undefined ? { handoffNote: input.handoffNote } : {}) });
         if (!result.ok) {
           return errorResult(mapCanonicalTimerFailure(result.errorMessage));
         }

@@ -18,6 +18,8 @@ import {
 } from "@/lib/mcp/write/timer";
 
 const mocks = vi.hoisted(() => ({
+  logPastTaskSession: vi.fn(),
+  updateTaskSessionTiming: vi.fn(),
   startTaskSession: vi.fn(),
   stopTaskSession: vi.fn(),
   repositoryFactory: vi.fn(),
@@ -27,6 +29,8 @@ vi.mock("@ega/application", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@ega/application")>();
   return {
     ...actual,
+    logPastTaskSession: mocks.logPastTaskSession,
+    updateTaskSessionTiming: mocks.updateTaskSessionTiming,
     startTaskSession: mocks.startTaskSession,
     stopTaskSession: mocks.stopTaskSession,
   };
@@ -34,6 +38,7 @@ vi.mock("@ega/application", async (importOriginal) => {
 
 vi.mock("@ega/data-access", () => ({
   SupabaseTimerSessionRepository: mocks.repositoryFactory,
+  SupabaseTimeContextRepository: vi.fn(function () { return {}; }),
 }));
 
 const PRINCIPAL: McpPrincipal = {
@@ -416,5 +421,22 @@ describe("MCP timer write module handlers", () => {
       expect(structured(listResult)).toMatchObject({ ok: true });
       expect(mocks.startTaskSession).not.toHaveBeenCalled();
     });
+  });
+});
+
+
+describe("past timer session handlers", () => {
+  it("delegates logging with authenticated operation identity and timing edits", async () => {
+    withRepositoryMock();
+    const handlers = createMcpTimerModuleHandlers(createDependencies(), true);
+    mocks.logPastTaskSession.mockResolvedValue({ ok: true, data: CLOSED_SESSION });
+    mocks.updateTaskSessionTiming.mockResolvedValue({ ok: true, data: CLOSED_SESSION });
+    const auth = createMcpAuthInfo("test-bearer", PRINCIPAL);
+    const timing = { startedAt: CLOSED_SESSION.startedAt, endedAt: CLOSED_SESSION.endedAt, handoffNote: "next", operationId: "00000000-0000-4000-8000-000000000001" };
+    expect((await handlers.logTimerSession(auth, { ...timing, taskId: CLOSED_SESSION.taskId })).isError).not.toBe(true);
+    expect(mocks.logPastTaskSession.mock.calls.at(-1)?.[3]).toMatchObject({ ...timing, mcpOperationId: timing.operationId, mcpClientId: PRINCIPAL.oauthClientId });
+    expect((await handlers.updateTimerSession(auth, { ...timing, sessionId: CLOSED_SESSION.id })).isError).not.toBe(true);
+    expect(mocks.updateTaskSessionTiming.mock.calls.at(-1)?.[2]).toMatchObject(timing);
+    expect((await handlers.logTimerSession(createMcpAuthInfo("read", READ_ONLY_PRINCIPAL), { ...timing, taskId: CLOSED_SESSION.taskId })).isError).toBe(true);
   });
 });

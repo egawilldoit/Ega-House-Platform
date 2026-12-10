@@ -113,6 +113,8 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_remove_task_from_today", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_update_today_task_status", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_clear_completed_today", requiredPermission: "today.update", writesEnabledRequired: true },
+  { name: "ega_log_timer_session", requiredPermission: "timer.create", writesEnabledRequired: true },
+  { name: "ega_update_timer_session", requiredPermission: "timer.update", writesEnabledRequired: true },
   // Timer writes
   { name: "ega_start_timer", requiredPermission: "timer.create", writesEnabledRequired: true },
   { name: "ega_stop_timer", requiredPermission: "timer.update", writesEnabledRequired: true },
