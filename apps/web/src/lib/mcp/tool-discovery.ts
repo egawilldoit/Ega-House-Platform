@@ -28,6 +28,10 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_get_today_plan", requiredPermission: "today.read" },
   { name: "ega_preview_today_plan", requiredPermission: "today.read" },
   { name: "ega_list_timer_sessions", requiredPermission: "timer.read" },
+  // Analytics (Slice 6): Work is discoverable with tasks.read (handler also
+  // requires timer.read); Money requires the explicit personal_ops.read grant.
+  { name: "ega_analytics_work", requiredPermission: "tasks.read" },
+  { name: "ega_analytics_money", requiredPermission: "personal_ops.read" },
   // Personal Operations reads (PO-13): explicit grants only, no inherit from
   // legacy profiles.
   { name: "ega_personal_ops_summary", requiredPermission: "personal_ops.read" },

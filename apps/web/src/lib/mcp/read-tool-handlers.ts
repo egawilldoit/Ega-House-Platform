@@ -25,6 +25,11 @@ import {
   getTodayPlan as getTodayPlanFromApplication,
   previewTodayPlanChanges,
 } from "@ega/application";
+import { loadMoneyAnalyticsReport, loadMoneyDrilldownSlice } from "@ega/application/analytics/money-report";
+import { validateCustomDateRange, type MoneyDrilldownQuery, type WorkDrilldownQuery } from "@ega/application/analytics/ports";
+import { loadWorkAnalyticsReport, loadWorkDrilldownSlice } from "@ega/application/analytics/work-report";
+import { SupabaseMoneyAnalyticsRepository } from "@ega/data-access/analytics/money-adapter";
+import { SupabaseWorkAnalyticsRepository } from "@ega/data-access/analytics/work-adapter";
 import { isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 import {
   SupabaseMoneyRepository,
@@ -131,6 +136,96 @@ export class McpInvalidArgumentError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "McpInvalidArgumentError";
+  }
+}
+
+export type McpAnalyticsWorkInput = {
+  range?: "7d" | "30d" | "90d" | "ytd";
+  from?: string;
+  to?: string;
+  timezone?: string;
+  actor?: "owner" | "all";
+  includeDetails?: boolean;
+  drilldown?: WorkDrilldownQuery;
+  detailLimit?: number;
+};
+
+export type McpAnalyticsMoneyInput = {
+  mode?: "periods" | "calendar";
+  range?: "3p" | "6p" | "30d" | "90d" | "ytd";
+  from?: string;
+  to?: string;
+  timezone?: string;
+  includeDetails?: boolean;
+  drilldown?: MoneyDrilldownQuery;
+  detailLimit?: number;
+};
+
+function validateAnalyticsWindow(input: { from?: string; to?: string; timezone?: string }): void {
+  const custom = validateCustomDateRange(input.from, input.to);
+  if (!custom.ok) throw new McpInvalidArgumentError(custom.message);
+  if (input.timezone !== undefined && !isValidIANATimeZone(input.timezone)) {
+    throw new McpInvalidArgumentError("timezone must be a valid IANA timezone.");
+  }
+}
+
+function validateDetailLimit(detailLimit: number | undefined): number {
+  if (detailLimit === undefined) return 25;
+  if (!Number.isInteger(detailLimit) || detailLimit < 1 || detailLimit > 100) {
+    throw new McpInvalidArgumentError("detailLimit must be an integer between 1 and 100.");
+  }
+  return detailLimit;
+}
+
+function validateWorkDrilldown(drilldown: WorkDrilldownQuery | undefined): void {
+  if (!drilldown) return;
+  switch (drilldown.kind) {
+    case "day":
+      if (!isIsoDate(drilldown.localDate)) throw new McpInvalidArgumentError("drilldown.localDate must be a real calendar date in YYYY-MM-DD form.");
+      return;
+    case "week":
+      if (!isIsoDate(drilldown.weekStart)) throw new McpInvalidArgumentError("drilldown.weekStart must be a real calendar date in YYYY-MM-DD form.");
+      return;
+    case "heatmapCell":
+      if (!Number.isInteger(drilldown.dayOfWeek) || drilldown.dayOfWeek < 0 || drilldown.dayOfWeek > 6
+        || !Number.isInteger(drilldown.hour) || drilldown.hour < 0 || drilldown.hour > 23) {
+        throw new McpInvalidArgumentError("drilldown.dayOfWeek must be 0..6 and drilldown.hour must be 0..23.");
+      }
+      return;
+    case "project":
+    case "goal":
+    case "area":
+      if (typeof drilldown.id !== "string" || drilldown.id.trim() === "") {
+        throw new McpInvalidArgumentError("drilldown.id must be a non-empty string.");
+      }
+      return;
+  }
+}
+
+function validateMoneyDrilldown(drilldown: MoneyDrilldownQuery | undefined): void {
+  if (!drilldown) return;
+  switch (drilldown.kind) {
+    case "period":
+      if (typeof drilldown.periodId !== "string" || drilldown.periodId.trim() === "") {
+        throw new McpInvalidArgumentError("drilldown.periodId must be a non-empty string.");
+      }
+      return;
+    case "day":
+      if (!isIsoDate(drilldown.localDate)) throw new McpInvalidArgumentError("drilldown.localDate must be a real calendar date in YYYY-MM-DD form.");
+      return;
+    case "week":
+      if (!isIsoDate(drilldown.weekStart)) throw new McpInvalidArgumentError("drilldown.weekStart must be a real calendar date in YYYY-MM-DD form.");
+      return;
+    case "category":
+      if (typeof drilldown.category !== "string" || drilldown.category.trim() === "") {
+        throw new McpInvalidArgumentError("drilldown.category must be a non-empty string.");
+      }
+      return;
+    case "merchant":
+      if (typeof drilldown.label !== "string" || drilldown.label.trim() === "") {
+        throw new McpInvalidArgumentError("drilldown.label must be a non-empty string.");
+      }
+      return;
   }
 }
 
@@ -245,6 +340,154 @@ export function createMcpReadToolHandlers(
         if (input.timezone !== undefined && !isValidIANATimeZone(input.timezone)) throw new McpInvalidArgumentError("timezone must be a valid IANA timezone.");
         const review = await readWeeklyReview(createClient(dependencies, authInfo!) as unknown as SupabaseClient, principal.ownerUserId, input);
         return resultFromPayload({ ok: true, ...review });
+      } catch (error) { return errorResult(error); }
+    },
+
+    async analyticsWork(authInfo: AuthInfo | undefined, input: McpAnalyticsWorkInput = {}): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "tasks.read");
+        requireMcpPermission(authInfo, "timer.read");
+        validateAnalyticsWindow(input);
+        validateWorkDrilldown(input.drilldown);
+        const detailLimit = validateDetailLimit(input.detailLimit);
+        const client = createClient(dependencies, authInfo!);
+        const actor = createAuthenticatedActor(principal.ownerUserId);
+        const timeContext = new SupabaseTimeContextRepository(client as never);
+        const now = dependencies.now?.();
+        const range = input.from !== undefined || input.to !== undefined ? "custom" as const : input.range;
+        const reportResult = await loadWorkAnalyticsReport(
+          new SupabaseWorkAnalyticsRepository(client as never),
+          timeContext,
+          actor,
+          {
+            range, actor: input.actor ?? "owner", timezone: input.timezone,
+            from: input.from, to: input.to, includeCheckins: false,
+            ...(now ? { now } : {}),
+          },
+        );
+        if (!reportResult.ok) {
+          return {
+            ...resultFromPayload({
+              ok: false,
+              error: {
+                code: reportResult.code === "validation" ? "INVALID_ARGUMENT" : "DEPENDENCY_UNAVAILABLE",
+                message: reportResult.code === "validation" ? reportResult.errorMessage : "EGA House data is temporarily unavailable.",
+              },
+            }),
+            isError: true,
+          };
+        }
+        const report = reportResult.data;
+        let drilldownPayload: Record<string, unknown> | undefined;
+        if (input.drilldown) {
+          const sliceResult = await loadWorkDrilldownSlice(
+            new SupabaseWorkAnalyticsRepository(client as never),
+            timeContext,
+            actor,
+            {
+              range, actor: input.actor ?? "owner", timezone: input.timezone,
+              from: input.from, to: input.to, includeCheckins: false,
+              drilldown: input.drilldown, detailLimit,
+              ...(now ? { now } : {}),
+            },
+          );
+          if (!sliceResult.ok) {
+            return {
+              ...resultFromPayload({
+                ok: false,
+                error: {
+                  code: sliceResult.code === "validation" ? "INVALID_ARGUMENT" : "DEPENDENCY_UNAVAILABLE",
+                  message: sliceResult.code === "validation" ? sliceResult.errorMessage : "EGA House data is temporarily unavailable.",
+                },
+              }),
+              isError: true,
+            };
+          }
+          drilldownPayload = { query: input.drilldown, ...sliceResult.data };
+        }
+        if (input.includeDetails) {
+          return resultFromPayload({ ok: true, ...report, ...(drilldownPayload ? { drilldown: drilldownPayload } : {}) });
+        }
+        const summary = {
+          range: report.range, actor: report.actor, timezone: report.timezone,
+          localToday: report.localToday, generatedAtIso: report.generatedAtIso,
+          window: report.window, previousWindow: report.previousWindow,
+          focus: report.focus, allocation: report.allocation,
+          planVsReality: report.planVsReality, throughput: report.throughput,
+        };
+        return resultFromPayload({ ok: true, ...summary, ...(drilldownPayload ? { drilldown: drilldownPayload } : {}) });
+      } catch (error) { return errorResult(error); }
+    },
+
+    async analyticsMoney(authInfo: AuthInfo | undefined, input: McpAnalyticsMoneyInput = {}): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "personal_ops.read");
+        validateAnalyticsWindow(input);
+        validateMoneyDrilldown(input.drilldown);
+        const detailLimit = validateDetailLimit(input.detailLimit);
+        const client = createClient(dependencies, authInfo!);
+        const actor = createAuthenticatedActor(principal.ownerUserId);
+        const timeContext = new SupabaseTimeContextRepository(client as never);
+        const now = dependencies.now?.();
+        const hasCustom = input.from !== undefined || input.to !== undefined;
+        const mode = input.mode ?? (hasCustom ? "calendar" : "periods");
+        const range = hasCustom ? "custom" as const : input.range;
+        const repository = new SupabaseMoneyAnalyticsRepository(client as never);
+        const reportResult = await loadMoneyAnalyticsReport(repository, timeContext, actor, {
+          mode, range, timezone: input.timezone, from: input.from, to: input.to,
+          ...(now ? { now } : {}),
+        });
+        if (!reportResult.ok) {
+          return {
+            ...resultFromPayload({
+              ok: false,
+              error: {
+                code: reportResult.code === "validation" ? "INVALID_ARGUMENT" : "DEPENDENCY_UNAVAILABLE",
+                message: reportResult.code === "validation" ? reportResult.errorMessage : "EGA House data is temporarily unavailable.",
+              },
+            }),
+            isError: true,
+          };
+        }
+        const report = reportResult.data;
+        let drilldownPayload: Record<string, unknown> | undefined;
+        if (input.drilldown && report.available) {
+          const sliceResult = await loadMoneyDrilldownSlice(repository, timeContext, actor, {
+            mode, range, timezone: input.timezone, from: input.from, to: input.to,
+            drilldown: input.drilldown, detailLimit,
+            ...(now ? { now } : {}),
+          });
+          if (!sliceResult.ok) {
+            return {
+              ...resultFromPayload({
+                ok: false,
+                error: {
+                  code: sliceResult.code === "validation" ? "INVALID_ARGUMENT" : "DEPENDENCY_UNAVAILABLE",
+                  message: sliceResult.code === "validation" ? sliceResult.errorMessage : "EGA House data is temporarily unavailable.",
+                },
+              }),
+              isError: true,
+            };
+          }
+          drilldownPayload = { query: input.drilldown, limit: detailLimit, ...sliceResult.data };
+        }
+        if (!report.available) {
+          return resultFromPayload({
+            ok: true, available: false, reason: report.reason, currency: report.currency, window: report.window,
+            ...(drilldownPayload ? { drilldown: drilldownPayload } : {}),
+          });
+        }
+        if (input.includeDetails) {
+          return resultFromPayload({ ok: true, ...report, ...(drilldownPayload ? { drilldown: drilldownPayload } : {}) });
+        }
+        const summary = {
+          available: report.available, currency: report.currency, window: report.window,
+          cashflow: report.cashflow, spendingSplit: report.spendingSplit,
+          dailyDiscipline: report.dailyDiscipline, categoryDrift: report.categoryDrift,
+          habits: report.habits, fixedObligations: report.fixedObligations,
+          periodSeries: report.periodSeries,
+        };
+        return resultFromPayload({ ok: true, ...summary, ...(drilldownPayload ? { drilldown: drilldownPayload } : {}) });
       } catch (error) { return errorResult(error); }
     },
 

@@ -233,4 +233,6 @@ export {
   FakeSupabaseTasksRepository,
   FakeSupabaseTodayReadPort,
   FakeSupabaseTimerSessionRepository,
+  FakeSupabaseWorkAnalyticsRepository,
+  FakeSupabaseMoneyAnalyticsRepository,
 } from "@/lib/mcp/mcp-e2e-mocks";

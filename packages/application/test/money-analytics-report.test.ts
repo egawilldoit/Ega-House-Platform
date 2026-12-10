@@ -240,3 +240,54 @@ test("aggregates 5,000 movements with exact totals under a one-second processing
   assert.ok(elapsed < 1000, `Report took ${elapsed.toFixed(1)} ms`);
   assert.equal("movements" in report, false);
 });
+
+test("custom range forces calendar mode with equal-length previous window", () => {
+  const window = resolveMoneyWindow({ from: "2026-05-01", to: "2026-05-31", now, timezone: "UTC" });
+  assert.equal(window.mode, "calendar");
+  assert.equal(window.range, "custom");
+  assert.equal(window.startDate, "2026-05-01");
+  assert.equal(window.endDateExclusive, "2026-06-01");
+  assert.equal(window.previousStartDate, "2026-03-31");
+  assert.equal(window.localToday, "2026-06-15");
+});
+
+test("loader rejects incomplete, reversed, unreal and >366-day custom ranges as validation", async () => {
+  const actor = createAuthenticatedActor("actor");
+  const repository = {
+    async listMoneyAnalyticsData() { throw new Error("must not query on invalid range"); },
+    async listMoneyDrilldownSlice() { throw new Error("must not query on invalid range"); },
+  };
+  const timeContext = {
+    async getTimezone() { return { ok: true as const, value: "UTC" }; },
+    async setTimezone() { throw new Error("unexpected timezone write"); },
+  };
+  for (const input of [
+    { from: "2026-05-01" },
+    { to: "2026-05-31" },
+    { from: "2026-05-31", to: "2026-05-01" },
+    { from: "2026-02-30", to: "2026-03-01" },
+    { from: "2025-01-01", to: "2026-02-04" },
+    { range: "custom" as const },
+  ]) {
+    const result = await loadMoneyAnalyticsReport(repository, timeContext, actor, { ...input, now });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "validation");
+  }
+});
+
+test("loader passes the resolved custom calendar window to the repository", async () => {
+  const actor = createAuthenticatedActor("actor");
+  const seen: string[] = [];
+  const result = await loadMoneyAnalyticsReport({
+    async listMoneyAnalyticsData(_owner: typeof actor, window: (typeof calendar)) {
+      seen.push(`${window.mode}:${"range" in window ? window.range : "?"}:${"startDate" in window ? window.startDate : "-"}`);
+      return { ok: true as const, value: data };
+    },
+    async listMoneyDrilldownSlice() { throw new Error("unexpected drilldown"); },
+  }, {
+    async getTimezone() { return { ok: true as const, value: "UTC" }; },
+    async setTimezone() { throw new Error("unexpected timezone write"); },
+  }, actor, { from: "2026-05-01", to: "2026-05-31", now });
+  assert.equal(result.ok, true);
+  assert.deepEqual(seen, ["calendar:custom:2026-05-01"]);
+});
