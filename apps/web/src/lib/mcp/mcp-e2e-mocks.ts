@@ -688,6 +688,48 @@ export function buildApplicationModuleMock(): Record<string, unknown> {
     removeTaskFromToday: notReachedService("removeTaskFromToday"),
     updateTodayTaskStatus: notReachedService("updateTodayTaskStatus"),
     clearCompletedToday: clearCompletedTodayInApplication,
+    previewTodayPlanChanges: vi.fn(async (actor: { userId: string }, _deps: unknown, input: { date?: string }) => {
+      const date = input.date ?? nowIso().slice(0, 10);
+      const rows = (store().tables.get("tasks") ?? []).filter(
+        (row) => row.owner_user_id === actor.userId && row.planned_for_date === date,
+      );
+      return storeData({
+        date,
+        timezone: "UTC",
+        stays: rows.map((row) => ({
+          taskId: row.id, title: row.title, status: row.status, priority: row.priority ?? "medium",
+          estimateMinutes: row.estimate_minutes ?? null, blockId: null,
+        })),
+        moves: [],
+        conflicts: [],
+        summary: {
+          staysCount: rows.length, addsCount: 0, removesCount: 0, blockMovesCount: 0,
+          conflictCount: 0, currentEstimateMinutes: 0, projectedEstimateMinutes: 0, availableBlockMinutes: 360,
+        },
+        planFingerprint: "e2e-preview-fingerprint",
+      });
+    }),
+    applyTodayPlanChanges: vi.fn(async (actor: { userId: string }, _deps: unknown, input: { date?: string; addTaskIds?: string[]; removeTaskIds?: string[] }) => {
+      const date = input.date ?? nowIso().slice(0, 10);
+      const rows = store().tables.get("tasks") ?? [];
+      const addedTaskIds: string[] = [];
+      const removedTaskIds: string[] = [];
+      for (const taskId of input.addTaskIds ?? []) {
+        const row = rows.find((candidate) => candidate.owner_user_id === actor.userId && candidate.id === taskId);
+        if (row) { row.planned_for_date = date; addedTaskIds.push(taskId); }
+      }
+      for (const taskId of input.removeTaskIds ?? []) {
+        const row = rows.find((candidate) => candidate.owner_user_id === actor.userId && candidate.id === taskId);
+        if (row) { row.planned_for_date = null; removedTaskIds.push(taskId); }
+      }
+      if (addedTaskIds.length || removedTaskIds.length) {
+        store().mutations.push({ table: "tasks", op: "update", patch: { planned_for_date: date }, rowIds: [] });
+      }
+      return storeData({ date, applied: { addedTaskIds, removedTaskIds, blockAssignments: [] }, skippedTaskIds: [] });
+    }),
+    changeWorkBlockStatus: notReachedService("changeWorkBlockStatus"),
+    addTodayMeeting: notReachedService("addTodayMeeting"),
+    getDailySchedule: vi.fn(async () => storeData({ blocks: [], assignments: [], projected: false })),
 
     logPastTaskSession: notReachedService("logPastTaskSession"),
     updateTaskSessionTiming: notReachedService("updateTaskSessionTiming"),

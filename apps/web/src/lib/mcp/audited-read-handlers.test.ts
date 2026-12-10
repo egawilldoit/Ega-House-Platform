@@ -50,6 +50,7 @@ function createBaseHandlers() {
     listTasks: vi.fn().mockResolvedValue(successResult(1)),
     getTask: vi.fn().mockResolvedValue(successResult()),
     getTodayPlan: vi.fn().mockResolvedValue(successResult(0)),
+    previewTodayPlan: vi.fn().mockResolvedValue(successResult(0)),
     listTimerSessions: vi.fn().mockResolvedValue(successResult(0)),
     personalOpsSummary: vi.fn().mockResolvedValue(successResult(0)),
     personalOpsExpensesList: vi.fn().mockResolvedValue(successResult(0)),

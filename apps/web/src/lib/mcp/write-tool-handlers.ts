@@ -1,4 +1,6 @@
 import { writeWeeklyReview } from "./weekly-review";
+import { resolveTimeContext } from "@ega/application";
+import { SupabaseTimeContextRepository } from "@ega/data-access";
 import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
 import { createHash } from "node:crypto";
@@ -42,7 +44,7 @@ import {
   updateGoalStatus,
   archiveGoal,
 } from "@/lib/mcp/write/goals";
-import { createMcpTodayWriteHandlers, type McpTodayBlockAssignmentInput } from "@/lib/mcp/write/today";
+import { applyTodayPlanSemanticInput, createMcpTodayWriteHandlers, type McpApplyTodayPlanInput, type McpTodayBlockAssignmentInput } from "@/lib/mcp/write/today";
 import {
   archiveProject,
   createProject,
@@ -279,6 +281,71 @@ export function createMcpWriteToolHandlers(
       },
     },
     readVerifiedClearCompletedState: (ctx: unknown) => requestViewOf(ctx)?.requestState?.<McpMutationBinding>(),
+    applyPlanMrtr: {
+      async firstRound({ input, principal, targetDate, preview }) {
+        const secret = getRequestStateSecret();
+        const codec = createRequestStateCodec<McpMutationBinding>({ key: secret, ttlSeconds: 300 });
+        const argsHash = canonicalMutationFingerprint("ega_apply_today_plan", applyTodayPlanSemanticInput(input));
+        const requestState = await mintMcpMutationState(codec, {
+          user: principal.ownerUserId,
+          client: principal.oauthClientId,
+          grantId: principal.grantId,
+          grantVersion: principal.permissionsVersion,
+          resource,
+          tool: "ega_apply_today_plan",
+          operationId: input.operationId,
+          argsHash,
+          phase: "confirm_apply_today_plan",
+          targetDate,
+        });
+        const moveLines = preview.moves.map((move) => {
+          if (move.action === "add") return `add "${move.title}"`;
+          if (move.action === "remove") return `remove "${move.title}"`;
+          return move.action === "assign_block"
+            ? `assign "${move.title}" to block "${move.blockTitle ?? move.toBlockId}"`
+            : `unassign "${move.title}" from its work block`;
+        });
+        const conflictLines = preview.conflicts.map((conflict) => conflict.message);
+        const parts = [
+          `Apply Today plan changes for ${targetDate}?`,
+          `${preview.summary.staysCount} task(s) stay.`,
+          moveLines.length ? `Changes: ${moveLines.join("; ")}.` : "No changes.",
+          conflictLines.length ? `Conflicts: ${conflictLines.join(" ")}` : "No conflicts.",
+          `Plan fingerprint: ${preview.planFingerprint}.`,
+        ];
+        return inputRequired({
+          inputRequests: {
+            confirm: inputRequired.elicit({
+              message: parts.join(" "),
+              requestedSchema: CONFIRMATION_SCHEMA,
+            }),
+          },
+          requestState,
+        }) as unknown;
+      },
+      async verifySecondRound(ctx, input, principal, targetDate) {
+        const view = requestViewOf(ctx);
+        const verifiedState = view?.requestState?.<McpMutationBinding>();
+        assertVerifiedMcpMutationState(
+          {
+            principal: {
+              ownerUserId: principal.ownerUserId,
+              oauthClientId: principal.oauthClientId,
+              grantId: principal.grantId,
+              permissionsVersion: principal.permissionsVersion,
+            },
+            resource,
+            tool: "ega_apply_today_plan",
+            operationId: input.operationId,
+            argsHash: canonicalMutationFingerprint("ega_apply_today_plan", applyTodayPlanSemanticInput(input)),
+            expectedPhase: "confirm_apply_today_plan",
+            targetDate,
+          },
+          verifiedState,
+        );
+      },
+    },
+    readVerifiedApplyPlanState: (ctx: unknown) => requestViewOf(ctx)?.requestState?.<McpMutationBinding>(),
   });
 
   const taskHandlers = createTaskMcpWriteHandlers(moduleDeps);
@@ -771,6 +838,109 @@ export function createMcpWriteToolHandlers(
         const client = dependencies.createUserClient(authInfo!.token);
         return await withExclusiveMutation(client, "ega_clear_completed_today", input.operationId, { date: input.date }, () =>
           todayHandlers.clearCompletedToday(authInfo, input, ctx),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    /**
+     * MRTR-protected Today plan apply. Round 1 previews (zero writes) and
+     * elicits confirmation; round 2 requires verified signed state plus an
+     * accepted `confirm`, then applies inside the exclusive-mutation receipt.
+     */
+    async applyTodayPlan(
+      authInfo: AuthInfo | undefined,
+      input: McpApplyTodayPlanInput,
+      ctx?: unknown,
+    ): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        const principal = requireMcpPermission(authInfo, "today.update");
+        const view = requestViewOf(ctx);
+        const verifiedState = view?.requestState?.<McpMutationBinding>();
+        if (!verifiedState) {
+          return await todayHandlers.applyTodayPlan(authInfo, input, ctx);
+        }
+        const client = dependencies.createUserClient(authInfo!.token);
+        const resolved = await resolveTimeContext(
+          { userId: principal.ownerUserId } as never,
+          new SupabaseTimeContextRepository(client as never),
+          { requestedTimezone: input.timezone },
+        );
+        if (!resolved.ok) return errorResult(new Error("Failed to resolve the owner timezone."));
+        const targetDate = input.date ?? resolved.data.localDate;
+        assertVerifiedMcpMutationState(
+          {
+            principal: {
+              ownerUserId: principal.ownerUserId,
+              oauthClientId: principal.oauthClientId,
+              grantId: principal.grantId,
+              permissionsVersion: principal.permissionsVersion,
+            },
+            resource,
+            tool: "ega_apply_today_plan",
+            operationId: input.operationId,
+            argsHash: canonicalMutationFingerprint("ega_apply_today_plan", applyTodayPlanSemanticInput(input)),
+            expectedPhase: "confirm_apply_today_plan",
+            targetDate,
+          },
+          verifiedState,
+        );
+        const confirmed = acceptedContent(
+          view?.inputResponses as Record<string, unknown>,
+          "confirm",
+          CONFIRMATION_SCHEMA,
+        ) as { confirm?: boolean } | undefined;
+        if (!confirmed || confirmed.confirm !== true) {
+          return {
+            ...resultFromPayload({
+              ok: false,
+              error: { code: "CONFIRMATION_DECLINED", message: "The operator declined this destructive operation; nothing was changed." },
+            } as unknown as Record<string, unknown>),
+            isError: true,
+          };
+        }
+        return await withExclusiveMutation(
+          client,
+          "ega_apply_today_plan",
+          input.operationId,
+          applyTodayPlanSemanticInput(input),
+          () => todayHandlers.applyTodayPlan(authInfo, input, ctx),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async updateTodayWorkBlockStatus(
+      authInfo: AuthInfo | undefined,
+      input: { date?: string; timezone?: string; blockId: string; status: "active" | "completed" | "skipped"; operationId: string },
+    ): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        requireMcpPermission(authInfo, "today.update");
+        const client = dependencies.createUserClient(authInfo!.token);
+        const { operationId, ...semantic } = input;
+        return await withExclusiveMutation(client, "ega_update_today_work_block_status", operationId, semantic, () =>
+          todayHandlers.updateTodayWorkBlockStatus(authInfo, semantic),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async addTodayMeeting(
+      authInfo: AuthInfo | undefined,
+      input: { date?: string; timezone?: string; title: string; startLocalTime: string; endLocalTime: string; operationId: string },
+    ): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        requireMcpPermission(authInfo, "today.update");
+        const client = dependencies.createUserClient(authInfo!.token);
+        const { operationId, ...semantic } = input;
+        return await withExclusiveMutation(client, "ega_add_today_meeting", operationId, semantic, () =>
+          todayHandlers.addTodayMeeting(authInfo, semantic),
         );
       } catch (error) {
         return errorResult(error);

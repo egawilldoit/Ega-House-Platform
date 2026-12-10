@@ -23,6 +23,7 @@ import {
   createAuthenticatedActor,
   getTaskReadModel,
   getTodayPlan as getTodayPlanFromApplication,
+  previewTodayPlanChanges,
 } from "@ega/application";
 import { isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 import {
@@ -405,6 +406,45 @@ export function createMcpReadToolHandlers(
           activeTimer: plan.activeTimer ?? null,
           ...(result.data.dailySchedule !== undefined ? { dailySchedule: result.data.dailySchedule, budgets: result.data.budgets } : {}),
         });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async previewTodayPlan(
+      authInfo: AuthInfo | undefined,
+      input: {
+        date?: string;
+        timezone?: string;
+        addTaskIds?: string[];
+        removeTaskIds?: string[];
+        blockAssignments?: Array<{ taskId: string; blockId: string | null }>;
+        useSuggestedProposal?: boolean;
+      },
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "today.read");
+        const client = createClient(dependencies, authInfo!);
+        const port = new SupabaseTodayReadPort(client as unknown as never);
+        const result = await previewTodayPlanChanges(
+          createAuthenticatedActor(principal.ownerUserId),
+          {
+            todayPort: port as never,
+            timeContextRepository: new SupabaseTimeContextRepository(client as never),
+            scheduleRepository: port as never,
+          },
+          input ?? {},
+        );
+        if (!result.ok) {
+          return {
+            ...resultFromPayload({
+              ok: false,
+              error: { code: result.code === "validation" ? "INVALID_ARGUMENT" : "DEPENDENCY_UNAVAILABLE", message: result.errorMessage },
+            }),
+            isError: true,
+          };
+        }
+        return resultFromPayload({ ok: true, ...result.data });
       } catch (error) {
         return errorResult(error);
       }

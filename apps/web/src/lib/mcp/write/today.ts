@@ -2,8 +2,13 @@ import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  addTodayMeeting,
+  applyTodayPlanChanges,
   assignTaskToBlock,
+  changeWorkBlockStatus,
   clearCompletedToday,
+  getDailySchedule,
+  previewTodayPlanChanges,
   resolveTimeContext,
   createAuthenticatedActorFromIdentity,
   getTodayPlan,
@@ -12,6 +17,7 @@ import {
   updateTodayTaskStatus,
   type TaskRecord,
   type TodayPlan,
+  type TodayPlanPreview,
   type TodayTaskRepository,
 } from "@ega/application";
 import {
@@ -20,7 +26,7 @@ import {
   SupabaseTodayReadPort,
 } from "@ega/data-access";
 
-import { isIsoDate } from "@ega/domain/time-context";
+import { isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 
 import { readPrincipalFromAuthInfo } from "@/lib/mcp/auth-info";
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
@@ -39,10 +45,55 @@ export type ClearCompletedMrtr = {
   ): Promise<void>;
 };
 
+export type McpApplyTodayPlanInput = {
+  date?: string;
+  timezone?: string;
+  addTaskIds?: string[];
+  removeTaskIds?: string[];
+  blockAssignments?: Array<{ taskId: string; blockId: string | null }>;
+  useSuggestedProposal?: boolean;
+  expectedPlanFingerprint?: string;
+  operationId: string;
+};
+
+export type ApplyTodayPlanMrtr = {
+  firstRound(args: {
+    input: McpApplyTodayPlanInput;
+    principal: McpPrincipal;
+    targetDate: string;
+    preview: TodayPlanPreview;
+  }): Promise<CallToolResult | unknown>;
+  verifySecondRound(
+    ctx: unknown,
+    input: McpApplyTodayPlanInput,
+    principal: McpPrincipal,
+    targetDate: string,
+  ): Promise<void>;
+};
+
+/** Canonical semantic shape binding the MRTR argsHash and the idempotency receipt. */
+export function applyTodayPlanSemanticInput(input: McpApplyTodayPlanInput): Record<string, unknown> {
+  const ids = (values?: readonly string[]) =>
+    [...new Set((values ?? []).map((value) => String(value).trim()).filter(Boolean))].sort();
+  return {
+    date: input.date ?? null,
+    timezone: input.timezone ?? null,
+    addTaskIds: ids(input.addTaskIds),
+    removeTaskIds: ids(input.removeTaskIds),
+    blockAssignments: (input.blockAssignments ?? [])
+      .map((entry) => ({ blockId: entry.blockId ?? null, taskId: entry.taskId }))
+      .sort((a, b) => String(a.taskId).localeCompare(String(b.taskId))),
+    useSuggestedProposal: input.useSuggestedProposal ?? false,
+    expectedPlanFingerprint: input.expectedPlanFingerprint ?? null,
+  };
+}
+
 export type McpWriteModuleDeps = {
   createUserClient: (accessToken: string) => SupabaseClient<McpDatabase>;
   clearCompletedMrtr: ClearCompletedMrtr;
   readVerifiedClearCompletedState: (ctx: unknown) => unknown | undefined;
+  applyPlanMrtr?: ApplyTodayPlanMrtr;
+  readVerifiedApplyPlanState?: (ctx: unknown) => unknown | undefined;
 };
 
 export type McpTodayBlockAssignmentInput = {
@@ -88,6 +139,36 @@ function applicationErrorResult(errorMessage: string): CallToolResult {
     error: { code: "APPLICATION_ERROR", message: errorMessage },
   };
   return { ...resultFromPayload(payload as unknown as ToolPayload), isError: true };
+}
+
+function conflictErrorResult(message: string): CallToolResult {
+  const payload: ToolErrorPayload = {
+    ok: false,
+    error: { code: "CONFLICT", message },
+  };
+  return { ...resultFromPayload(payload as unknown as ToolPayload), isError: true };
+}
+
+type ResolvedDateTimezone =
+  | { ok: true; date: string; timezone: string }
+  | { ok: false; result: CallToolResult };
+
+async function resolveDateTimezone(
+  actor: ReturnType<typeof actorFor>,
+  client: SupabaseClient<McpDatabase>,
+  input: { date?: string; timezone?: string },
+): Promise<ResolvedDateTimezone> {
+  if (input.date !== undefined && !isIsoDate(input.date)) {
+    return { ok: false, result: applicationErrorResult("Date must be a real calendar date.") };
+  }
+  if (input.timezone !== undefined && !isValidIANATimeZone(input.timezone)) {
+    return { ok: false, result: applicationErrorResult("Timezone is invalid.") };
+  }
+  const context = await resolveTimeContext(actor, new SupabaseTimeContextRepository(client), {
+    requestedTimezone: input.timezone,
+  });
+  if (!context.ok) return { ok: false, result: applicationErrorResult(context.errorMessage) };
+  return { ok: true, date: input.date ?? context.data.localDate, timezone: context.data.timezone };
 }
 
 function asToolResult(value: unknown): CallToolResult {
@@ -289,6 +370,164 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
         });
         if (!result.ok) return applicationErrorResult(result.errorMessage);
         return resultFromPayload({ ok: true, clearedCount: result.data.clearedCount });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async previewTodayPlan(
+      authInfo: AuthInfo | undefined,
+      input: Omit<McpApplyTodayPlanInput, "operationId">,
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "today.read");
+        requirePrincipal(authInfo);
+        const client = deps.createUserClient(authInfo!.token);
+        const port = new SupabaseTodayReadPort(client);
+        const result = await previewTodayPlanChanges(actorFor(principal), {
+          todayPort: port,
+          timeContextRepository: new SupabaseTimeContextRepository(client),
+          scheduleRepository: port,
+        }, input);
+        if (!result.ok) return applicationErrorResult(result.errorMessage);
+        return resultFromPayload({ ok: true, ...result.data });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    /**
+     * MRTR-protected Today plan apply. Round 1 runs the read-only preview and
+     * mints signed state; round 2 verifies state, then applies inside the
+     * caller's exclusive-mutation receipt. Zero writes before confirmation.
+     */
+    async applyTodayPlan(
+      authInfo: AuthInfo | undefined,
+      input: McpApplyTodayPlanInput,
+      ctx?: unknown,
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "today.update");
+        requirePrincipal(authInfo);
+        const actor = actorFor(principal);
+        const client = deps.createUserClient(authInfo!.token);
+        const port = new SupabaseTodayReadPort(client);
+        const timeContextRepository = new SupabaseTimeContextRepository(client);
+        const verifiedState = deps.readVerifiedApplyPlanState?.(ctx);
+        if (!verifiedState) {
+          if (!deps.applyPlanMrtr) return applicationErrorResult("MCP confirmation signing is not configured.");
+          const preview = await previewTodayPlanChanges(actor, {
+            todayPort: port,
+            timeContextRepository,
+            scheduleRepository: port,
+          }, input);
+          if (!preview.ok) return applicationErrorResult(preview.errorMessage);
+          const pending = await deps.applyPlanMrtr.firstRound({
+            input,
+            principal,
+            targetDate: preview.data.date,
+            preview: preview.data,
+          });
+          return asToolResult(pending);
+        }
+        const resolved = await resolveDateTimezone(actor, client, input);
+        if (!resolved.ok) return resolved.result;
+        await deps.applyPlanMrtr?.verifySecondRound(ctx, input, principal, resolved.date);
+        requireMcpPermission(authInfo, "today.update");
+        const result = await applyTodayPlanChanges(actor, {
+          todayPort: port,
+          timeContextRepository,
+          todayTaskRepository: todayRepositoryFor(deps, authInfo!),
+          scheduleRepository: port,
+        }, input);
+        if (!result.ok) {
+          return result.code === "conflict"
+            ? conflictErrorResult(result.errorMessage)
+            : applicationErrorResult(result.errorMessage);
+        }
+        return resultFromPayload({ ok: true, ...result.data });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async updateTodayWorkBlockStatus(
+      authInfo: AuthInfo | undefined,
+      input: {
+        date?: string;
+        timezone?: string;
+        blockId: string;
+        status: "active" | "completed" | "skipped";
+      },
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "today.update");
+        requirePrincipal(authInfo);
+        const actor = actorFor(principal);
+        const client = deps.createUserClient(authInfo!.token);
+        const resolved = await resolveDateTimezone(actor, client, input);
+        if (!resolved.ok) return resolved.result;
+        const port = new SupabaseTodayReadPort(client);
+        if (input.status === "completed" || input.status === "skipped") {
+          let blockIdToCheck = input.blockId;
+          const schedule = await getDailySchedule(actor, port, resolved);
+          if (schedule.ok) {
+            const block = schedule.data.blocks.find(
+              (candidate) => candidate.id === input.blockId || candidate.routineBlockId === input.blockId,
+            );
+            if (block) blockIdToCheck = block.id;
+          }
+          const active = await client
+            .from("task_sessions")
+            .select("id")
+            .eq("owner_user_id", principal.ownerUserId)
+            .eq("work_block_id", blockIdToCheck)
+            .is("ended_at", null)
+            .maybeSingle();
+          if (active.error) return applicationErrorResult("Unable to check the session timer.");
+          if (active.data) return conflictErrorResult("Stop the active timer on this work block first.");
+        }
+        const result = await changeWorkBlockStatus(actor, port, {
+          ...resolved,
+          blockId: input.blockId,
+          status: input.status,
+        });
+        if (!result.ok) {
+          return result.code === "conflict"
+            ? conflictErrorResult(result.errorMessage)
+            : applicationErrorResult(result.errorMessage);
+        }
+        return resultFromPayload({ ok: true, blockId: input.blockId, status: input.status, date: resolved.date });
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    async addTodayMeeting(
+      authInfo: AuthInfo | undefined,
+      input: {
+        date?: string;
+        timezone?: string;
+        title: string;
+        startLocalTime: string;
+        endLocalTime: string;
+      },
+    ): Promise<CallToolResult> {
+      try {
+        const principal = requireMcpPermission(authInfo, "today.update");
+        requirePrincipal(authInfo);
+        const actor = actorFor(principal);
+        const client = deps.createUserClient(authInfo!.token);
+        const resolved = await resolveDateTimezone(actor, client, input);
+        if (!resolved.ok) return resolved.result;
+        const result = await addTodayMeeting(actor, new SupabaseTodayReadPort(client), {
+          ...resolved,
+          title: input.title,
+          startLocalTime: input.startLocalTime,
+          endLocalTime: input.endLocalTime,
+        });
+        if (!result.ok) return applicationErrorResult(result.errorMessage);
+        return resultFromPayload({ ok: true, meeting: result.data });
       } catch (error) {
         return errorResult(error);
       }

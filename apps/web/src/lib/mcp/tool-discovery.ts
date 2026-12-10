@@ -26,6 +26,7 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_list_goals", requiredPermission: "goals.read" },
   { name: "ega_list_tasks", requiredPermission: "tasks.read" },
   { name: "ega_get_today_plan", requiredPermission: "today.read" },
+  { name: "ega_preview_today_plan", requiredPermission: "today.read" },
   { name: "ega_list_timer_sessions", requiredPermission: "timer.read" },
   // Personal Operations reads (PO-13): explicit grants only, no inherit from
   // legacy profiles.
@@ -118,6 +119,9 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_remove_task_from_today", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_update_today_task_status", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_clear_completed_today", requiredPermission: "today.update", writesEnabledRequired: true },
+  { name: "ega_apply_today_plan", requiredPermission: "today.update", writesEnabledRequired: true },
+  { name: "ega_update_today_work_block_status", requiredPermission: "today.update", writesEnabledRequired: true },
+  { name: "ega_add_today_meeting", requiredPermission: "today.update", writesEnabledRequired: true },
   { name: "ega_log_timer_session", requiredPermission: "timer.create", writesEnabledRequired: true },
   { name: "ega_update_timer_session", requiredPermission: "timer.update", writesEnabledRequired: true },
   // Timer writes
