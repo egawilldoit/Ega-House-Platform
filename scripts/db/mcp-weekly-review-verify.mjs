@@ -126,8 +126,8 @@ try {
   await sql`insert into public.areas (owner_user_id, name) values (${owner}, 'Owner area'), (${other}, 'Other area')`;
   assert.equal((await asOwner(tx => tx`select * from public.week_reviews`)).length, 1);
   assert.equal((await asOwner(tx => tx`select * from public.week_reviews`, 'timer-only')).length, 0);
-  for (const client of ['weekly-reader', 'area-reader']) assert.equal((await asOwner(tx => tx`select * from public.areas`, client)).length, 1);
-  assert.equal((await asOwner(tx => tx`select * from public.areas`, 'timer-only')).length, 0);
+  assert.equal((await asOwner(tx => tx`select * from public.areas`, 'weekly-reader')).length, 0);
+  assert.equal((await asOwner(tx => tx`select * from public.areas`, null)).length, 1);
   await assert.rejects(asOwner(tx => tx`insert into public.week_reviews (owner_user_id, week_start, week_end, summary) values (${owner}, '2026-08-31', '2026-09-06', 'Denied')`), e => e.code === '42501');
   assert.equal((await asOwner(tx => tx`update public.week_reviews set summary = 'Denied' returning id`)).length, 0);
   await asOwner(tx => tx`insert into public.week_reviews (owner_user_id, week_start, week_end, summary) values (${owner}, '2026-08-31', '2026-09-06', 'Created') on conflict (owner_user_id, week_start) do update set summary = excluded.summary`, 'weekly-writer');
