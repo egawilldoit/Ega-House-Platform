@@ -1,6 +1,6 @@
 import { writeWeeklyReview } from "./weekly-review";
-import { resolveTimeContext } from "@ega/application";
-import { SupabaseTimeContextRepository } from "@ega/data-access";
+import { createAuthenticatedActor, createInboxItem, resolveTimeContext } from "@ega/application";
+import { SupabaseInboxRepository, SupabaseTimeContextRepository } from "@ega/data-access";
 import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
 import { createHash } from "node:crypto";
@@ -2059,6 +2059,81 @@ export function createMcpWriteToolHandlers(
           version: input.version,
         }, () =>
           obligationPaymentHandlers.undoObligationPayment(authInfo, input as never, input.operationId),
+        );
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+
+    // Quick Notes capture: saved inbox items only. The MCP operation receipt
+    // (withExclusiveMutation) plus the canonical inbox idempotency key make a
+    // retry with the same operationId replay the original saved note.
+    async captureQuickNote(
+      authInfo: AuthInfo | undefined,
+      input: {
+        title: string;
+        body?: string | null;
+        type?: string;
+        projectId?: string | null;
+        priority?: string;
+        tags?: string[];
+        operationId: string;
+      },
+    ): Promise<CallToolResult> {
+      try {
+        assertWritesEnabled(writesEnabled);
+        const principal = requireMcpPermission(authInfo, "tasks.create");
+        const client = dependencies.createUserClient(authInfo!.token);
+        const semantic = {
+          title: input.title.trim(),
+          body: input.body ?? null,
+          type: input.type ?? null,
+          projectId: input.projectId ?? null,
+          priority: input.priority ?? null,
+          tags: input.tags ?? null,
+        };
+        const boundedKey = `mcp:${principal.oauthClientId}:${input.operationId}`;
+        const idempotencyKey = boundedKey.length <= 128 ? boundedKey : `mcp:${input.operationId}`;
+        return await withExclusiveMutation(
+          client,
+          "ega_capture_quick_note",
+          input.operationId,
+          semantic,
+          async () => {
+            const result = await createInboxItem(
+              createAuthenticatedActor(principal.ownerUserId),
+              new SupabaseInboxRepository(client as never),
+              {
+                title: input.title,
+                body: input.body,
+                type: input.type,
+                projectId: input.projectId,
+                priority: input.priority,
+                tags: input.tags,
+                idempotencyKey,
+              },
+            );
+            if (!result.ok) {
+              const code = result.code === "validation"
+                ? "INVALID_ARGUMENT"
+                : result.code === "conflict"
+                  ? "CONFLICT"
+                  : "DEPENDENCY_UNAVAILABLE";
+              return {
+                ...resultFromPayload({
+                  ok: false,
+                  error: {
+                    code,
+                    message: code === "DEPENDENCY_UNAVAILABLE"
+                      ? "EGA House data is temporarily unavailable."
+                      : result.errorMessage,
+                  },
+                }),
+                isError: true,
+              };
+            }
+            return resultFromPayload({ ok: true, quickNote: result.data });
+          },
         );
       } catch (error) {
         return errorResult(error);

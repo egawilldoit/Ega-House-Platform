@@ -142,7 +142,38 @@ const TABLE_DEFAULTS: Record<string, () => StoreRow> = {
     created_at: nowIso(),
     updated_at: nowIso(),
   }),
+  idea_notes: () => ({
+    id: randomUUID(),
+    status: "inbox",
+    type: "idea",
+    body: null,
+    project_id: null,
+    priority: null,
+    tags: [],
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  }),
 };
+
+/** Postgres ILIKE semantics: `%` any run, `_` one char, `\x` literal x. */
+export function ilikePatternToRegExp(pattern: string): RegExp {
+  let source = "^";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "\\" && i + 1 < pattern.length) {
+      source += pattern[i + 1]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      i += 1;
+    } else if (ch === "%") {
+      source += ".*";
+    } else if (ch === "_") {
+      source += ".";
+    } else {
+      source += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  source += "$";
+  return new RegExp(source, "is");
+}
 
 export function createMcpE2eStore(): McpE2eStore {
   const tables = new Map<string, StoreRow[]>();
@@ -322,15 +353,45 @@ export function createFakeSupabaseClient(
         const splitTerms = (value: string) => value.split(/,(?![^()]*\))/);
         const matches = (value: string, row: StoreRow): boolean => {
           if (value.startsWith("and(")) return splitTerms(value.slice(4, -1)).every((term) => matches(term, row));
-          const [col, operator, ...rest] = value.split(".");
-          const expected = rest.join(".");
+          const firstDot = value.indexOf(".");
+          const col = value.slice(0, firstDot);
+          const rest = value.slice(firstDot + 1);
+          if (rest.startsWith("not.in.(")) {
+            const ids = rest.slice("not.in.(".length, -1).split(",").filter(Boolean);
+            return row[col] != null && !ids.includes(String(row[col]));
+          }
+          if (rest.startsWith("not.is.")) return row[col] != null;
+          const secondDot = rest.indexOf(".");
+          const operator = rest.slice(0, secondDot);
+          const expected = rest.slice(secondDot + 1);
           if (operator === "not") return row[col] != null;
           if (operator === "is") return row[col] == null;
+          if (operator === "ilike") return row[col] != null && ilikePatternToRegExp(expected).test(String(row[col]));
           if (operator === "gte") return row[col] != null && String(row[col]) >= expected;
           if (operator === "lt") return row[col] != null && String(row[col]) < expected;
           return String(row[col]) === expected;
         };
         state.predicates.push((row) => splitTerms(expression).some((term) => matches(term, row)));
+        return builder;
+      },
+      ilike(col: string, pattern: string) {
+        const regex = ilikePatternToRegExp(pattern);
+        state.predicates.push((row) => row[col] != null && regex.test(String(row[col])));
+        return builder;
+      },
+      not(col: string, operator: string, val: unknown) {
+        if (operator === "is" && val === null) {
+          state.predicates.push((row) => row[col] != null);
+        } else if (operator === "in" && typeof val === "string") {
+          const ids = val.replace(/^\(|\)$/g, "").split(",").filter(Boolean);
+          state.predicates.push((row) => row[col] == null || !ids.includes(String(row[col])));
+        } else {
+          state.predicates.push((row) => row[col] !== val);
+        }
+        return builder;
+      },
+      contains(col: string, vals: readonly unknown[]) {
+        state.predicates.push((row) => Array.isArray(row[col]) && vals.every((v) => (row[col] as unknown[]).includes(v)));
         return builder;
       },
       range(start: number, end: number) { state.offset = start; state.limit = end - start + 1; return builder; },
@@ -684,6 +745,19 @@ export function buildApplicationModuleMock(): Record<string, unknown> {
     createTaskReminder: notReachedService("createTaskReminder"),
     cancelTaskReminder: notReachedService("cancelTaskReminder"),
 
+    createInboxItem: vi.fn(async (actor: { userId: string }, repository: { createInboxItem: (a: { userId: string }, i: StoreRow) => Promise<StoreRow & { ok: boolean; value?: StoreRow }> }, input: StoreRow) => {
+      const result = await repository.createInboxItem(actor, {
+        title: input.title, body: input.body ?? null, type: input.type ?? "idea",
+        projectId: input.projectId ?? null, priority: input.priority ?? null,
+        tags: input.tags ?? [], ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      });
+      return result.ok ? storeData(result.value) : { ok: false, errorMessage: "Unable to create idea right now." };
+    }),
+    listInboxItems: vi.fn(async (actor: { userId: string }, repository: { listInboxItems: (a: { userId: string }, q?: StoreRow) => Promise<StoreRow & { ok: boolean; value?: StoreRow[] }> }, query?: StoreRow) => {
+      const result = await repository.listInboxItems(actor, query);
+      return result.ok ? storeData(result.value) : { ok: false, errorMessage: "Unable to load ideas right now." };
+    }),
+
     getTodayPlan: getTodayPlanInApplication,
     planTaskForToday: planTaskForTodayInApplication,
     removeTaskFromToday: notReachedService("removeTaskFromToday"),
@@ -926,6 +1000,208 @@ export class FakeSupabaseTimeContextRepository {
     timezone: string,
   ): Promise<{ ok: true; value: string }> {
     return { ok: true, value: timezone };
+  }
+}
+
+function inboxRecordFromRow(row: StoreRow): StoreRow {
+  const project = (requireCurrentE2eStore().tables.get("projects") ?? []).find(
+    (candidate) => candidate.id === row.project_id,
+  );
+  return {
+    id: row.id as string,
+    title: row.title as string,
+    body: (row.body as string | null) ?? null,
+    status: row.status as string,
+    type: row.type as string,
+    projectId: (row.project_id as string | null) ?? null,
+    priority: (row.priority as string | null) ?? null,
+    tags: Array.isArray(row.tags) ? [...(row.tags as string[])] : [],
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+    projectName: (project?.name as string | undefined) ?? null,
+  };
+}
+
+/** Store-backed inbox fake mirroring SupabaseInboxRepository semantics. */
+export class FakeSupabaseInboxRepository {
+  constructor(private readonly client: SupabaseClient<McpDatabase>) { void this.client; }
+
+  private rowsFor(actor: { userId: string }): StoreRow[] {
+    return (requireCurrentE2eStore().tables.get("idea_notes") ?? []).filter(
+      (row) => row.owner_user_id === actor.userId,
+    );
+  }
+
+  async getScope(actor: { userId: string }) {
+    return {
+      ok: true as const,
+      value: {
+        projectIds: (requireCurrentE2eStore().tables.get("projects") ?? [])
+          .filter((row) => row.owner_user_id === actor.userId)
+          .map((row) => row.id as string),
+      },
+    };
+  }
+
+  async listInboxItems(actor: { userId: string }, query: StoreRow = {}) {
+    let rows = this.rowsFor(actor);
+    if (!query.status) {
+      const view = (query.view as string | undefined) ?? "active";
+      const statuses = view === "archived"
+        ? ["archived"]
+        : view === "all"
+          ? ["inbox", "reviewing", "planned", "archived"]
+          : ["inbox", "reviewing", "planned"];
+      rows = rows.filter((row) => statuses.includes(String(row.status)));
+    }
+    if (query.status) rows = rows.filter((row) => row.status === query.status);
+    if (query.search) {
+      const needle = String(query.search).toLowerCase();
+      rows = rows.filter((row) => String(row.title).toLowerCase().includes(needle) || String(row.body ?? "").toLowerCase().includes(needle));
+    }
+    if (query.type) rows = rows.filter((row) => row.type === query.type);
+    if (query.projectId) rows = rows.filter((row) => row.project_id === query.projectId);
+    if (query.priority) rows = rows.filter((row) => row.priority === query.priority);
+    if (query.tag) rows = rows.filter((row) => Array.isArray(row.tags) && (row.tags as string[]).includes(String(query.tag)));
+    rows = [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 240);
+    return { ok: true as const, value: rows.map(inboxRecordFromRow) };
+  }
+
+  async listProjectOptions(actor: { userId: string }) {
+    return {
+      ok: true as const,
+      value: (requireCurrentE2eStore().tables.get("projects") ?? [])
+        .filter((row) => row.owner_user_id === actor.userId)
+        .map((row) => ({ id: row.id as string, name: row.name as string })),
+    };
+  }
+
+  async getInboxItem(actor: { userId: string }, id: string) {
+    const row = this.rowsFor(actor).find((candidate) => candidate.id === id);
+    return { ok: true as const, value: row ? inboxRecordFromRow(row) : null };
+  }
+
+  async getInboxIdempotencyEntry(actor: { userId: string }, key: string) {
+    const row = (requireCurrentE2eStore().tables.get("inbox_idempotency_keys") ?? []).find(
+      (candidate) => candidate.owner_user_id === actor.userId && candidate.key === key,
+    );
+    return {
+      ok: true as const,
+      value: row ? { inboxItemId: row.inbox_item_id as string, fingerprint: (row.fingerprint as string | null) ?? null } : null,
+    };
+  }
+
+  async getInboxItemByIdempotencyKey(actor: { userId: string }, key: string) {
+    const entry = await this.getInboxIdempotencyEntry(actor, key);
+    if (!entry.value) return { ok: true as const, value: null };
+    return this.getInboxItem(actor, entry.value.inboxItemId);
+  }
+
+  async createInboxItem(actor: { userId: string }, input: StoreRow) {
+    const store = requireCurrentE2eStore();
+    const idempotencyKey = (input.idempotencyKey as string | undefined) ?? null;
+    if (idempotencyKey) {
+      const existing = await this.getInboxItemByIdempotencyKey(actor, idempotencyKey);
+      if (existing.value) return { ok: true as const, value: existing.value };
+    }
+    const row = store.seed("idea_notes", {
+      ...(input.id ? { id: input.id } : {}),
+      owner_user_id: actor.userId,
+      title: input.title,
+      body: input.body ?? null,
+      status: "inbox",
+      type: input.type,
+      project_id: input.projectId ?? null,
+      priority: input.priority ?? null,
+      tags: input.tags ?? [],
+    });
+    store.mutations.push({ table: "idea_notes", op: "insert", rowIds: [row.id] });
+    if (idempotencyKey) {
+      store.seed("inbox_idempotency_keys", {
+        owner_user_id: actor.userId,
+        key: idempotencyKey,
+        inbox_item_id: row.id,
+        fingerprint: input.fingerprint ?? null,
+      });
+    }
+    return { ok: true as const, value: inboxRecordFromRow(row) };
+  }
+}
+
+/** Store-backed friction fake mirroring SupabaseFrictionRepository. */
+export class FakeSupabaseFrictionRepository {
+  constructor(private readonly client: SupabaseClient<McpDatabase>) { void this.client; }
+
+  async listTasks(actor: { userId: string }) {
+    const rows = (requireCurrentE2eStore().tables.get("tasks") ?? []).filter((row) => row.owner_user_id === actor.userId);
+    return {
+      ok: true as const,
+      value: rows.map((row) => ({
+        id: String(row.id), title: String(row.title), blockedReason: (row.blocked_reason as string | null) ?? null,
+        status: String(row.status), updatedAt: String(row.updated_at), projectId: String(row.project_id),
+        goalId: (row.goal_id as string | null) ?? null, archivedAt: (row.archived_at as string | null) ?? null,
+      })),
+    };
+  }
+
+  async listGoals(actor: { userId: string }) {
+    const rows = (requireCurrentE2eStore().tables.get("goals") ?? []).filter((row) => row.owner_user_id === actor.userId);
+    return {
+      ok: true as const,
+      value: rows.map((row) => ({
+        id: String(row.id), title: String(row.title), status: String(row.status),
+        updatedAt: String(row.updated_at), projectId: String(row.project_id),
+      })),
+    };
+  }
+}
+
+/** Store-backed execution-evidence fake bounded to the supplied window. */
+export class FakeSupabaseExecutionEvidenceRepository {
+  constructor(private readonly client: SupabaseClient<McpDatabase>) { void this.client; }
+
+  async listSessionsForWindow(
+    actor: { userId: string },
+    window: { startIso: string; endIso: string },
+    options: { limit?: number | null } = {},
+  ) {
+    const store = requireCurrentE2eStore();
+    const tasks = new Map(((store.tables.get("tasks") ?? [])).map((row) => [row.id, row]));
+    const projects = new Map(((store.tables.get("projects") ?? [])).map((row) => [row.id, row]));
+    const rows = (store.tables.get("task_sessions") ?? [])
+      .filter((row) => row.owner_user_id === actor.userId
+        && String(row.started_at) < window.endIso
+        && (row.ended_at == null || String(row.ended_at) >= window.startIso))
+      .sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
+    const limited = options.limit === null || options.limit === undefined ? rows : rows.slice(0, options.limit);
+    return {
+      ok: true as const,
+      value: limited.map((row) => {
+        const task = tasks.get(row.task_id);
+        const project = task ? projects.get(task.project_id) : undefined;
+        return {
+          id: String(row.id),
+          task_id: String(row.task_id),
+          started_at: String(row.started_at),
+          ended_at: (row.ended_at as string | null) ?? null,
+          duration_seconds: (row.duration_seconds as number | null) ?? null,
+          work_block_id: (row.work_block_id as string | null) ?? null,
+          tasks: task
+            ? {
+                id: String(task.id),
+                title: (task.title as string | undefined) ?? null,
+                project_id: (task.project_id as string | undefined) ?? null,
+                goal_id: (task.goal_id as string | undefined) ?? null,
+                estimate_minutes: (task.estimate_minutes as number | undefined) ?? null,
+                projects: project
+                  ? { id: String(project.id), name: (project.name as string | undefined) ?? null, slug: (project.slug as string | undefined) ?? null }
+                  : null,
+                goals: null,
+              }
+            : null,
+        };
+      }),
+    };
   }
 }
 

@@ -25,6 +25,13 @@ const ALL_TOOLS: readonly McpToolDefinition[] = [
   { name: "ega_get_task", requiredPermission: "tasks.read" },
   { name: "ega_list_goals", requiredPermission: "goals.read" },
   { name: "ega_list_tasks", requiredPermission: "tasks.read" },
+  // Workspace tools (Slice 7): search and health are discoverable via
+  // tasks.read (handlers enforce finer-grained permission scoping); capture
+  // requires tasks.create with writes enabled.
+  { name: "ega_search", requiredPermission: "tasks.read" },
+  { name: "ega_list_quick_notes", requiredPermission: "tasks.read" },
+  { name: "ega_get_workspace_health", requiredPermission: "tasks.read" },
+  { name: "ega_capture_quick_note", requiredPermission: "tasks.create", writesEnabledRequired: true },
   { name: "ega_get_today_plan", requiredPermission: "today.read" },
   { name: "ega_preview_today_plan", requiredPermission: "today.read" },
   { name: "ega_list_timer_sessions", requiredPermission: "timer.read" },

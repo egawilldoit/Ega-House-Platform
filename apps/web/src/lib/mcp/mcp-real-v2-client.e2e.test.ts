@@ -24,6 +24,8 @@ vi.mock("@ega/data-access", async () => {
     SupabaseWeeklyReviewRepository: actual.SupabaseWeeklyReviewRepository,
     SupabaseWeeklyReviewTaskRepository: actual.SupabaseWeeklyReviewTaskRepository,
     SupabaseExecutionEvidenceRepository: actual.SupabaseExecutionEvidenceRepository,
+    SupabaseInboxRepository: mocks.FakeSupabaseInboxRepository,
+    SupabaseFrictionRepository: mocks.FakeSupabaseFrictionRepository,
     SupabaseProjectsRepository: mocks.FakeSupabaseProjectsRepository,
     SupabaseTasksRepository: mocks.FakeSupabaseTasksRepository,
     SupabaseGoalsRepository: mocks.FakeSupabaseGoalsRepository,
