@@ -57,7 +57,7 @@ export async function searchMcpWorkspace(
   const wants = (kind: McpSearchKind) => allowedKinds.has(kind);
 
   const ancestorScope =
-    wants("tasks") || wants("goals")
+    wants("tasks") || wants("goals") || wants("quickNotes")
       ? await loadArchivedAncestorScope(client as never, ownerUserId)
       : { ok: true as const, value: { projectIds: [] as string[], goalIds: [] as string[] } };
   if (!ancestorScope.ok) {
@@ -113,13 +113,24 @@ export async function searchMcpWorkspace(
         })()
       : Promise.resolve({ data: [], error: null }),
     wants("quickNotes")
-      ? (client as unknown as SupabaseClient)
-          .from("idea_notes")
-          .select("id, title, status")
-          .eq("owner_user_id", ownerUserId)
-          .ilike("title", pattern)
-          .order("updated_at", { ascending: false })
-          .limit(limit)
+      ? (() => {
+          let notesQuery = (client as unknown as SupabaseClient)
+            .from("idea_notes")
+            .select("id, title, status")
+            .eq("owner_user_id", ownerUserId)
+            .in("status", ["inbox", "reviewing", "planned"]);
+
+          if (ancestorScope.value.projectIds.length > 0) {
+            notesQuery = notesQuery.or(
+              `project_id.is.null,project_id.not.in.(${ancestorScope.value.projectIds.join(",")})`,
+            );
+          }
+
+          return notesQuery
+            .ilike("title", pattern)
+            .order("updated_at", { ascending: false })
+            .limit(limit);
+        })()
       : Promise.resolve({ data: [], error: null }),
   ]);
 

@@ -37,10 +37,17 @@ describe("MCP Quick Notes RLS migration (0124)", () => {
     expect(migration).not.toMatch(/DROP POLICY[^;]*idea_notes_direct_user/);
   });
 
-  it("gates inbox idempotency keys for MCP tasks.create so capture retries work under MCP RLS", () => {
+  it("hardens inbox idempotency keys to direct-user-only and gates MCP access on tasks.create", () => {
     const migration = readMigration();
+    expect(migration).toContain('DROP POLICY IF EXISTS "inbox_idempotency_keys_select_own"');
+    expect(migration).toContain('DROP POLICY IF EXISTS "inbox_idempotency_keys_insert_own"');
+    expect(migration).toContain('DROP POLICY IF EXISTS "inbox_idempotency_keys_delete_own"');
+    expect(migration).toContain('"inbox_idempotency_keys_direct_user_select"');
+    expect(migration).toContain('"inbox_idempotency_keys_direct_user_insert"');
+    expect(migration).toContain('"inbox_idempotency_keys_direct_user_delete"');
     expect(migration).toContain("inbox_idempotency_keys_mcp_select");
     expect(migration).toContain("inbox_idempotency_keys_mcp_insert");
+    expect(migration).not.toMatch(/inbox_idempotency_keys_mcp_delete/);
     expect(migration).toContain("private.has_active_mcp_permission('tasks.create')");
   });
 

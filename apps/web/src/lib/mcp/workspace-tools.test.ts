@@ -66,6 +66,10 @@ function seedWorkspace(store: ReturnType<typeof createMcpE2eStore>) {
   store.seed("tasks", { id: "task-underscore", owner_user_id: OWNER, project_id: PROJECT_1, goal_id: null, title: "a_b task", status: "todo", archived_at: null, planned_for_date: null, scheduled_start_at: null, due_date: null, created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-03T00:00:00.000Z" });
   store.seed("tasks", { id: "task-acb", owner_user_id: OWNER, project_id: PROJECT_1, goal_id: null, title: "acb task", status: "todo", archived_at: null, planned_for_date: null, scheduled_start_at: null, due_date: null, created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-03T00:00:00.000Z" });
   store.seed("idea_notes", { id: "note-1", owner_user_id: OWNER, project_id: PROJECT_1, title: "Alpha Note", status: "inbox", type: "idea", body: null, priority: null, tags: [], created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-03T00:00:00.000Z" });
+  store.seed("idea_notes", { id: "note-unlinked", owner_user_id: OWNER, project_id: null, title: "Alpha Loose Note", status: "reviewing", type: "idea", body: null, priority: null, tags: [], created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-02T00:00:00.000Z" });
+  store.seed("idea_notes", { id: "note-archived", owner_user_id: OWNER, project_id: PROJECT_1, title: "Alpha Archived Note", status: "archived", type: "idea", body: null, priority: null, tags: [], created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-04T00:00:00.000Z" });
+  store.seed("idea_notes", { id: "note-converted", owner_user_id: OWNER, project_id: PROJECT_1, title: "Alpha Converted Note", status: "converted", type: "idea", body: null, priority: null, tags: [], created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-04T00:00:00.000Z" });
+  store.seed("idea_notes", { id: "note-archived-project", owner_user_id: OWNER, project_id: PROJECT_ARCHIVED, title: "Alpha Hidden Note", status: "inbox", type: "idea", body: null, priority: null, tags: [], created_at: "2026-06-01T00:00:00.000Z", updated_at: "2026-06-04T00:00:00.000Z" });
 }
 
 describe("ega_search discovery", () => {
@@ -90,8 +94,8 @@ describe("ega_search behavior", () => {
     expect((content.tasks as Array<{ id: string }>).map((t) => t.id)).toEqual(["task-1"]);
     expect((content.projects as Array<{ id: string }>).map((p) => p.id)).toEqual([PROJECT_1]);
     expect((content.goals as Array<{ id: string }>).map((g) => g.id)).toEqual([GOAL_1]);
-    expect((content.quickNotes as Array<{ id: string }>).map((n) => n.id)).toEqual(["note-1"]);
-    expect(content.counts).toEqual({ tasks: 1, projects: 1, goals: 1, quickNotes: 1, total: 4 });
+    expect((content.quickNotes as Array<{ id: string }>).map((n) => n.id)).toEqual(["note-1", "note-unlinked"]);
+    expect(content.counts).toEqual({ tasks: 1, projects: 1, goals: 1, quickNotes: 2, total: 5 });
   });
 
   it("escapes ILIKE wildcards so % and _ are literal", async () => {
