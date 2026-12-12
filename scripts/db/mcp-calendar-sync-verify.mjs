@@ -182,5 +182,43 @@ try {
   await sql`insert into public.tasks (owner_user_id, project_id, title) values (${other}, ${project}, 'Other owner task')`;
   status = await asOwner(async tx => (await tx`select public.mcp_get_calendar_sync_status() AS value`)[0].value);
   assert.ok(status.tasks.every(t => t.taskTitle !== 'Other owner task'));
+
+  // --- 0125 regression: all-day tasks must upsert, never delete ---
+  await sql`delete from public.calendar_sync_jobs where task_id = ${task}`;
+  await sql`delete from public.calendar_sync_run_items where task_id = ${task}`;
+  await sql`delete from public.calendar_event_mappings where task_id = ${task}`;
+  await sql`insert into public.calendar_event_mappings (owner_user_id, task_id, destination_key, calendar_id, event_id, generation, metadata_verified, last_synced_at) values (${owner}, ${task}, 'subject-proof|primary', 'primary', 'canonical-event', 3, true, now())`;
+  await sql`update public.tasks set archived_at = null, completed_at = null, status = 'todo', calendar_sync_enabled = true, scheduled_start_at = '2026-12-02T10:00Z', scheduled_end_at = '2026-12-02T11:00Z', planned_for_date = '2026-12-02', calendar_event_id = 'canonical-event' where id = ${task}`;
+  const pendingOperation = async () => (await sql`select operation from public.calendar_sync_jobs where task_id = ${task} and status = 'pending' order by updated_at desc, id desc limit 1`)[0]?.operation;
+  // Clearing the timed window on an all-day task keeps the event (upsert).
+  await asOwner(tx => tx`update public.tasks set scheduled_start_at = null, scheduled_end_at = null where id = ${task}`);
+  assert.equal(await pendingOperation(), 'upsert');
+  // Moving the all-day date through MCP also triggers a sync.
+  await sql`delete from public.calendar_sync_jobs where task_id = ${task}`;
+  await asOwner(tx => tx`update public.tasks set planned_for_date = '2026-12-03' where id = ${task}`);
+  assert.equal(await pendingOperation(), 'upsert');
+
+  // --- 0125 regression: a failed delete with run-item-only evidence retries ---
+  await sql`delete from public.calendar_sync_jobs where task_id = ${task}`;
+  await sql`delete from public.calendar_event_mappings where task_id = ${task}`;
+  await sql`delete from public.calendar_sync_run_items where task_id = ${task}`;
+  const failedRun = (await sql`insert into public.calendar_sync_runs (owner_user_id, destination_key, calendar_id, status) values (${owner}, 'subject-proof|primary', 'primary', 'completed') returning id`)[0].id;
+  await sql`insert into public.calendar_sync_run_items (run_id, owner_user_id, task_id, outcome, error_message) values (${failedRun}, ${owner}, ${task}, 'failed', 'provider failed')`;
+  await sql`update public.tasks set archived_at = now(), completed_at = null, status = 'todo', calendar_sync_enabled = false, scheduled_start_at = null, scheduled_end_at = null, planned_for_date = null, calendar_event_id = 'legacy-event', calendar_sync_status = 'failed' where id = ${task}`;
+  const failedDelete = await retry();
+  assert.equal(failedDelete.ok, true);
+  assert.equal(failedDelete.queued[0].operation, 'delete');
+  assert.equal(failedDelete.queued[0].eventId, 'legacy-event');
+
+  // --- 0125 regression: genuinely ineligible tasks still report task_ineligible ---
+  await sql`delete from public.calendar_sync_jobs where task_id = ${task}`;
+  await sql`delete from public.calendar_event_mappings where task_id = ${task}`;
+  await sql`delete from public.calendar_sync_run_items where task_id = ${task}`;
+  await sql`update public.tasks set archived_at = now(), calendar_sync_enabled = false, scheduled_start_at = null, scheduled_end_at = null, planned_for_date = null, calendar_event_id = null, calendar_sync_status = 'skipped' where id = ${task}`;
+  const ineligible = await retry();
+  assert.equal(ineligible.ok, false);
+  assert.equal(ineligible.reason, 'task_ineligible');
+
   console.log('PASS: sanitized owner status, permissions, concurrent retries, identity reuse, reschedule/delete, reconnect/disconnect');
+  console.log('PASS: all-day upsert (clear times + planned_for_date), run-item failed-delete retry, ineligible guard');
 } finally { await sql.end(); }

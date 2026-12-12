@@ -30,6 +30,7 @@ import { isIsoDate, isValidIANATimeZone } from "@ega/domain/time-context";
 
 import { readPrincipalFromAuthInfo } from "@/lib/mcp/auth-info";
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
+import type { McpMutationBinding } from "@/lib/mcp/mrtr-binding";
 import type { McpPrincipal } from "@/lib/mcp/principal";
 import { McpToolAuthorizationError, requireMcpPermission } from "@/lib/mcp/tool-authorization";
 
@@ -436,6 +437,24 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
         if (!resolved.ok) return resolved.result;
         await deps.applyPlanMrtr?.verifySecondRound(ctx, input, principal, resolved.date);
         requireMcpPermission(authInfo, "today.update");
+        const signedPlanFingerprint = (verifiedState as McpMutationBinding | undefined)?.planFingerprint;
+        if (signedPlanFingerprint) {
+          // Round 2 rebuilds the preview from current state. When the approved
+          // plan fingerprint no longer matches, applying would add/move tasks
+          // the operator never saw; refuse before any mutation.
+          const current = await previewTodayPlanChanges(actor, {
+            todayPort: port,
+            timeContextRepository,
+            scheduleRepository: port,
+            taskLookup: new SupabaseTasksRepository(client),
+          }, input);
+          if (!current.ok) return applicationErrorResult(current.errorMessage);
+          if (current.data.planFingerprint !== signedPlanFingerprint) {
+            return conflictErrorResult(
+              "Today plan changed since preview; preview again before applying.",
+            );
+          }
+        }
         const tasksRepo = todayRepositoryFor(deps, authInfo!);
         const result = await applyTodayPlanChanges(actor, {
           todayPort: port,
@@ -443,7 +462,12 @@ export function createMcpTodayWriteHandlers(deps: McpWriteModuleDeps) {
           todayTaskRepository: tasksRepo,
           scheduleRepository: port,
           taskLookup: new SupabaseTasksRepository(client),
-        }, input);
+        }, {
+          ...input,
+          // The signed round-1 fingerprint is authoritative and also closes the
+          // window between this check and the canonical apply recompute.
+          ...(signedPlanFingerprint ? { expectedPlanFingerprint: signedPlanFingerprint } : {}),
+        });
         if (!result.ok) {
           return result.code === "conflict"
             ? conflictErrorResult(result.errorMessage)

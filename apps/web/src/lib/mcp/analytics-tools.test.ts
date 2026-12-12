@@ -152,6 +152,22 @@ describe("ega_analytics_work behavior", () => {
     expect(JSON.stringify(detailedContent)).not.toContain("should-not-appear");
   });
 
+  it("counts MCP-retro-logged agent sessions by default and honors explicit owner filtering", async () => {
+    const { store, read } = setup();
+    seedWork(store);
+    // ega_log_timer_session runs under the MCP JWT and is stamped actor_kind
+    // 'agent'; it is still owner work and Weekly Review counts it.
+    store.seed("task_sessions", {
+      id: "session-agent", owner_user_id: "owner", task_id: "task-1", work_block_id: null,
+      started_at: "2026-06-11T09:00:00.000Z", ended_at: "2026-06-11T09:30:00.000Z",
+      duration_seconds: 1800, actor_kind: "agent",
+    });
+    const defaultSummary = await read.analyticsWork(auth("read_only"), { from: "2026-06-01", to: "2026-06-14", timezone: "UTC" });
+    expect(defaultSummary.structuredContent).toMatchObject({ ok: true, actor: "all", focus: { totalTrackedSeconds: 5400 } });
+    const ownerOnly = await read.analyticsWork(auth("read_only"), { from: "2026-06-01", to: "2026-06-14", timezone: "UTC", actor: "owner" });
+    expect(ownerOnly.structuredContent).toMatchObject({ ok: true, actor: "owner", focus: { totalTrackedSeconds: 3600 } });
+  });
+
   it("serves bounded drilldown slices on request", async () => {
     const { store, read } = setup();
     seedWork(store);

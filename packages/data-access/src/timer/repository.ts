@@ -200,6 +200,26 @@ export class SupabaseTimerSessionRepository implements TimerSessionTimingReposit
     return { ok: true, value: result.data ? mapSession(asRow(result.data)) : null };
   }
 
+  async findOverlappingSession(
+    actor: AuthenticatedActor,
+    input: Readonly<{ startedAtIso: string; endedAtIso: string; excludeSessionId?: string }>,
+  ): Promise<RepositoryResult<TimerSessionRecord | null>> {
+    // Half-open [start, end): a session overlaps when it starts before the new
+    // end and either is still running or ends after the new start. Exact
+    // boundary adjacency therefore stays allowed.
+    let query = this.supabase
+      .from("task_sessions")
+      .select(SESSION_SELECT)
+      .eq("owner_user_id", actor.userId)
+      .lt("started_at", input.endedAtIso)
+      .or(`ended_at.is.null,ended_at.gt.${input.startedAtIso}`);
+    if (input.excludeSessionId) query = query.neq("id", input.excludeSessionId);
+    const result = await query.order("started_at", { ascending: true }).limit(1);
+    if (result.error) return { ok: false, error: sanitizeSupabaseError(result.error) };
+    const row = ((result.data ?? []) as Row[])[0];
+    return { ok: true, value: row ? mapSession(row) : null };
+  }
+
   async findSessionByOperation(
     actor: AuthenticatedActor,
     input: Readonly<{ mcpOperationId: string; mcpClientId: string }>,

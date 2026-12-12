@@ -133,7 +133,34 @@ describe("ega_apply_today_plan MRTR lifecycle", () => {
       operationId,
       phase: "confirm_apply_today_plan",
       targetDate: DATE,
+      planFingerprint: PREVIEW.planFingerprint,
     });
+  });
+
+  it("round 2 refuses to apply when the previewed plan fingerprint drifted", async () => {
+    const { handlers } = setup();
+    const operationId = randomUUID();
+    // Omitted changes means round 2 rebuilds the plan from current state.
+    const input = { date: DATE, useSuggestedProposal: true, operationId };
+    const round1 = await handlers.applyTodayPlan(AUTH, input, { mcpReq: {} });
+    const payload = await decodeState((round1 as unknown as { requestState: string }).requestState);
+    const drifted = { ...PREVIEW, planFingerprint: "b".repeat(64) };
+    vi.mocked(previewTodayPlanChanges).mockResolvedValue({ ok: true, data: drifted } as never);
+    const ctx = {
+      mcpReq: {
+        requestState: () => payload,
+        inputResponses: { confirm: { action: "accept", content: { confirm: true } } },
+      },
+    };
+
+    const result = await handlers.applyTodayPlan(AUTH, input, ctx);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      ok: false,
+      error: { code: "CONFLICT", message: "Today plan changed since preview; preview again before applying." },
+    });
+    // Zero mutations: the canonical apply is never reached.
+    expect(applyTodayPlanChanges).not.toHaveBeenCalled();
   });
 
   it("round 2 with verified state applies once and replays idempotently", async () => {

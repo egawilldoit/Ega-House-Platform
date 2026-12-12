@@ -97,6 +97,22 @@ class FakeTimerRepository implements TimerSessionTimingRepository {
     return ok(session ?? null);
   }
 
+  async findOverlappingSession(
+    actor: AuthenticatedActor,
+    input: { startedAtIso: string; endedAtIso: string; excludeSessionId?: string },
+  ) {
+    const start = Date.parse(input.startedAtIso);
+    const end = Date.parse(input.endedAtIso);
+    const session = this.sessions.find(
+      (candidate) =>
+        this.owns(actor, candidate.id)
+        && candidate.id !== input.excludeSessionId
+        && Date.parse(candidate.startedAt) < end
+        && (candidate.endedAt === null || Date.parse(candidate.endedAt) > start),
+    );
+    return ok(session ?? null);
+  }
+
   async insertOpenSession(
     actor: AuthenticatedActor,
     input: {
@@ -648,8 +664,65 @@ test("single-day logging derives duration and normalizes an empty handoff note",
   assert.equal(repository.sessions[0].handoffNote, null);
 });
 
-test("timing mutations reject invalid intervals and notes without any writes", async () => {
-  for (const patch of [
+test("retro-log and timing edits reject overlaps with closed or running sessions", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const context = new FakeTimeContextRepo("UTC");
+
+  for (const seeded of [
+    { id: "closed-overlap", startedAt: "2026-08-09T22:00:00Z", endedAt: "2026-08-09T22:30:00Z" },
+    { id: "running-overlap", startedAt: "2026-08-09T22:00:00Z", endedAt: null },
+  ]) {
+    const repository = new FakeTimerRepository();
+    repository.seed(seeded);
+    const result = await logPastTaskSession(actor, repository, context, { ...PAST }, { now: NOW });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "conflict");
+    assert.equal(repository.sessions.length, 1, "overlap must write zero rows");
+  }
+});
+
+test("adjacent sessions remain allowed under half-open intervals", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const context = new FakeTimeContextRepo("UTC");
+  const before = new FakeTimerRepository();
+  before.seed({ id: "before", startedAt: "2026-08-09T20:30:00Z", endedAt: PAST.startedAt });
+  assert.equal((await logPastTaskSession(actor, before, context, { ...PAST }, { now: NOW })).ok, true);
+  const after = new FakeTimerRepository();
+  after.seed({ id: "after", startedAt: PAST.endedAt, endedAt: "2026-08-10T00:30:00Z" });
+  assert.equal((await logPastTaskSession(actor, after, context, { ...PAST }, { now: NOW })).ok, true);
+});
+
+test("editing a session excludes itself but rejects overlapping another session", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const self = new FakeTimerRepository();
+  self.seed({ id: "self", startedAt: PAST.startedAt, endedAt: PAST.endedAt });
+  assert.equal((await updateTaskSessionTiming(actor, self, { sessionId: "self", ...PAST }, { now: NOW })).ok, true);
+
+  const other = new FakeTimerRepository();
+  other.seed({ id: "edited", startedAt: PAST.startedAt, endedAt: PAST.endedAt });
+  other.seed({ id: "other", startedAt: "2026-08-09T22:30:00Z", endedAt: "2026-08-09T23:00:00Z" });
+  const result = await updateTaskSessionTiming(actor, other, { sessionId: "edited", ...PAST }, { now: NOW });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, "conflict");
+  const unchanged = other.sessions.find((session) => session.id === "edited");
+  assert.equal(unchanged?.startedAt, PAST.startedAt);
+  assert.equal(unchanged?.endedAt, PAST.endedAt);
+});
+
+test("idempotent retro-log replay succeeds even though the stored segments overlap", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const repository = new FakeTimerRepository();
+  const context = new FakeTimeContextRepo("UTC");
+  const input = { ...PAST, mcpOperationId: "op", mcpClientId: "client" };
+  const first = await logPastTaskSession(actor, repository, context, input, { now: NOW });
+  assert.equal(first.ok, true);
+  const count = repository.sessions.length;
+  const replay = await logPastTaskSession(actor, repository, context, input, { now: NOW });
+  assert.deepEqual(replay, first);
+  assert.equal(repository.sessions.length, count);
+});
+
+test("timing mutations reject invalid intervals and notes without any writes", async () => {  for (const patch of [
     { endedAt: "2026-08-10T12:01:01Z" },
     { endedAt: PAST.startedAt },
     { endedAt: "2026-08-09T20:00:00Z" },

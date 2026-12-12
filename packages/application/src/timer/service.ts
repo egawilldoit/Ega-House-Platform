@@ -24,6 +24,8 @@ export const TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE =
   "That timer session is no longer running.";
 export const TIMER_SESSION_ID_REQUIRED_MESSAGE =
   "A timer session id is required to stop the timer.";
+export const TIMER_SESSION_OVERLAP_MESSAGE =
+  "This session overlaps an existing timer session for this owner.";
 
 export type TimerActiveSession = Readonly<{
   sessionId: string;
@@ -399,6 +401,12 @@ export async function logPastTaskSession(
     if (!replay.ok) return applicationFailure("Unable to verify the timer operation right now.");
     if (replay.value) return applicationSuccess(replay.value);
   }
+  const overlap = await repository.findOverlappingSession(actor, {
+    startedAtIso: timing.data.startedAtIso,
+    endedAtIso: timing.data.endedAtIso,
+  });
+  if (!overlap.ok) return applicationFailure("Unable to verify timer overlaps right now.");
+  if (overlap.value) return applicationFailure(TIMER_SESSION_OVERLAP_MESSAGE, "conflict");
   const task = await repository.getLoggableTask(actor, { taskId });
   if (!task.ok) return applicationFailure("Unable to verify the task right now.");
   if (!task.value) return applicationFailure(TIMER_TASK_UNAVAILABLE_MESSAGE);
@@ -440,6 +448,13 @@ export async function updateTaskSessionTiming(
   if (!existing.ok) return applicationFailure("Unable to load this session right now.");
   if (!existing.value) return applicationFailure("Session not found.");
   if (existing.value.endedAt === null) return applicationFailure("Only completed sessions can be edited right now.");
+  const overlap = await repository.findOverlappingSession(actor, {
+    startedAtIso: timing.data.startedAtIso,
+    endedAtIso: timing.data.endedAtIso,
+    excludeSessionId: sessionId,
+  });
+  if (!overlap.ok) return applicationFailure("Unable to verify timer overlaps right now.");
+  if (overlap.value) return applicationFailure(TIMER_SESSION_OVERLAP_MESSAGE, "conflict");
   // Match the web editor: correct the single completed row in place. Readers
   // clip interval overlaps to owner-local days, including cross-midnight rows.
   const updated = await repository.updateCompletedSession(actor, { sessionId, ...timing.data, updatedAtIso: now.toISOString() });
