@@ -37,6 +37,8 @@ export type InboxQuery = Readonly<{
   priority?: InboxPriority | null;
   priorityFilter?: string | "none" | "all" | null;
   tag?: string | null;
+  /** Optional row cap (clamped by the adapter to its canonical list limit). */
+  limit?: number;
 }>;
 
 export type CreateInboxRecordInput = Readonly<{

@@ -390,7 +390,11 @@ export function createMcpReadToolHandlers(
           timeContext,
           actor,
           {
-            range, actor: input.actor ?? "owner", timezone: input.timezone,
+            // Default to every actor on MCP: retro-logged sessions via
+            // ega_log_timer_session run under the OAuth JWT and are stamped
+            // `actor_kind = 'agent'`, while Weekly Review counts them as owner
+            // work. Explicit `actor: "owner"` still narrows to owner-only rows.
+            range, actor: input.actor ?? "all", timezone: input.timezone,
             from: input.from, to: input.to, includeCheckins: false,
             ...(now ? { now } : {}),
           },
@@ -415,7 +419,7 @@ export function createMcpReadToolHandlers(
             timeContext,
             actor,
             {
-              range, actor: input.actor ?? "owner", timezone: input.timezone,
+              range, actor: input.actor ?? "all", timezone: input.timezone,
               from: input.from, to: input.to, includeCheckins: false,
               drilldown: input.drilldown, detailLimit,
               ...(now ? { now } : {}),
@@ -1525,6 +1529,7 @@ export async function defaultListQuickNotes(
       ...(status ? { status: status as never } : {}),
       ...(input.query?.trim() ? { search: input.query.trim() } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
+      limit,
     },
   );
   if (!result.ok) {

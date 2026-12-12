@@ -47,6 +47,9 @@ export class SupabaseCalendarTaskStatusRepository implements CalendarTaskStatusR
       .eq("owner_user_id", actor.userId)
       .neq("id", taskId)
       .is("archived_at", null)
+      // Completed/canceled tasks no longer occupy a focus window, so they are
+      // not reschedule conflicts even when their old timestamps overlap.
+      .not("status", "in", "(done,canceled)")
       .lt("scheduled_start_at", end)
       .gt("scheduled_end_at", start)
       .order("scheduled_start_at");

@@ -55,3 +55,9 @@ it("converts a from-only date to an inclusive start with no upper bound", async 
   await listTimerHistory(client, auth, { from: "2026-03-08" });
   expect(mocks.listSessions).toHaveBeenCalledWith(expect.anything(), { limit: 25, includeClosed: true, startUtcIso: "2026-03-08T05:00:00.000Z" });
 });
+it("accepts the restored 200-session maximum and rejects 201", async () => {
+  const accepted = await listTimerHistory(client, auth, { limit: 200 });
+  expect(accepted.structuredContent).toMatchObject({ ok: true, limit: 200 });
+  const rejected = await listTimerHistory(client, auth, { limit: 201 });
+  expect(rejected.structuredContent).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+});

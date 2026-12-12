@@ -94,9 +94,10 @@ export type WeeklyReviewWrite = Readonly<{
   weekStart: string;
   weekEnd: string;
   summary: string;
-  wins: string | null;
-  blockers: string | null;
-  nextSteps: string | null;
+  /** `undefined` preserves the stored value on update and defaults to null on insert. */
+  wins?: string | null;
+  blockers?: string | null;
+  nextSteps?: string | null;
 }>;
 
 export interface WeeklyReviewWriteRepository {

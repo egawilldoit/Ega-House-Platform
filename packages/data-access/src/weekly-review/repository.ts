@@ -77,14 +77,17 @@ export class SupabaseWeeklyReviewRepository implements WeeklyReviewRepository, W
   constructor(private readonly supabase: SupabaseClient) {}
 
   async upsertReview(actor: AuthenticatedActor, input: WeeklyReviewWrite): Promise<RepositoryResult<WeeklyReviewRow>> {
+    // PostgREST upsert updates only the columns present in the payload. Omitting
+    // an `undefined` field therefore preserves the stored text on update and
+    // lets the column default (null) apply on insert; explicit null clears it.
     const result = await this.supabase.from("week_reviews").upsert({
       owner_user_id: actor.userId,
       week_start: input.weekStart,
       week_end: input.weekEnd,
       summary: input.summary,
-      wins: input.wins,
-      blockers: input.blockers,
-      next_steps: input.nextSteps,
+      ...(input.wins !== undefined ? { wins: input.wins } : {}),
+      ...(input.blockers !== undefined ? { blockers: input.blockers } : {}),
+      ...(input.nextSteps !== undefined ? { next_steps: input.nextSteps } : {}),
       updated_at: new Date().toISOString(),
     }, { onConflict: "owner_user_id,week_start" })
       .select("id, week_start, week_end, summary, wins, blockers, next_steps, created_at, updated_at, official_email_status, official_email_sent_at")

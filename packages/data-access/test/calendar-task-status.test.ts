@@ -44,6 +44,10 @@ test("conflict lookup uses half-open overlap and owner boundaries with zero muta
       calls.push(["is", column, value]);
       return builder;
     },
+    not: (column: string, operator: string, value: unknown) => {
+      calls.push(["not", column, operator, value]);
+      return builder;
+    },
     lt: (column: string, value: string) => {
       calls.push(["lt", column, value]);
       return builder;
@@ -71,5 +75,82 @@ test("conflict lookup uses half-open overlap and owner boundaries with zero muta
   );
   assert.ok(
     calls.some((c) => JSON.stringify(c) === JSON.stringify(["gt", "scheduled_end_at", "start"])),
+  );
+});
+
+test("conflict lookup excludes overlapping done and canceled tasks", async () => {
+  type Row = {
+    id: string;
+    owner_user_id: string;
+    status: string;
+    archived_at: string | null;
+    scheduled_start_at: string;
+    scheduled_end_at: string;
+  };
+  const row = (id: string, status: string, archived_at: string | null = null): Row => ({
+    id,
+    owner_user_id: "owner",
+    status,
+    archived_at,
+    scheduled_start_at: "2026-01-01T10:00:00Z",
+    scheduled_end_at: "2026-01-01T11:00:00Z",
+  });
+  const rows: Row[] = [
+    row("todo", "todo"),
+    row("in_progress", "in_progress"),
+    row("blocked", "blocked"),
+    row("review", "review"),
+    row("done", "done"),
+    row("canceled", "canceled"),
+    row("archived", "todo", "2026-01-01T10:00:00Z"),
+  ];
+  const filters: Array<(row: Row) => boolean> = [];
+  const builder = {
+    select: () => builder,
+    eq: (column: keyof Row, value: unknown) => {
+      filters.push((row) => row[column] === value);
+      return builder;
+    },
+    neq: (column: keyof Row, value: unknown) => {
+      filters.push((row) => row[column] !== value);
+      return builder;
+    },
+    is: (column: keyof Row, value: unknown) => {
+      filters.push((row) => (value === null ? row[column] === null : row[column] === value));
+      return builder;
+    },
+    not: (column: keyof Row, operator: string, value: unknown) => {
+      if (operator === "in" && typeof value === "string") {
+        const excluded = value.replace(/^\(|\)$/g, "").split(",").map((entry) => entry.replace(/"/g, ""));
+        filters.push((row) => !excluded.includes(String(row[column])));
+      }
+      return builder;
+    },
+    lt: (column: keyof Row, value: string) => {
+      filters.push((row) => String(row[column]) < value);
+      return builder;
+    },
+    gt: (column: keyof Row, value: string) => {
+      filters.push((row) => String(row[column]) > value);
+      return builder;
+    },
+    order: async () => ({
+      data: rows.filter((row) => filters.every((filter) => filter(row))),
+      error: null,
+    }),
+  };
+  const repository = new SupabaseCalendarTaskStatusRepository({
+    from: () => builder,
+  } as unknown as SupabaseClient);
+  const result = await repository.findConflicts(
+    { userId: "owner" },
+    "self",
+    "2026-01-01T10:30:00Z",
+    "2026-01-01T11:30:00Z",
+  );
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.value.map((conflict) => conflict.taskId).sort(),
+    ["blocked", "in_progress", "review", "todo"],
   );
 });

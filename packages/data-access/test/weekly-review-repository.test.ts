@@ -257,3 +257,19 @@ test("weekly review upsert derives owner and conflict key and sanitizes failures
   const failed = await repository.upsertReview(ACTOR, input);
   assert.deepEqual(failed, { ok: false, error: { code: "unknown" } });
 });
+
+test("weekly review upsert omits undefined fields so updates preserve stored text", async () => {
+  const fake = new FakeSupabase([{ data: { id: "review", week_start: "2026-08-24", week_end: "2026-08-30", summary: "Updated" }, error: null }]);
+  const repository = new SupabaseWeeklyReviewRepository(fake as unknown as SupabaseClient);
+  await repository.upsertReview(ACTOR, {
+    weekStart: "2026-08-24",
+    weekEnd: "2026-08-30",
+    summary: "Updated",
+    wins: null,
+  });
+  const payload = fake.calls[0].steps.find((step) => step.method === "upsert")!.args[0] as Record<string, unknown>;
+  assert.equal(payload.wins, null, "explicit null clears the field");
+  assert.equal("blockers" in payload, false, "omitted blockers are preserved by the upsert");
+  assert.equal("next_steps" in payload, false, "omitted next_steps are preserved by the upsert");
+  assert.equal(payload.owner_user_id, ACTOR.userId);
+});

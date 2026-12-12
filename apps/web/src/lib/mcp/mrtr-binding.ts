@@ -10,6 +10,11 @@ export type McpMutationBinding = {
   phase: string;
   targetDate?: string;
   targetId?: string;
+  /**
+   * Today-plan preview fingerprint the operator approved in round 1. Round 2
+   * recomputes the preview and refuses to apply when workspace state drifted.
+   */
+  planFingerprint?: string;
 };
 
 export type McpMutationCurrent = {

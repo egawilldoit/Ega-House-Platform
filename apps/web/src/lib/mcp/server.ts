@@ -737,6 +737,8 @@ const DESTRUCTIVE_ANNOTATIONS = {
 } as const;
 
 const limitSchema = z.number().int().min(1).max(100).default(25);
+// Timer history keeps its higher read cap; other list tools stay at 100.
+const timerSessionsLimitSchema = z.number().int().min(1).max(200).default(25);
 const uuidSchema = z.string().uuid();
 const nullableStringSchema = z.string().nullable();
 const nullableNumberSchema = z.number().finite().nullable();
@@ -842,7 +844,7 @@ const todayPlanInputSchema = z.object({
 }).strict();
 
 const timerSessionsInputSchema = z.object({
-  limit: limitSchema,
+  limit: timerSessionsLimitSchema,
   includeClosed: z.boolean().optional().describe("Defaults to true for date ranges, false otherwise."),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
