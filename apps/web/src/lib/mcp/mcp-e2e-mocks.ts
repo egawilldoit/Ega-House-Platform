@@ -155,7 +155,7 @@ const TABLE_DEFAULTS: Record<string, () => StoreRow> = {
   }),
 };
 
-/** Postgres ILIKE semantics: `%` any run, `_` one char, `\x` literal x. */
+/** Postgres ILIKE semantics: `%` any run, `_` one char, `*` PostgREST alias for `%`, `\x` literal x. */
 export function ilikePatternToRegExp(pattern: string): RegExp {
   let source = "^";
   for (let i = 0; i < pattern.length; i += 1) {
@@ -163,7 +163,8 @@ export function ilikePatternToRegExp(pattern: string): RegExp {
     if (ch === "\\" && i + 1 < pattern.length) {
       source += pattern[i + 1]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       i += 1;
-    } else if (ch === "%") {
+    } else if (ch === "%" || ch === "*") {
+      // PostgREST translates `*` to `%` for like/ilike patterns.
       source += ".*";
     } else if (ch === "_") {
       source += ".";
@@ -368,6 +369,7 @@ export function createFakeSupabaseClient(
           if (operator === "is") return row[col] == null;
           if (operator === "ilike") return row[col] != null && ilikePatternToRegExp(expected).test(String(row[col]));
           if (operator === "gte") return row[col] != null && String(row[col]) >= expected;
+          if (operator === "gt") return row[col] != null && String(row[col]) > expected;
           if (operator === "lt") return row[col] != null && String(row[col]) < expected;
           return String(row[col]) === expected;
         };
@@ -1063,7 +1065,10 @@ export class FakeSupabaseInboxRepository {
     if (query.projectId) rows = rows.filter((row) => row.project_id === query.projectId);
     if (query.priority) rows = rows.filter((row) => row.priority === query.priority);
     if (query.tag) rows = rows.filter((row) => Array.isArray(row.tags) && (row.tags as string[]).includes(String(query.tag)));
-    rows = [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 240);
+    const limit = typeof query.limit === "number"
+      ? Math.min(Math.max(Math.trunc(query.limit), 1), 240)
+      : 240;
+    rows = [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, limit);
     return { ok: true as const, value: rows.map(inboxRecordFromRow) };
   }
 
@@ -1296,6 +1301,20 @@ export class FakeSupabaseTimerSessionRepository {
     const row = (requireCurrentE2eStore().tables.get("task_sessions") ?? []).find(
       (candidate) => candidate.owner_user_id === actor.userId && candidate.id === input.sessionId,
     );
+    return { ok: true as const, value: row ? timerRecord(row) : null };
+  }
+
+  async findOverlappingSession(
+    actor: { userId: string },
+    input: { startedAtIso: string; endedAtIso: string; excludeSessionId?: string },
+  ) {
+    const start = Date.parse(input.startedAtIso);
+    const end = Date.parse(input.endedAtIso);
+    const row = (requireCurrentE2eStore().tables.get("task_sessions") ?? []).find((candidate) =>
+      candidate.owner_user_id === actor.userId
+      && candidate.id !== input.excludeSessionId
+      && Date.parse(String(candidate.started_at)) < end
+      && (candidate.ended_at == null || Date.parse(String(candidate.ended_at)) > start));
     return { ok: true as const, value: row ? timerRecord(row) : null };
   }
 

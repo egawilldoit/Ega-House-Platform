@@ -76,3 +76,28 @@ test("Inbox list reads are bounded before executing the Supabase query", async (
   assert.ok(limit, "Inbox list query must have an explicit row cap");
   assert.deepEqual(limit.args, [EXPECTED_INBOX_LIST_LIMIT]);
 });
+
+test("Inbox list honors a caller limit and clamps it to the canonical cap", async () => {
+  const fake = new FakeSupabase();
+  const repository = new SupabaseInboxRepository(fake as unknown as SupabaseClient);
+
+  await repository.listInboxItems(ACTOR, { view: "active", limit: 5 });
+  let request = fake.calls.find((call) => call.table === "idea_notes");
+  assert.deepEqual(
+    request?.steps.find((step) => step.method === "limit")?.args,
+    [5],
+  );
+
+  fake.calls = [];
+  await repository.listInboxItems(ACTOR, { view: "active", limit: 10_000 });
+  request = fake.calls.find((call) => call.table === "idea_notes");
+  assert.deepEqual(
+    request?.steps.find((step) => step.method === "limit")?.args,
+    [EXPECTED_INBOX_LIST_LIMIT],
+  );
+
+  fake.calls = [];
+  await repository.listInboxItems(ACTOR, { view: "active", limit: 0 });
+  request = fake.calls.find((call) => call.table === "idea_notes");
+  assert.deepEqual(request?.steps.find((step) => step.method === "limit")?.args, [1]);
+});

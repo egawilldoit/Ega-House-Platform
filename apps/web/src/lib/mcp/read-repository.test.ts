@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { McpDatabase } from "@/lib/mcp/mcp-database.types";
 import {
+  escapeMcpSearchPattern,
   listMcpGoals,
   listMcpProjects,
   listMcpTasks,
 } from "@/lib/mcp/read-repository";
+import { ilikePatternToRegExp } from "@/lib/mcp/mcp-e2e-mocks";
 
 const OWNER_USER_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -191,5 +193,17 @@ describe("MCP read repository", () => {
     await expect(
       listMcpProjects(mock.client, OWNER_USER_ID, 25),
     ).rejects.toThrow("Invalid EGA project record.");
+  });
+
+  it("escapes PostgREST wildcards, including the * alias, for literal search", () => {
+    expect(escapeMcpSearchPattern("a*b%c_d\\e")).toBe("a\\*b\\%c\\_d\\\\e");
+  });
+
+  it("keeps a literal * from acting as a wildcard after escaping", () => {
+    const pattern = `%${escapeMcpSearchPattern("v1*")}%`;
+    const regex = ilikePatternToRegExp(pattern);
+    expect(regex.test("release v1* notes")).toBe(true);
+    // Would match if * leaked through as PostgREST's % alias.
+    expect(regex.test("release v1 extra")).toBe(false);
   });
 });

@@ -63,9 +63,13 @@ describe("Weekly Review MCP", () => {
     const replay = await write.saveWeeklyReview(auth(["tasks.update"]), input);
     expect(replay.structuredContent).toEqual(first.structuredContent);
     expect(store.tables.get("week_reviews")).toHaveLength(1);
-    const updated = await write.saveWeeklyReview(auth(["tasks.update"]), { ...input, operationId: "22222222-2222-4222-8222-222222222222", summary: "Updated" });
+    const updated = await write.saveWeeklyReview(auth(["tasks.update"]), { operationId: "22222222-2222-4222-8222-222222222222", weekOf: "2026-08-27", timezone: "UTC", summary: "Updated" });
     expect(updated.isError).toBeUndefined();
-    expect(store.tables.get("week_reviews")).toEqual([expect.objectContaining({ owner_user_id: "owner", week_start: "2026-08-24", week_end: "2026-08-30", summary: "Updated" })]);
+    // Omitted wins must be preserved, not wiped to null.
+    expect(store.tables.get("week_reviews")).toEqual([expect.objectContaining({ owner_user_id: "owner", week_start: "2026-08-24", week_end: "2026-08-30", summary: "Updated", wins: "Delivery" })]);
+    const cleared = await write.saveWeeklyReview(auth(["tasks.update"]), { operationId: "33333333-3333-4333-8333-333333333333", weekOf: "2026-08-27", timezone: "UTC", summary: "Updated", wins: null });
+    expect(cleared.isError).toBeUndefined();
+    expect(store.tables.get("week_reviews")).toEqual([expect.objectContaining({ summary: "Updated", wins: null })]);
   });
   it("denies read-only writes and empty summaries", async () => {
     const { store, write } = setup();

@@ -58,6 +58,21 @@ class FakeTimerQueryBuilder {
     return this;
   }
 
+  lt(column: string, value: unknown) {
+    this.steps.push(`lt:${column}=${String(value)}`);
+    return this;
+  }
+
+  neq(column: string, value: unknown) {
+    this.steps.push(`neq:${column}=${String(value)}`);
+    return this;
+  }
+
+  or(expression: string) {
+    this.steps.push(`or:${expression}`);
+    return this;
+  }
+
   is(column: string, value: null) {
     this.steps.push(`is:${column}=null`);
     assert.equal(value, null);
@@ -265,6 +280,35 @@ test("findSessionById returns null rather than leaking another owner's row", asy
 
   assert.equal(result.ok, true);
   if (result.ok) assert.equal(result.value, null);
+});
+
+test("findOverlappingSession uses half-open owner-scoped bounds and excludes the edited row", async () => {
+  const fake = new FakeTimerSupabase([{ data: [], error: null }]);
+  const builderCapture: FakeTimerQueryBuilder[] = [];
+  const originalFrom = fake.from.bind(fake);
+  fake.from = (table: string) => {
+    const builder = originalFrom(table) as FakeTimerQueryBuilder;
+    builderCapture.push(builder);
+    return builder;
+  };
+
+  const result = await timerRepository(fake).findOverlappingSession(ACTOR, {
+    startedAtIso: "2026-08-09T21:30:00.000Z",
+    endedAtIso: "2026-08-09T23:30:00.000Z",
+    excludeSessionId: "session-1",
+  });
+
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.value, null);
+  assert.deepEqual(builderCapture[0]?.recordedSteps(), [
+    "select:id, task_id, started_at, ended_at, duration_seconds, tasks(title), work_block_id, handoff_note",
+    "eq:owner_user_id=user-timer",
+    "lt:started_at=2026-08-09T23:30:00.000Z",
+    "or:ended_at.is.null,ended_at.gt.2026-08-09T21:30:00.000Z",
+    "neq:id=session-1",
+    "order:started_at",
+    "limit:1",
+  ]);
 });
 
 test("finalizeOpenSession is fenced to id, owner and ended_at IS NULL", async () => {

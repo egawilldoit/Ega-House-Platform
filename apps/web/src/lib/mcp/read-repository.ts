@@ -77,7 +77,9 @@ export type McpTaskFilters = {
 };
 
 export function escapeMcpSearchPattern(value: string): string {
-  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+  // PostgREST aliases `*` to `%` in like/ilike, so escape it alongside the
+  // SQL pattern metacharacters to keep search text literal.
+  return value.replace(/[\\%_*]/g, (match) => `\\${match}`);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

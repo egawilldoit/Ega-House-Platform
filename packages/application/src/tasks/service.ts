@@ -194,7 +194,9 @@ export async function updateTask(
 
   if (input.schedule !== undefined) {
     if (input.schedule === null) {
-      Object.assign(update, { scheduledStartAt: null, scheduledEndAt: null, calendarSyncEnabled: false });
+      // Clearing the timed window is not an opt-out: keep calendar sync
+      // enabled so a later reschedule still publishes to Calendar.
+      Object.assign(update, { scheduledStartAt: null, scheduledEndAt: null });
     } else {
       const schedule = normalizeTaskScheduleInput({
         scheduledStartAt: input.schedule.start,
