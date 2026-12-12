@@ -15,6 +15,7 @@ import {
   TIMER_ALREADY_RUNNING_MESSAGE,
   TIMER_NO_OPEN_SESSION_MATCH_MESSAGE,
   TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE,
+  TIMER_SESSION_OVERLAP_MESSAGE,
   TIMER_TASK_UNAVAILABLE_MESSAGE,
 } from "@ega/application";
 import { SupabaseTimeContextRepository, SupabaseTimerSessionRepository, SupabaseTodayReadPort } from "@ega/data-access";
@@ -80,6 +81,7 @@ function mapCanonicalTimerFailure(errorMessage: string): { code: string; message
   if (
     errorMessage === TIMER_ALREADY_RUNNING_MESSAGE
     || errorMessage === TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE
+    || errorMessage === TIMER_SESSION_OVERLAP_MESSAGE
   ) {
     return { code: "CONFLICT", message: errorMessage };
   }

@@ -297,6 +297,7 @@ export function createMcpWriteToolHandlers(
           argsHash,
           phase: "confirm_apply_today_plan",
           targetDate,
+          planFingerprint: preview.planFingerprint,
         });
         const moveLines = preview.moves.map((move) => {
           if (move.action === "add") return `add "${move.title}"`;
@@ -343,6 +344,12 @@ export function createMcpWriteToolHandlers(
           },
           verifiedState,
         );
+        if (typeof verifiedState?.planFingerprint !== "string" || verifiedState.planFingerprint.trim().length === 0) {
+          throw new McpMutationStateError(
+            "STATE_MISMATCH",
+            'Verified requestState field "planFingerprint" is missing.',
+          );
+        }
       },
     },
     readVerifiedApplyPlanState: (ctx: unknown) => requestViewOf(ctx)?.requestState?.<McpMutationBinding>(),

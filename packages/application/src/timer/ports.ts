@@ -85,4 +85,13 @@ export interface TimerSessionTimingRepository extends TimerSessionRepository {
     sessionId: string;
     updatedAtIso: string;
   }>): Promise<RepositoryResult<TimerSessionRecord | null>>;
+  /**
+   * Half-open overlap probe over the owner's closed and running sessions.
+   * Adjacent intervals (`existing.ended_at === startedAtIso` or
+   * `endedAtIso === existing.started_at`) do not overlap.
+   */
+  findOverlappingSession(
+    actor: AuthenticatedActor,
+    input: Readonly<{ startedAtIso: string; endedAtIso: string; excludeSessionId?: string }>,
+  ): Promise<RepositoryResult<TimerSessionRecord | null>>;
 }

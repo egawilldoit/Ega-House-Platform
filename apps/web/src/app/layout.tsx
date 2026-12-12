@@ -65,11 +65,8 @@ export const metadata: Metadata = {
   },
 };
 
-// `viewport-fit=cover` turns on the `env(safe-area-inset-*)` padding the shell,
-// floating timer, Quick Notes and public pages already declare; without it
-// those insets resolve to 0 and notched phones clip the edges.
+// Browser chrome follows the Paper & Ink paper colour in each scheme.
 export const viewport: Viewport = {
-  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
     { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
