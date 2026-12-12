@@ -639,7 +639,7 @@ html:has(.home-page) {
   flex: 1;
   height: var(--home-h);
   border-radius: 999px 999px 4px 4px;
-  background: var(--home-line);
+  background: color-mix(in srgb, var(--home-ink) 16%, transparent);
 }
 
 .home-week i.is-today {
@@ -873,9 +873,9 @@ html:has(.home-page) {
 }
 
 .home-close .home-btn--solid:hover {
-  border-color: var(--home-accent);
-  background: var(--home-accent);
-  color: #ffffff;
+  border-color: var(--home-on-ink);
+  background: color-mix(in srgb, var(--home-on-ink) 88%, var(--home-ink));
+  color: var(--home-ink);
 }
 
 .home-close :is(.home-btn):focus-visible {
