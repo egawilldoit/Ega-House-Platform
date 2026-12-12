@@ -356,6 +356,11 @@ test('updateTask supports validated schedules, unscheduling and project/goal par
   assert.deepEqual(update, { taskId: 'task-1', projectId: 'project-1', goalId: 'goal-1', scheduledStartAt: '2026-12-12T09:00:00.000Z', scheduledEndAt: '2026-12-12T10:00:00.000Z', calendarSyncEnabled: true, calendarReminderMinutes: 15 });
   repository.calls = [];
   assert.ok((await updateTask(ACTOR, repository, { taskId: 'task-1', schedule: null })).ok);
-  assert.deepEqual(repository.calls[0]?.input, { taskId: 'task-1', scheduledStartAt: null, scheduledEndAt: null, calendarSyncEnabled: false });
+  // Clearing the timed window must not silently opt out of Calendar sync.
+  assert.deepEqual(repository.calls[0]?.input, { taskId: 'task-1', scheduledStartAt: null, scheduledEndAt: null });
+  repository.calls = [];
+  // A later reschedule without an explicit toggle leaves the stored flag alone.
+  assert.ok((await updateTask(ACTOR, repository, { taskId: 'task-1', schedule: { start: '2026-12-13T10:00', end: '2026-12-13T11:00', timezone: 'Europe/Paris' } })).ok);
+  assert.deepEqual(repository.calls[0]?.input, { taskId: 'task-1', scheduledStartAt: '2026-12-13T09:00:00.000Z', scheduledEndAt: '2026-12-13T10:00:00.000Z' });
   assert.equal((await updateTask(ACTOR, repository, { taskId: 'task-1', projectId: 'foreign-project' })).ok, false);
 });

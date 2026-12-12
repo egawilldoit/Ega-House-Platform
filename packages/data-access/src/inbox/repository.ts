@@ -146,7 +146,11 @@ export class SupabaseInboxRepository implements InboxRepository {
       request = request.contains("tags", [query.tag]);
     }
 
-    request = request.order("created_at", { ascending: false }).limit(INBOX_LIST_LIMIT);
+    request = request.order("created_at", { ascending: false }).limit(
+      typeof query.limit === "number"
+        ? Math.min(Math.max(Math.trunc(query.limit), 1), INBOX_LIST_LIMIT)
+        : INBOX_LIST_LIMIT,
+    );
 
     const result = await request;
     if (result.error) return failure(result.error);

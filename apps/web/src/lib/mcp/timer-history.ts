@@ -25,12 +25,12 @@ export async function listTimerHistory(
     const principal = requireMcpPermission(authInfo, "timer.read");
     const actor = createAuthenticatedActor(principal.ownerUserId);
     const limit = input.limit ?? 25;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200
       || (input.from !== undefined && !isIsoDate(input.from))
       || (input.to !== undefined && !isIsoDate(input.to))
       || (input.from && input.to && input.from > input.to)
       || (input.timezone !== undefined && !isValidIANATimeZone(input.timezone))) {
-      return failure("INVALID_ARGUMENT", "Choose valid dates, timezone, and limit (1–100); from must not be after to.");
+      return failure("INVALID_ARGUMENT", "Choose valid dates, timezone, and limit (1–200); from must not be after to.");
     }
     const client = createClient(authInfo!.token);
     let timezone = input.timezone;
