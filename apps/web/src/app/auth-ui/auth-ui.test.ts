@@ -29,8 +29,8 @@ describe("shared auth presentation system", () => {
 
     expect(css).toContain('[data-auth-theme="house-cream"]');
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
-    expect(css).toContain("--auth-signal: #ff4b2b");
-    expect(css).toContain("--auth-citrus: #ffd400");
+    expect(css).toContain("--auth-accent: #2f4bff");
+    expect(css).toContain("--auth-on-ink:");
   });
 
   it("uses Motion with the user reduced-motion preference", () => {

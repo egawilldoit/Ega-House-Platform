@@ -16,15 +16,19 @@ html:has(.home-page) {
 
 .home-page {
   color-scheme: light;
-  --home-bg: #f1f2ec;
-  --home-surface: #fbfbf8;
-  --home-ink: #12130f;
-  --home-muted: #5a5d52;
-  --home-line: rgba(18, 19, 15, 0.15);
-  --home-grid: rgba(18, 19, 15, 0.06);
-  --home-signal: #ff4b2b;
-  --home-citrus: #ffd400;
-  --home-teal: #0b7a66;
+  /* Paper & Ink: white paper, near-black ink, one cobalt accent. */
+  --home-bg: #ffffff;
+  --home-surface: #ffffff;
+  --home-wash: #f6f6f4;
+  --home-ink: #0b0b0c;
+  --home-on-ink: #ffffff;
+  --home-ink-hover: #26272b;
+  --home-muted: #6a6e76;
+  --home-line: #e8e8eb;
+  --home-accent: #2f4bff;
+  --home-accent-soft: rgba(47, 75, 255, 0.18);
+  --home-done: #0b0b0c;
+  --home-shadow: 0 1px 2px rgba(11, 11, 12, 0.04), 0 24px 48px -32px rgba(11, 11, 12, 0.22);
   min-height: 100dvh;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -38,13 +42,18 @@ html:has(.home-page) {
 @media (prefers-color-scheme: dark) {
   .home-page {
     color-scheme: dark;
-    --home-bg: #0f100d;
-    --home-surface: #181913;
-    --home-ink: #f3f2ea;
-    --home-muted: #a3a698;
-    --home-line: rgba(243, 242, 234, 0.16);
-    --home-grid: rgba(243, 242, 234, 0.06);
-    --home-teal: #45d1b0;
+    --home-bg: #0b0b0c;
+    --home-surface: #131316;
+    --home-wash: #18181b;
+    --home-ink: #f4f4f2;
+    --home-on-ink: #0b0b0c;
+    --home-ink-hover: #d9d9d6;
+    --home-muted: #9ea1a8;
+    --home-line: rgba(244, 244, 242, 0.12);
+    --home-accent: #7387ff;
+    --home-accent-soft: rgba(115, 135, 255, 0.24);
+    --home-done: #f4f4f2;
+    --home-shadow: 0 24px 48px -32px rgba(0, 0, 0, 0.6);
   }
 }
 
@@ -66,11 +75,12 @@ html:has(.home-page) {
   top: 0.75rem;
   z-index: 120;
   transform: translateY(-180%);
-  border: 2px solid var(--home-citrus);
+  border: 0;
+  border-radius: 999px;
   background: var(--home-ink);
-  color: var(--home-surface);
-  padding: 0.75rem 1rem;
-  font-weight: 800;
+  color: var(--home-on-ink);
+  padding: 0.75rem 1.1rem;
+  font-weight: 600;
   transition: transform 160ms ease;
 }
 
@@ -120,19 +130,19 @@ html:has(.home-page) {
   margin-inline: auto;
   padding: 0.5rem 0.55rem 0.5rem 1.15rem;
   border: 1px solid var(--home-line);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--home-surface) 90%, transparent);
-  box-shadow: 0 18px 40px -30px rgba(18, 19, 15, 0.35);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--home-surface) 82%, transparent);
+  box-shadow: none;
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  backdrop-filter: saturate(180%) blur(14px);
   transition:
     background 0.25s ease,
     box-shadow 0.25s ease;
 }
 
 .home-top[data-scrolled="true"] .home-top__inner {
-  background: color-mix(in srgb, var(--home-surface) 96%, transparent);
-  box-shadow: 0 22px 50px -32px rgba(18, 19, 15, 0.5);
+  background: color-mix(in srgb, var(--home-surface) 92%, transparent);
+  box-shadow: var(--home-shadow);
 }
 
 .home-brand {
@@ -162,7 +172,7 @@ html:has(.home-page) {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--home-signal);
+  background: var(--home-accent);
   transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -194,7 +204,7 @@ html:has(.home-page) {
   bottom: -0.4rem;
   height: 2px;
   border-radius: 2px;
-  background: var(--home-signal);
+  background: var(--home-accent);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.22s ease;
@@ -250,7 +260,7 @@ html:has(.home-page) {
   border-radius: 999px;
   font: 600 0.95rem var(--font-body);
   text-decoration: none;
-  border: 1.5px solid var(--home-ink);
+  border: 1px solid var(--home-line);
   color: var(--home-ink);
   transition:
     background 0.15s,
@@ -266,19 +276,20 @@ html:has(.home-page) {
 }
 
 .home-btn:hover {
-  background: var(--home-ink);
-  color: var(--home-bg);
+  border-color: var(--home-ink);
+  background: var(--home-wash);
 }
 
 .home-btn--solid {
+  border-color: var(--home-ink);
   background: var(--home-ink);
-  color: var(--home-bg);
+  color: var(--home-on-ink);
 }
 
 .home-btn--solid:hover {
-  background: var(--home-signal);
-  border-color: var(--home-signal);
-  color: #12130f;
+  border-color: var(--home-ink-hover);
+  background: var(--home-ink-hover);
+  color: var(--home-on-ink);
 }
 
 .home-btn--sm {
@@ -287,7 +298,7 @@ html:has(.home-page) {
 }
 
 :is(.home-btn, .home-top a, .home-task input, .home-brand):focus-visible {
-  outline: 3px solid var(--home-signal);
+  outline: 2px solid var(--home-accent);
   outline-offset: 3px;
 }
 
@@ -296,19 +307,6 @@ html:has(.home-page) {
   position: relative;
   isolation: isolate;
   padding-block: clamp(3rem, 8vw, 6.5rem) 0;
-}
-
-.home-hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image:
-    linear-gradient(var(--home-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--home-grid) 1px, transparent 1px);
-  background-size: 64px 64px;
-  -webkit-mask-image: linear-gradient(#000, transparent 85%);
-  mask-image: linear-gradient(#000, transparent 85%);
 }
 
 .home-hero__grid {
@@ -395,13 +393,13 @@ html:has(.home-page) {
   scroll-margin-top: 5.5rem;
   background: var(--home-surface);
   border: 1px solid var(--home-line);
-  border-radius: 14px;
+  border-radius: 24px;
   overflow: hidden;
-  box-shadow: 0 30px 60px -40px rgba(18, 19, 15, 0.45);
+  box-shadow: var(--home-shadow);
 }
 
 .home-thread {
-  height: 5px;
+  height: 3px;
   background: var(--home-line);
 }
 
@@ -409,12 +407,12 @@ html:has(.home-page) {
   display: block;
   height: 100%;
   width: 0;
-  background: var(--home-signal);
+  background: var(--home-accent);
   transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .home-board--closed .home-thread__fill {
-  background: var(--home-teal);
+  background: var(--home-done);
 }
 
 .home-board__head {
@@ -434,7 +432,7 @@ html:has(.home-page) {
 }
 
 .home-board--closed .home-board__head span {
-  color: var(--home-teal);
+  color: var(--home-done);
   font-weight: 600;
 }
 
@@ -486,9 +484,9 @@ html:has(.home-page) {
 }
 
 .home-path li.is-now::before {
-  background: var(--home-signal);
-  border-color: var(--home-signal);
-  box-shadow: 0 0 0 4px rgba(255, 75, 43, 0.22);
+  background: var(--home-accent);
+  border-color: var(--home-accent);
+  box-shadow: 0 0 0 4px var(--home-accent-soft);
 }
 
 .home-path small {
@@ -533,7 +531,7 @@ html:has(.home-page) {
   height: 22px;
   margin: 0;
   border: 1.5px solid var(--home-muted);
-  border-radius: 7px;
+  border-radius: 999px;
   display: grid;
   place-content: center;
   cursor: pointer;
@@ -547,15 +545,15 @@ html:has(.home-page) {
   width: 6px;
   height: 11px;
   margin-top: -2px;
-  border: solid #fff;
+  border: solid var(--home-on-ink);
   border-width: 0 2.5px 2.5px 0;
   transform: rotate(45deg) scale(0);
   transition: transform 0.15s;
 }
 
 .home-task input:checked {
-  background: var(--home-teal);
-  border-color: var(--home-teal);
+  background: var(--home-done);
+  border-color: var(--home-done);
   animation: home-pop 0.3s;
 }
 
@@ -606,7 +604,7 @@ html:has(.home-page) {
   aspect-ratio: 1;
   margin: 0 auto;
   border-radius: 50%;
-  background: conic-gradient(var(--home-signal) var(--home-p), var(--home-line) 0);
+  background: conic-gradient(var(--home-accent) var(--home-p), var(--home-line) 0);
   display: grid;
   place-items: center;
   transition: --home-p 1s linear;
@@ -640,12 +638,12 @@ html:has(.home-page) {
 .home-week i {
   flex: 1;
   height: var(--home-h);
-  border-radius: 5px 5px 2px 2px;
-  background: color-mix(in srgb, var(--home-teal) 55%, transparent);
+  border-radius: 999px 999px 4px 4px;
+  background: var(--home-line);
 }
 
 .home-week i.is-today {
-  background: var(--home-ink);
+  background: var(--home-accent);
   transition: height 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -770,7 +768,7 @@ html:has(.home-page) {
   width: 60px;
   height: 60px;
   border-radius: 50%;
-  background: conic-gradient(var(--home-signal) var(--home-a), var(--home-line) 0);
+  background: conic-gradient(var(--home-accent) var(--home-a), var(--home-line) 0);
   -webkit-mask: radial-gradient(circle, transparent 56%, #000 58%);
   mask: radial-gradient(circle, transparent 56%, #000 58%);
   transition: --home-a 1.2s 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -784,7 +782,7 @@ html:has(.home-page) {
 
 .home-art i.is-done {
   opacity: 1;
-  background: var(--home-teal);
+  background: var(--home-done);
 }
 
 .home-steps h3 {
@@ -842,8 +840,8 @@ html:has(.home-page) {
 /* closing */
 .home-close {
   margin-top: clamp(4.5rem, 10vw, 8rem);
-  background: var(--home-citrus);
-  color: #12130f;
+  background: var(--home-ink);
+  color: var(--home-on-ink);
   padding-block: clamp(3.5rem, 9vw, 7rem);
 }
 
@@ -859,24 +857,29 @@ html:has(.home-page) {
 }
 
 .home-close .home-btn {
-  border-color: #12130f;
-  color: #12130f;
+  border-color: color-mix(in srgb, var(--home-on-ink) 28%, transparent);
+  color: var(--home-on-ink);
 }
 
 .home-close .home-btn:hover {
-  background: #12130f;
-  color: #ffd400;
+  border-color: var(--home-on-ink);
+  background: color-mix(in srgb, var(--home-on-ink) 8%, transparent);
 }
 
 .home-close .home-btn--solid {
-  background: #12130f;
-  color: #fff;
+  border-color: var(--home-on-ink);
+  background: var(--home-on-ink);
+  color: var(--home-ink);
 }
 
 .home-close .home-btn--solid:hover {
-  background: #fff;
-  border-color: #fff;
-  color: #12130f;
+  border-color: var(--home-accent);
+  background: var(--home-accent);
+  color: #ffffff;
+}
+
+.home-close :is(.home-btn):focus-visible {
+  outline-color: var(--home-on-ink);
 }
 
 .home-footer {
@@ -902,26 +905,17 @@ html:has(.home-page) {
   color: var(--home-ink);
 }
 
-/* grid lights up under the cursor */
+/* a soft accent glow follows the cursor on the hero */
 .home-hero::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 75, 43, 0.5) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 75, 43, 0.5) 1px, transparent 1px);
-  background-size: 64px 64px;
-  -webkit-mask-image: radial-gradient(
-    200px circle at var(--home-mx, -999px) var(--home-my, -999px),
-    #000,
-    transparent
-  );
-  mask-image: radial-gradient(
-    200px circle at var(--home-mx, -999px) var(--home-my, -999px),
-    #000,
-    transparent
+  background: radial-gradient(
+    320px circle at var(--home-mx, -999px) var(--home-my, -999px),
+    var(--home-accent-soft),
+    transparent 70%
   );
 }
 
@@ -1025,7 +1019,6 @@ html:has(.home-page) {
 
   .home-top__inner {
     padding: 0.4rem 0.4rem 0.4rem 0.8rem;
-    border-radius: 14px;
   }
 
   .home-top__login {

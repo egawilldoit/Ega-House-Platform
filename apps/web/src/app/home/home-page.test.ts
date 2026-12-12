@@ -128,15 +128,15 @@ describe("public homepage", () => {
     expect(styles).not.toContain(":root");
     expect(styles).not.toMatch(/(^|\n)body\s*\{/);
     expect(styles).toContain(".home-page {");
-    expect(styles).toContain("--home-signal:");
-    expect(styles).toContain("--home-citrus:");
-    expect(styles).toContain("--home-teal:");
+    expect(styles).toContain("--home-accent:");
+    expect(styles).toContain("--home-done:");
+    expect(styles).toContain("--home-on-ink:");
     expect(styles).toContain("padding-top: env(safe-area-inset-top, 0px)");
   });
 
   it("keeps the dark theme scoped and the display axis variable", () => {
     expect(styles).toContain("@media (prefers-color-scheme: dark)");
-    expect(styles).toContain("--home-bg: #0f100d");
+    expect(styles).toContain("--home-bg: #0b0b0c");
     expect(layout).not.toContain("next/font/google");
     expect(layout).toMatch(/sora = localFont\(\{[\s\S]*?weight: "100 800"/);
     expect(layout).toMatch(/instrumentSans = localFont\(\{[\s\S]*?variable: "--font-body-next"/);
