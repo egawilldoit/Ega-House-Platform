@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
+import { CHART_COLORS } from "./chart-colors";
 
 export type LineAreaDatum = {
   id?: string;
@@ -36,8 +37,8 @@ function toPath(values: readonly number[], safeMax: number): string {
 export function LineAreaChart({
   data,
   comparison,
-  color = "#2F4BFF",
-  comparisonColor = "#10B981",
+  color = CHART_COLORS.primary,
+  comparisonColor = CHART_COLORS.positive,
   formatValue = defaultFormat,
   emptyLabel = "No data for this period.",
   ariaLabel = "Line area chart",
@@ -59,7 +60,7 @@ export function LineAreaChart({
       <div
         role="img"
         aria-label={`${ariaLabel}. ${emptyLabel}`}
-        className="flex items-center justify-center rounded-sm border border-[#E8E8EB] px-4 text-center text-sm text-[#71717A]"
+        className="flex items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--ega-border-strong)] px-4 text-center text-sm text-[color:var(--ega-text-secondary)]"
         style={{ height: HEIGHT }}
       >
         {emptyLabel}
@@ -104,7 +105,7 @@ export function LineAreaChart({
         {[0, 0.5, 1].map((ratio) => {
           const y = PLOT_TOP + plotHeight - ratio * plotHeight;
           return (
-            <line key={ratio} x1={PLOT_LEFT} x2={WIDTH - PLOT_RIGHT} y1={y} y2={y} stroke="#E8E8EB" strokeWidth={1} />
+            <line key={ratio} x1={PLOT_LEFT} x2={WIDTH - PLOT_RIGHT} y1={y} y2={y} stroke={CHART_COLORS.grid} strokeWidth={1} />
           );
         })}
         {data.length > 1 ? (
@@ -120,7 +121,7 @@ export function LineAreaChart({
         ) : null}
         <path d={primaryPath} fill="none" stroke={color} strokeWidth={1.5} />
         {hovered ? (
-          <line x1={hovered.x} x2={hovered.x} y1={PLOT_TOP} y2={PLOT_TOP + plotHeight} stroke="#2F4BFF" strokeWidth={1} />
+          <line x1={hovered.x} x2={hovered.x} y1={PLOT_TOP} y2={PLOT_TOP + plotHeight} stroke={CHART_COLORS.primary} strokeWidth={1} />
         ) : null}
         {data.map((datum, index) => {
           const { x, y } = point(index);
@@ -156,7 +157,7 @@ export function LineAreaChart({
                 onClick={onSelect ? () => onSelect(datum, index) : undefined}
                 onMouseEnter={() => setHoverIndex(index)}
                 onFocus={() => setHoverIndex(index)}
-                className={`h-full w-full rounded-full bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
+                className={`h-full w-full rounded-full bg-transparent focus:outline-none focus:ring-2 focus:ring-[var(--ega-accent)]${onSelect ? " cursor-pointer" : ""}`}
               />
             </Tooltip>
           </div>

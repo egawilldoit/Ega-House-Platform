@@ -96,8 +96,16 @@
   --ega-on-ink-border: rgba(255, 255, 255, 0.18);
   --ega-on-ink-soft: rgba(255, 255, 255, 0.06);
   --ega-accent: #2f4bff;
+  --ega-accent-hover: #2240e6;
+  --ega-on-accent: #ffffff;
   --ega-accent-soft: #eef1ff;
   --ega-accent-ring: rgba(47, 75, 255, 0.16);
+  /* Warm counter-accent. Fill only (bars, markers, over-cap ticks): it does
+     not reach 4.5:1 as text on paper, so text uses --status-risk instead. */
+  --ega-accent-warm: #ff6a2b;
+  --ega-accent-warm-soft: #fff1ea;
+  /* Decorative-only grey (chart ticks, rules). Never body text. */
+  --ega-text-faint: #9ea1a8;
 
   /* ── Focus ───────────────────────────────────────────── */
   --ega-focus-ring: 0 0 0 3px rgba(47, 75, 255, 0.16);
@@ -311,8 +319,14 @@ html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {
   --ega-on-ink-border: rgba(16, 17, 20, 0.2);
   --ega-on-ink-soft: rgba(16, 17, 20, 0.06);
   --ega-accent: #5c73ff;
+  --ega-accent-hover: #7387ff;
+  /* White on #5c73ff is under 4.5:1; charcoal clears it. */
+  --ega-on-accent: #0b0b0c;
   --ega-accent-soft: rgba(92, 115, 255, 0.16);
   --ega-accent-ring: rgba(92, 115, 255, 0.24);
+  --ega-accent-warm: #ff7a45;
+  --ega-accent-warm-soft: rgba(255, 122, 69, 0.16);
+  --ega-text-faint: #6a6e76;
 
   --ega-focus-ring: 0 0 0 3px rgba(92, 115, 255, 0.24);
   --ega-focus-ring-strong: 0 0 0 3px rgba(92, 115, 255, 0.4);

@@ -1786,13 +1786,14 @@ html[data-reduce-motion="true"] .workspace-drawer-panel-enter {
   }
 
   .app-topbar {
-    padding-inline: 16px;
+    /* Landscape phones put the notch on a side: keep content clear of it. */
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
     padding-top: env(safe-area-inset-top, 0px);
     height: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
   }
 
   .app-page {
-    padding-inline: 16px;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
     padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -1974,7 +1975,7 @@ html[data-reduce-motion="true"] .workspace-drawer-panel-enter {
   border: 1px solid var(--ega-border-strong);
   border-radius: var(--radius-md, 10px);
   background: var(--ega-surface-elevated);
-  box-shadow: 0 12px 32px rgba(23, 23, 23, 0.14);
+  box-shadow: var(--ega-shadow-lg);
   color: var(--ega-text);
 }
 
@@ -2162,7 +2163,7 @@ html[data-reduce-motion="true"] .workspace-drawer-panel-enter {
   border: 1px solid var(--ega-border-strong);
   border-radius: var(--radius-md, 10px);
   background: var(--ega-surface-elevated);
-  box-shadow: 0 12px 32px rgba(23, 23, 23, 0.14);
+  box-shadow: var(--ega-shadow-lg);
   color: var(--ega-text);
   overflow: auto;
 }

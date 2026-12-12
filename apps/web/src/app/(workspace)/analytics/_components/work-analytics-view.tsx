@@ -11,10 +11,11 @@ import { CapComparisonBars } from "./charts/CapComparisonBars";
 
 import { DeltaPill, Metric, StatRow, panelClass as card, percent, shortDate } from "./analytics-panel";
 import { ProportionalStrip } from "./charts/ProportionalStrip";
+import { CHART_COLORS } from "./charts/chart-colors";
 
 const duration = (seconds: number) => `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
-const rowsClass = "mt-2 divide-y divide-[#E8E8EB]";
+const rowsClass = "mt-2 divide-y divide-[var(--ega-border)]";
 
 export function WorkAnalyticsView({ report }: { report: WorkAnalyticsReport }) {
   const [allocation, setAllocation] = useState<"projects" | "goals" | "areas">("projects");
@@ -45,7 +46,7 @@ export function WorkAnalyticsView({ report }: { report: WorkAnalyticsReport }) {
   const focus = report.focus, throughput = report.throughput, plan = report.planVsReality;
   const completedDelta = throughput.tasksCompleted - throughput.previousTasksCompleted;
   const { coreBlocks, estimateAccuracy } = plan;
-  return <section aria-label="Work analytics" className="mt-4 space-y-4 text-[#0B0B0C]">
+  return <section aria-label="Work analytics" className="mt-4 space-y-4 text-[color:var(--ega-text)]">
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Metric label="Total Focus Time" value={duration(focus.totalTrackedSeconds)}>
         <p>{focus.activeDays} / {focus.dayCount} active days</p>
@@ -76,10 +77,10 @@ export function WorkAnalyticsView({ report }: { report: WorkAnalyticsReport }) {
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
       <div className={card}>
         <h2 className="font-semibold">Allocation Split</h2>
-        <div role="group" aria-label="Allocation type" className="my-3 inline-flex max-w-full divide-x divide-[#E8E8EB] rounded-sm border border-[#E8E8EB]">
+        <div role="group" aria-label="Allocation type" className="my-3 flex max-w-full flex-wrap gap-2">
           {(["projects", "goals", "areas"] as const).map((key) => (
             <button key={key} type="button" aria-pressed={allocation === key} onClick={() => setAllocation(key)}
-              className="min-h-11 cursor-pointer px-2.5 text-sm capitalize hover:bg-[#F6F6F4] aria-pressed:bg-[#F6F6F4] aria-pressed:font-semibold">
+              className={`filter-pill capitalize${allocation === key ? " filter-pill-active" : ""}`}>
               {key}
             </button>
           ))}
@@ -93,9 +94,9 @@ export function WorkAnalyticsView({ report }: { report: WorkAnalyticsReport }) {
       <div className={card}>
         <h2 className="mb-3 font-semibold">Plan vs. Reality</h2>
         <ProportionalStrip ariaLabel="Core block breakdown" segments={[
-          { id: "completed", label: "Completed", value: coreBlocks.completed, color: "#10B981" },
-          { id: "skipped", label: "Skipped", value: coreBlocks.skipped, color: "#FF6A2B" },
-          { id: "planned", label: "Planned / active", value: coreBlocks.planned + coreBlocks.active, color: "#71717A" },
+          { id: "completed", label: "Completed", value: coreBlocks.completed, color: CHART_COLORS.positive },
+          { id: "skipped", label: "Skipped", value: coreBlocks.skipped, color: CHART_COLORS.warm },
+          { id: "planned", label: "Planned / active", value: coreBlocks.planned + coreBlocks.active, color: CHART_COLORS.neutral },
         ].filter((segment) => segment.value > 0)} />
         <dl className={rowsClass}>
           <StatRow label="Core blocks completed">{coreBlocks.completed} / {coreBlocks.total} · {percent(coreBlocks.adherencePercent)}</StatRow>
@@ -120,7 +121,7 @@ export function WorkAnalyticsView({ report }: { report: WorkAnalyticsReport }) {
       </div>
     </div>
     <AnalyticsDrilldownDrawer open={open} onOpenChange={(next) => { setOpen(next); if (!next) request.current++; }} onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); } }} title={title} subtitle={`Sessions · ${report.timezone}`} isLoading={loading} errorMessage={error} hasMore={slice?.hasMore ?? false} shownCount={slice?.rows.length}>
-      {slice?.rows.length ? <ul className="divide-y divide-[#E8E8EB]">{slice.rows.map((row) => <li key={row.id} className="py-3"><div className="flex justify-between gap-3"><a href="/tasks" className="font-medium underline">{row.taskTitle ?? "Untitled task"}</a><span className="font-mono tabular-nums">{duration(row.durationSeconds)}</span></div><p className="mt-1 text-sm text-[#71717A]">{[row.projectLabel, row.goalLabel].filter(Boolean).join(" · ")}</p><p className="mt-1 text-sm text-[#71717A]">{new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: report.timezone }).format(new Date(row.startedAtIso))}{report.actor === "all" ? ` · ${row.actorKind}` : ""} · <a href="/timer" className="underline">Timer</a></p></li>)}</ul> : null}
+      {slice?.rows.length ? <ul className="divide-y divide-[var(--ega-border)]">{slice.rows.map((row) => <li key={row.id} className="py-3"><div className="flex justify-between gap-3"><a href="/tasks" className="font-medium underline">{row.taskTitle ?? "Untitled task"}</a><span className="font-mono tabular-nums">{duration(row.durationSeconds)}</span></div><p className="mt-1 text-sm text-[color:var(--ega-text-secondary)]">{[row.projectLabel, row.goalLabel].filter(Boolean).join(" · ")}</p><p className="mt-1 text-sm text-[color:var(--ega-text-secondary)]">{new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: report.timezone }).format(new Date(row.startedAtIso))}{report.actor === "all" ? ` · ${row.actorKind}` : ""} · <a href="/timer" className="underline">Timer</a></p></li>)}</ul> : null}
     </AnalyticsDrilldownDrawer>
   </section>;
 }

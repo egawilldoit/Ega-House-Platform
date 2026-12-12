@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BarTrendChart } from "./BarTrendChart";
 import { CapComparisonBars } from "./CapComparisonBars";
+import { CHART_COLORS } from "./chart-colors";
 import { LineAreaChart } from "./LineAreaChart";
 import { ProportionalStrip } from "./ProportionalStrip";
 import { TimingHeatmap, getTimingHeatmapLevel } from "./TimingHeatmap";
@@ -148,9 +149,9 @@ describe("analytics chart primitives", () => {
       />,
     );
     expect(container.textContent).toContain("over");
-    // Visual mark is a real SVG rect (tangerine over cap), not a CSS width.
+    // Visual mark is a real SVG rect (warm accent over cap), not a CSS width.
     const overRect = Array.from(container.querySelectorAll("svg rect")).find(
-      (rect) => rect.getAttribute("fill") === "#FF6A2B",
+      (rect) => rect.getAttribute("fill") === CHART_COLORS.warm,
     );
     expect(overRect).toBeTruthy();
     expect(container.querySelector("svg line")).not.toBeNull();

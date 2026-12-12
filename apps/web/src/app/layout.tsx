@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { getUserThemeAttribute } from "@ega/domain/preferences";
 import "./globals.css";
@@ -63,6 +63,17 @@ export const metadata: Metadata = {
       "Personal operating system for projects, goals, tasks, focus sessions, and weekly reviews.",
     images: ["/og-image.png"],
   },
+};
+
+// `viewport-fit=cover` turns on the `env(safe-area-inset-*)` padding the shell,
+// floating timer, Quick Notes and public pages already declare; without it
+// those insets resolve to 0 and notched phones clip the edges.
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
+  ],
 };
 
 export default async function RootLayout({

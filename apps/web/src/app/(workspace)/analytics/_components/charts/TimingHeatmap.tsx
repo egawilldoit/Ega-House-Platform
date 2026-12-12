@@ -1,6 +1,7 @@
 "use client";
 
 import { Tooltip } from "@/components/ui/tooltip";
+import { CHART_COLORS, CHART_LABEL_STYLE } from "./chart-colors";
 
 export type TimingHeatmapCell = {
   /** 0 = Monday .. 6 = Sunday */
@@ -26,11 +27,11 @@ export function getTimingHeatmapLevel(valueMinutes: number): 0 | 1 | 2 | 3 | 4 {
 }
 
 const LEVEL_FILLS = [
-  { fill: "#F4F4F5", fillOpacity: 1 },
-  { fill: "#2F4BFF", fillOpacity: 0.18 },
-  { fill: "#2F4BFF", fillOpacity: 0.38 },
-  { fill: "#2F4BFF", fillOpacity: 0.62 },
-  { fill: "#2F4BFF", fillOpacity: 0.9 },
+  { fill: CHART_COLORS.track, fillOpacity: 1 },
+  { fill: CHART_COLORS.primary, fillOpacity: 0.18 },
+  { fill: CHART_COLORS.primary, fillOpacity: 0.38 },
+  { fill: CHART_COLORS.primary, fillOpacity: 0.62 },
+  { fill: CHART_COLORS.primary, fillOpacity: 0.9 },
 ] as const;
 
 const WIDTH = 640;
@@ -98,7 +99,7 @@ export function TimingHeatmap({
                     rx={4}
                     fill={style.fill}
                     fillOpacity={style.fillOpacity}
-                    stroke="#E8E8EB"
+                    stroke={CHART_COLORS.grid}
                     strokeWidth={1}
                   />
                 );
@@ -112,10 +113,10 @@ export function TimingHeatmap({
           <span
             key={hour}
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 text-[9px] text-[#71717A]"
+            className="pointer-events-none absolute top-0 text-[9px] text-[color:var(--ega-text-secondary)]"
             style={{
               left: `${((LABEL_COL + hour * (CELL_W + GAP)) / WIDTH) * 100}%`,
-              fontFamily: "'Geist Mono', ui-monospace, monospace",
+              fontFamily: CHART_LABEL_STYLE.fontFamily,
               fontVariantNumeric: "tabular-nums",
             }}
           >
@@ -126,11 +127,11 @@ export function TimingHeatmap({
           <span
             key={dayLabel}
             aria-hidden="true"
-            className="pointer-events-none absolute left-0 text-[9px] text-[#71717A]"
+            className="pointer-events-none absolute left-0 text-[9px] text-[color:var(--ega-text-secondary)]"
             style={{
               top: `${((TOP + dayOfWeek * rowHeight + CELL_H / 2) / height) * 100}%`,
               transform: "translateY(-50%)",
-              fontFamily: "'Geist Mono', ui-monospace, monospace",
+              fontFamily: CHART_LABEL_STYLE.fontFamily,
               fontVariantNumeric: "tabular-nums",
             }}
           >
@@ -157,7 +158,7 @@ export function TimingHeatmap({
                     type="button"
                     aria-label={label}
                     onClick={onSelect ? () => onSelect(cell) : undefined}
-                    className={`h-full w-full rounded-[4px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
+                    className={`h-full w-full rounded-[4px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[var(--ega-accent)]${onSelect ? " cursor-pointer" : ""}`}
                   />
                 </Tooltip>
               </div>
@@ -166,7 +167,7 @@ export function TimingHeatmap({
         )}
       </div>
       {cells.length === 0 ? (
-        <p className="mt-2 text-sm text-[#71717A]" role="note">
+        <p className="mt-2 text-sm text-[color:var(--ega-text-secondary)]" role="note">
           {emptyLabel}
         </p>
       ) : null}

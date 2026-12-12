@@ -11,6 +11,7 @@ import { BarTrendChart } from "./charts/BarTrendChart";
 import { CapComparisonBars } from "./charts/CapComparisonBars";
 import { ProportionalStrip } from "./charts/ProportionalStrip";
 import { MadValue, MoneyPrivacyProvider, MoneyPrivacyToggle, useMoneyPrivacy } from "./money-privacy-context";
+import { CHART_COLORS } from "./charts/chart-colors";
 
 type AvailableReport = Extract<MoneyAnalyticsReport, { available: true }>;
 type Inspection = {
@@ -19,7 +20,7 @@ type Inspection = {
   error: string | null;
   slice: MoneyDrilldownSlice | null;
 };
-const rowsClass = "mt-2 divide-y divide-[#E8E8EB]";
+const rowsClass = "mt-2 divide-y divide-[var(--ega-border)]";
 const titleClass = "mb-3 font-semibold";
 const linkClass = "text-sm font-medium underline underline-offset-4";
 
@@ -83,9 +84,9 @@ function MoneyDashboard({ report }: { report: AvailableReport }) {
   const ledger = inspection?.slice;
 
   return (
-    <section aria-label="Money analytics" className="mt-4 space-y-4 text-[#0B0B0C]">
+    <section aria-label="Money analytics" className="mt-4 space-y-4 text-[color:var(--ega-text)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[#71717A]">
+        <p className="text-sm text-[color:var(--ega-text-secondary)]">
           {window.mode === "periods"
             ? `${report.periodSeries.length} periods · through ${shortDate(window.localToday)}`
             : `${shortDate(window.startDate)} – ${shortDate(window.localToday)}`}
@@ -108,8 +109,8 @@ function MoneyDashboard({ report }: { report: AvailableReport }) {
         </Metric>
         <Metric label="Need vs. Want" value={`${percent(need.percent)} / ${percent(want.percent)}`}>
           <ProportionalStrip ariaLabel="Need and want spending" formatValue={formatVisibleMad} segments={[
-            { id: "need", label: "Need", value: need.amountMinor, color: "#2F4BFF" },
-            { id: "want", label: "Want", value: want.amountMinor, color: "#FF6A2B" },
+            { id: "need", label: "Need", value: need.amountMinor, color: CHART_COLORS.primary },
+            { id: "want", label: "Want", value: want.amountMinor, color: CHART_COLORS.warm },
           ].filter((segment) => segment.value > 0)} />
           <p>{Object.entries(spendingSplit.purpose).map(([label, item]) => (
             <span key={label} className="mr-2 inline-block capitalize">{label} {percent(item.percent)}</span>
@@ -132,7 +133,7 @@ function MoneyDashboard({ report }: { report: AvailableReport }) {
         <div className={panelClass}>
           <h2 className={titleClass}>Category Drift vs. Caps</h2>
           {report.categoryDrift.some((row) => row.capMinor !== null) && (
-            <p className="mb-3 text-xs text-[#71717A]">Caps compare spending in the budget period. Window totals appear beside each category.</p>
+            <p className="mb-3 text-xs text-[color:var(--ega-text-secondary)]">Caps compare spending in the budget period. Window totals appear beside each category.</p>
           )}
           <CapComparisonBars rows={report.categoryDrift.map((row) => ({
             id: row.category, label: row.category,
@@ -162,14 +163,14 @@ function MoneyDashboard({ report }: { report: AvailableReport }) {
             <ul className={`${rowsClass} mb-4`}>
               {habits.topMerchants.map((merchant) => (
                 <li key={merchant.label}>
-                  <button type="button" className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left text-sm hover:bg-[#F6F6F4]"
+                  <button type="button" className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left text-sm hover:bg-[var(--ega-surface-hover)]"
                     onClick={(event) => void inspect({ kind: "merchant", label: merchant.label }, merchant.label, event.currentTarget)}>
                     <span className="min-w-0 break-words">{merchant.label}</span><MadValue minor={merchant.amountMinor} />
                   </button>
                 </li>
               ))}
             </ul>
-          ) : <p className="mb-3 text-sm text-[#71717A]">No merchant spend in this range.</p>}
+          ) : <p className="mb-3 text-sm text-[color:var(--ega-text-secondary)]">No merchant spend in this range.</p>}
           <ProportionalStrip ariaLabel="Payment mix" formatValue={formatVisibleMad}
             segments={habits.paymentMix.filter((row) => row.amountMinor > 0).map((row) => ({
               id: row.method, label: movementKindLabel(row.method), value: row.amountMinor,
@@ -199,17 +200,17 @@ function MoneyDashboard({ report }: { report: AvailableReport }) {
         loadingLabel="Loading movements…" emptyLabel="No movements found.">
         {ledger?.rows.length ? (
           <>
-            <ul className="divide-y divide-[#E8E8EB]">
+            <ul className="divide-y divide-[var(--ega-border)]">
               {ledger.rows.map((row) => (
                 <li key={row.id} className="py-3">
                   <div className="flex flex-wrap justify-between gap-2">
                     <span className="min-w-0 break-words font-medium">{row.merchant || row.itemLabel || row.category || movementKindLabel(row.kind)}</span>
                     <MadValue minor={row.direction === "out" ? -row.amountMinor : row.amountMinor} />
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#71717A]">
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[color:var(--ega-text-secondary)]">
                     <time dateTime={row.bookingDate}>{shortDate(row.bookingDate)}</time>
                     {[row.category, row.needVsWant, row.paymentMethod].filter(Boolean).map((label, index) => (
-                      <span key={index} className="rounded-sm border border-[#E8E8EB] px-1.5">{movementKindLabel(label ?? "")}</span>
+                      <span key={index} className="rounded-full border border-[var(--ega-border)] px-2">{movementKindLabel(label ?? "")}</span>
                     ))}
                   </div>
                 </li>

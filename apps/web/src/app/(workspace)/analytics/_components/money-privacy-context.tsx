@@ -49,7 +49,7 @@ export function MoneyPrivacyToggle() {
   const Icon = hidden ? Eye : EyeOff;
   return (
     <button type="button" aria-pressed={hidden} onClick={toggle}
-      className="inline-flex min-h-11 w-36 items-center justify-center gap-2 rounded-sm border border-[#E8E8EB] bg-white px-3 text-sm hover:bg-[#F6F6F4]">
+      className="inline-flex min-h-11 w-36 items-center justify-center gap-2 rounded-full border border-[var(--ega-border)] bg-[var(--ega-surface)] px-3 text-sm hover:bg-[var(--ega-surface-hover)]">
       <Icon aria-hidden="true" size={16} />
       {hidden ? "Show amounts" : "Hide amounts"}
     </button>

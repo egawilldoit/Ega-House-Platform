@@ -135,8 +135,8 @@ export function AnalyticsHeader({ tab, range, mode, actor = "owner" }: Analytics
                   aria-pressed={mode === option}
                   onClick={() => switchMode(option)}
                   className={cn(
-                    "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
-                    mode === option && "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
+                    "filter-pill capitalize",
+                    mode === option && "filter-pill-active",
                   )}
                 >
                   {option}
@@ -158,9 +158,8 @@ export function AnalyticsHeader({ tab, range, mode, actor = "owner" }: Analytics
                   aria-pressed={actor === option.value}
                   onClick={() => switchActor(option.value)}
                   className={cn(
-                    "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
-                    actor === option.value &&
-                      "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
+                    "filter-pill",
+                    actor === option.value && "filter-pill-active",
                   )}
                 >
                   {option.label}
@@ -178,8 +177,8 @@ export function AnalyticsHeader({ tab, range, mode, actor = "owner" }: Analytics
                   aria-pressed={active}
                   onClick={() => switchRange(option.value)}
                   className={cn(
-                    "min-h-8 rounded-sm border border-[var(--ega-border)] px-2.5 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F4BFF]",
-                    active && "border-[#2F4BFF] bg-[#2F4BFF] font-medium text-white",
+                    "filter-pill tabular-nums",
+                    active && "filter-pill-active",
                   )}
                 >
                   {option.label}
@@ -189,7 +188,7 @@ export function AnalyticsHeader({ tab, range, mode, actor = "owner" }: Analytics
           </div>
         </div>
       </div>
-      <span role="status" className="min-h-5 text-sm text-[#71717A]">
+      <span role="status" className="min-h-5 text-sm text-[color:var(--ega-text-secondary)]">
         {isPending ? "Updating analytics…" : ""}
       </span>
     </div>

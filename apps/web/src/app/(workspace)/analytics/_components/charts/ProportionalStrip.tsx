@@ -3,6 +3,7 @@
 import { useId } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
+import { CHART_LABEL_STYLE, CHART_SERIES } from "./chart-colors";
 
 export type ProportionalSegment = {
   id: string;
@@ -11,7 +12,7 @@ export type ProportionalSegment = {
   color?: string;
 };
 
-const DEFAULT_PALETTE = ["#2F4BFF", "#FF6A2B", "#10B981", "#71717A", "#A1A1AA", "#52525B"] as const;
+const DEFAULT_PALETTE = CHART_SERIES;
 const STRIP_WIDTH = 640;
 const STRIP_HEIGHT = 12;
 const SEGMENT_GAP = 2;
@@ -41,7 +42,7 @@ export function ProportionalStrip({
       <div
         role="img"
         aria-label={`${ariaLabel}. ${emptyLabel}`}
-        className="flex min-h-16 items-center justify-center rounded-sm border border-[#E8E8EB] px-4 text-center text-sm text-[#71717A]"
+        className="flex min-h-16 items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--ega-border-strong)] px-4 text-center text-sm text-[color:var(--ega-text-secondary)]"
       >
         {emptyLabel}
       </div>
@@ -97,7 +98,7 @@ export function ProportionalStrip({
                   type="button"
                   aria-label={label}
                   onClick={onSelect ? () => onSelect(segment) : undefined}
-                  className={`h-full w-full min-w-[2px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
+                  className={`h-full w-full min-w-[2px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[var(--ega-accent)]${onSelect ? " cursor-pointer" : ""}`}
                 />
               </Tooltip>
             </div>
@@ -106,12 +107,12 @@ export function ProportionalStrip({
       </div>
       <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
         {laidOut.map(({ segment, color, percent }) => (
-          <li key={segment.id} className="flex items-center gap-1.5 text-sm text-[#27272A]">
+          <li key={segment.id} className="flex items-center gap-1.5 text-sm text-[color:var(--ega-text)]">
             <span className="h-2 w-2 rounded-full" style={{ background: color }} aria-hidden="true" />
             <span>{segment.label}</span>
             <span
-              className="text-[#71717A] tabular-nums"
-              style={{ fontVariantNumeric: "tabular-nums", fontFamily: "'Geist Mono', ui-monospace, monospace" }}
+              className="text-[color:var(--ega-text-secondary)] tabular-nums"
+              style={{ fontVariantNumeric: "tabular-nums", fontFamily: CHART_LABEL_STYLE.fontFamily }}
             >
               {percent.toFixed(1)}% · {formatValue(segment.value)}
             </span>

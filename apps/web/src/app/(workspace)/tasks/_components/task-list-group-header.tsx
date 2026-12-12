@@ -61,7 +61,7 @@ export function TaskListGroupHeader({
         <span
           className={`font-mono text-xs tabular-nums ${
             plannedToday > 0
-              ? "text-[color:var(--pi-cobalt)]"
+              ? "text-[color:var(--ega-accent)]"
               : "text-[color:var(--ega-text-tertiary)]"
           }`}
         >
