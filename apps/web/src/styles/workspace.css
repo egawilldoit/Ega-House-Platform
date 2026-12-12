@@ -1887,6 +1887,14 @@ html[data-reduce-motion="true"] .workspace-drawer-panel-enter {
   .settings-nav-link {
     min-height: 44px;
   }
+
+  /* Filter and segment pills are 32px for mouse density; give fingers a
+     40px target without changing the desktop layout. */
+  .filter-pill {
+    height: auto;
+    min-height: 40px;
+    padding-inline: 12px;
+  }
 }
 /* ---------------------------------------------------------------------------
    Tasks calendar (EGA-793)
