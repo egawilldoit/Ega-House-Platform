@@ -32,21 +32,25 @@ public marketing and auth surfaces (they own `--home-*` and `--auth-*`).
 
 | Group | Token | Light | Dark |
 |---|---|---|---|
-| Canvas | `--ega-bg` | `#f2f2f2` | `#101114` |
-| Panel | `--ega-surface` | `#ffffff` | `#17181d` |
-| Panel subtle | `--ega-surface-subtle` | `#fafafa` | `#1c1e24` |
-| Hover | `--ega-surface-hover` | `#f5f5f5` | `#21232a` |
-| Selected | `--ega-surface-selected` | `#f0f0f0` | `#262930` |
-| Muted | `--ega-surface-muted` | `#ededed` | `#2a2d35` |
-| Elevated | `--ega-surface-elevated` | `#ffffff` | `#23262d` |
-| Border | `--ega-border` | `#e5e5e5` | `#2c2f37` |
-| Border strong | `--ega-border-strong` | `#d6d6d6` | `#3a3e48` |
-| Control border | `--ega-control-border` | `#767676` | `#6b7280` |
-| Text | `--ega-text` | `#171717` | `#f2f3f5` |
-| Text secondary | `--ega-text-secondary` | `#5c5c5c` | `#b4b8c1` |
-| Text tertiary | `--ega-text-tertiary` | `#6a6a6a` | `#9196a1` |
-| Ink (primary action) | `--ega-ink` | `#171717` | `#f2f3f5` |
-| On ink | `--ega-on-ink` | `#ffffff` | `#101114` |
+| Canvas | `--ega-bg` | `#ffffff` | `#0b0b0c` |
+| Panel | `--ega-surface` | `#ffffff` | `#111113` |
+| Panel subtle (wash) | `--ega-surface-subtle` | `#f6f6f4` | `#18181b` |
+| Hover | `--ega-surface-hover` | `#f0f0ec` | `#202024` |
+| Selected | `--ega-surface-selected` | `#ebebe6` | `#26262a` |
+| Muted | `--ega-surface-muted` | `#f6f6f4` | `#18181b` |
+| Elevated | `--ega-surface-elevated` | `#ffffff` | `#1c1c20` |
+| Border (hairline) | `--ega-border` | `#e8e8eb` | `#26262a` |
+| Border strong | `--ega-border-strong` | `#d4d4d8` | `#38383f` |
+| Control border | `--ega-control-border` | `#767676` | `#71717a` |
+| Text | `--ega-text` | `#0b0b0c` | `#fafafa` |
+| Text secondary | `--ega-text-secondary` | `#5c6068` | `#b4b8c1` |
+| Text tertiary | `--ega-text-tertiary` | `#666a73` | `#9498a1` |
+| Text faint (decorative only) | `--ega-text-faint` | `#9ea1a8` | `#6a6e76` |
+| Ink (primary action) | `--ega-ink` | `#0b0b0c` | `#fafafa` |
+| On ink | `--ega-on-ink` | `#ffffff` | `#0b0b0c` |
+| Accent (focus, live, chart primary) | `--ega-accent` | `#2f4bff` | `#5c73ff` |
+| On accent | `--ega-on-accent` | `#ffffff` | `#0b0b0c` |
+| Warm accent (fills only) | `--ega-accent-warm` | `#ff6a2b` | `#ff7a45` |
 
 Structural dividers stay quiet (`--ega-border`, `--ega-divider`). Interactive
 form controls use `--ega-control-border`, measured at 3:1 against the surfaces
@@ -61,8 +65,8 @@ Data categories and status semantics are **separate namespaces**:
 An error is never styled with a chart colour; a chart series is never styled
 with a status colour.
 
-Focus: `--ega-focus-outline: 2px solid var(--ega-text)` plus
-`--ega-focus-ring` box shadow. Focus styling must never depend on dynamic
+Focus: `--ega-focus-outline` (2px accent) plus the `--ega-focus-ring` box
+shadow. Focus styling must never depend on dynamic
 accessible text.
 
 ## 2a. Theme preference
@@ -132,7 +136,10 @@ Layout helpers in `apps/web/src/styles/workspace.css`:
 
 ## 6. Chart grammar
 
-Charts are inline SVG with an accessible text or table equivalent.
+Charts are inline SVG with an accessible text or table equivalent. Series
+colours come from `analytics/_components/charts/chart-colors.ts`, which maps
+to tokens (`var(--ega-accent)`, `var(--ega-accent-warm)`, ...); never write a
+hex value in a chart or a route component.
 
 - Bars: `--ega-data-blue-soft`, active/highlighted `--ega-data-blue`. In dark
   mode the soft tint is a mid-tone, not an inverted pastel.

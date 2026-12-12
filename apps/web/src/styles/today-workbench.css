@@ -7,8 +7,8 @@
   --tw-rule: var(--ega-border);
   --tw-text: var(--ega-text);
   --tw-muted: var(--ega-text-secondary);
-  --tw-accent: var(--pi-cobalt, #2f4bff);
-  --tw-warn: var(--pi-tangerine, #ff6a2b);
+  --tw-accent: var(--ega-accent);
+  --tw-warn: var(--ega-accent-warm);
   color: var(--tw-text);
 }
 

@@ -80,10 +80,10 @@ export default async function AnalyticsPage({
       <WorkspacePageHeader title="Analytics" description="Work and money charts." />
       <AnalyticsHeader tab={tab} range={range} mode={mode} actor={actor} />
       {tab === "work" ? (
-        report?.ok ? <WorkAnalyticsView report={report.data} /> : <section role="alert" className="mt-4 border border-[#E8E8EB] p-4">Unable to load work analytics right now.</section>
+        report?.ok ? <WorkAnalyticsView report={report.data} /> : <section role="alert" className="mt-4 rounded-[var(--radius-lg)] border border-[var(--status-overdue-border)] bg-[var(--status-overdue-bg)] p-4 text-sm text-[color:var(--status-overdue)]">Unable to load work analytics right now.</section>
       ) : (
         moneyReport?.ok ? <MoneyAnalyticsView report={moneyReport.data} /> : (
-          <section role="alert" className="mt-4 border border-[#E8E8EB] p-4">
+          <section role="alert" className="mt-4 rounded-[var(--radius-lg)] border border-[var(--status-overdue-border)] bg-[var(--status-overdue-bg)] p-4 text-sm text-[color:var(--status-overdue)]">
             Unable to load money analytics right now.
           </section>
         )

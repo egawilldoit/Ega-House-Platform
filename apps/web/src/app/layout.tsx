@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { getUserThemeAttribute } from "@ega/domain/preferences";
 import "./globals.css";
@@ -63,6 +63,14 @@ export const metadata: Metadata = {
       "Personal operating system for projects, goals, tasks, focus sessions, and weekly reviews.",
     images: ["/og-image.png"],
   },
+};
+
+// Browser chrome follows the Paper & Ink paper colour in each scheme.
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
+  ],
 };
 
 export default async function RootLayout({

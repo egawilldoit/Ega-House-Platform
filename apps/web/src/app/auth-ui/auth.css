@@ -4,7 +4,7 @@
   --auth-cream: #f4efe3;
   --auth-signal: #ff4b2b;
   --auth-citrus: #ffd400;
-  --auth-header-height: 76px;
+  --auth-header-height: calc(76px + env(safe-area-inset-top, 0px));
   position: relative;
   min-height: 100svh;
   overflow-x: clip;
@@ -80,7 +80,8 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   min-height: var(--auth-header-height);
-  padding-inline: clamp(1rem, 3vw, 3rem);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-inline: max(clamp(1rem, 3vw, 3rem), env(safe-area-inset-left, 0px)) max(clamp(1rem, 3vw, 3rem), env(safe-area-inset-right, 0px));
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(17, 17, 15, 0.97);
   color: var(--auth-paper);

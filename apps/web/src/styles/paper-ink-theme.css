@@ -11,21 +11,6 @@
     }
   }
 
-  :root {
-    --pi-cobalt: #2f4bff;
-    --pi-tangerine: #ff6a2b;
-    --pi-lilac: #d9cfff;
-    --pi-mint: #cff3dd;
-    --pi-butter: #ffe27a;
-    --pi-faint: #9ea1a8;
-  }
-
-  html[data-theme="dark"]:has([data-workspace-theme="workspace"]) {
-    --pi-cobalt: #5c73ff;
-    --pi-tangerine: #ff7a45;
-    --pi-faint: #6a6e76;
-  }
-
   /* ── 1. Shell, Frosted Topbar & Quiet Sidebar ─────────── */
   .app-topbar {
     background: color-mix(in srgb, var(--ega-bg) 86%, transparent);
@@ -166,7 +151,7 @@
   .active-timer-card .status-badge-active {
     background: transparent;
     border: 1px solid var(--ega-border);
-    color: var(--pi-cobalt);
+    color: var(--ega-accent);
   }
 
   [data-today-now] .status-badge-active::before,
@@ -177,7 +162,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--pi-cobalt);
+    background: var(--ega-accent);
     margin-right: 6px;
     flex: none;
     animation: pi-pulse 1.1s infinite;
@@ -241,7 +226,7 @@
   /* ── 7b. Task rows, disclosures and interactive density ── */
   /* Running work and In-progress badges share one cobalt focus colour. */
   .live-dot {
-    background: var(--pi-cobalt);
+    background: var(--ega-accent);
   }
 
   [data-task-row] {
@@ -302,7 +287,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--pi-cobalt);
+    outline: 2px solid var(--ega-accent);
     outline-offset: 3px;
   }
 

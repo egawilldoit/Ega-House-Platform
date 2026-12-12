@@ -161,7 +161,7 @@ export const TaskListRow = memo(function TaskListRow({
           />
           <span
             aria-hidden="true"
-            className={`pointer-events-none inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border transition-colors duration-[var(--duration-fast)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--pi-cobalt)] ${
+            className={`pointer-events-none inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border transition-colors duration-[var(--duration-fast)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ega-accent)] ${
               completed
                 ? "motion-check border-[var(--ega-ink)] bg-[var(--ega-ink)] text-[color:var(--ega-on-ink)]"
                 : "border-[var(--ega-control-border)] bg-[var(--ega-surface)] text-transparent group-hover:border-[var(--ega-text-tertiary)]"
@@ -202,8 +202,8 @@ export const TaskListRow = memo(function TaskListRow({
           {assignedSession ? <Badge tone="muted">Today · {assignedSession.title}</Badge>
             : today && task.planned_for_date === today ? <Badge tone="muted">Today</Badge> : null}
           {task.status === "in_progress" ? (
-            <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[var(--radius-xs)] border border-[color:var(--pi-cobalt)] bg-[var(--ega-surface)] px-2 text-[length:var(--text-meta)] font-medium leading-none text-[color:var(--pi-cobalt)]">
-              <span className="live-dot !mr-0 !bg-[var(--pi-cobalt)]" aria-hidden="true" />
+            <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[var(--radius-xs)] border border-[color:var(--ega-accent)] bg-[var(--ega-surface)] px-2 text-[length:var(--text-meta)] font-medium leading-none text-[color:var(--ega-accent)]">
+              <span className="live-dot !mr-0 !bg-[var(--ega-accent)]" aria-hidden="true" />
               In progress
             </span>
           ) : null}

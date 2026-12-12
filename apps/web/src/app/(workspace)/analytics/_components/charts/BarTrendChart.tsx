@@ -1,6 +1,7 @@
 "use client";
 
 import { Tooltip } from "@/components/ui/tooltip";
+import { CHART_COLORS, CHART_LABEL_STYLE } from "./chart-colors";
 
 export type BarTrendDatum = {
   id?: string;
@@ -9,10 +10,10 @@ export type BarTrendDatum = {
 };
 
 export const BAR_TREND_COLORS = {
-  cobalt: "#2F4BFF",
-  tangerine: "#FF6A2B",
-  emerald: "#10B981",
-  gridline: "#E8E8EB",
+  cobalt: CHART_COLORS.primary,
+  tangerine: CHART_COLORS.warm,
+  emerald: CHART_COLORS.positive,
+  gridline: CHART_COLORS.grid,
 } as const;
 
 const WIDTH = 640;
@@ -50,7 +51,7 @@ export function BarTrendChart({
       <div
         role="img"
         aria-label={`${ariaLabel}. ${emptyLabel}`}
-        className="flex items-center justify-center rounded-sm border border-[#E8E8EB] px-4 text-center text-sm text-[#71717A]"
+        className="flex items-center justify-center rounded-[var(--radius-md)] border border-dashed border-[var(--ega-border-strong)] px-4 text-center text-sm text-[color:var(--ega-text-secondary)]"
         style={{ height: HEIGHT }}
       >
         {emptyLabel}
@@ -75,10 +76,7 @@ export function BarTrendChart({
     referenceValue !== undefined
       ? PLOT_TOP + plotHeight - (referenceValue / safeMax) * plotHeight
       : null;
-  const labelStyle = {
-    fontFamily: "'Geist Mono', ui-monospace, monospace",
-    fontVariantNumeric: "tabular-nums",
-  } as const;
+  const labelStyle = CHART_LABEL_STYLE;
 
   return (
     <div className="relative" role="group" aria-label={ariaLabel} style={{ height: HEIGHT }}>
@@ -113,7 +111,7 @@ export function BarTrendChart({
             x2={WIDTH - PLOT_RIGHT}
             y1={refY}
             y2={refY}
-            stroke="#FF6A2B"
+            stroke={CHART_COLORS.warm}
             strokeWidth={1}
             strokeDasharray="4 3"
           />
@@ -143,7 +141,7 @@ export function BarTrendChart({
           <span
             key={ratio}
             aria-hidden="true"
-            className="pointer-events-none absolute text-[9px] text-[#71717A]"
+            className="pointer-events-none absolute text-[9px] text-[color:var(--ega-text-secondary)]"
             style={{
               left: `${((PLOT_LEFT + 2) / WIDTH) * 100}%`,
               top: `${(y / HEIGHT) * 100}%`,
@@ -162,7 +160,7 @@ export function BarTrendChart({
           <span
             key={datum.id ?? `${datum.label}-${index}`}
             aria-hidden="true"
-            className="pointer-events-none absolute text-[9px] text-[#71717A]"
+            className="pointer-events-none absolute text-[9px] text-[color:var(--ega-text-secondary)]"
             style={{
               left: `${(x / WIDTH) * 100}%`,
               bottom: 6,
@@ -201,7 +199,7 @@ export function BarTrendChart({
                 type="button"
                 aria-label={label}
                 onClick={onSelect ? (event) => onSelect(datum, index, event.currentTarget) : undefined}
-                className={`h-full w-full rounded-[1px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[#2F4BFF]${onSelect ? " cursor-pointer" : ""}`}
+                className={`h-full w-full rounded-[1px] bg-transparent focus:outline-none focus:ring-2 focus:ring-[var(--ega-accent)]${onSelect ? " cursor-pointer" : ""}`}
               />
             </Tooltip>
           </div>
