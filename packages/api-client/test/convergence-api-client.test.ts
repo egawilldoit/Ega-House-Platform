@@ -115,6 +115,19 @@ test("timer resource targets the canonical workspace/start/stop endpoints", asyn
   assert.deepEqual(calls[1].body, { taskId: "t1" });
   assert.deepEqual(calls[2].body, { sessionId: "s1" });
   assert.equal(calls[2].headers.Authorization, "Bearer token-today");
+
+  await client.timer.start("t1", undefined, "2026-12-22T08:00:00.000Z");
+  await client.timer.stop("s1", "2026-12-22T09:00:00.000Z");
+  await client.timer.sessions("2026-12-22T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
+  await client.timer.logSession({ taskId: "t1", startedAt: "a", endedAt: "b" });
+  assert.deepEqual(calls[3].body, { taskId: "t1", startedAt: "2026-12-22T08:00:00.000Z" });
+  assert.deepEqual(calls[4].body, { sessionId: "s1", endedAt: "2026-12-22T09:00:00.000Z" });
+  assert.equal(
+    calls[5].url,
+    "https://api.ega.example/api/timer/sessions?from=2026-12-22T00%3A00%3A00.000Z&to=2026-12-23T00%3A00%3A00.000Z",
+  );
+  assert.equal(calls[6].method, "POST");
+  assert.deepEqual(calls[6].body, { taskId: "t1", startedAt: "a", endedAt: "b" });
 });
 
 test("auth resource issues session, refresh, and logout without bearer on login", async () => {
