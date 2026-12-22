@@ -40,9 +40,16 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Generate the Android project
         working-directory: apps/mobile
-        run: npx expo prebuild --platform android --no-install
+        run: |
+          npx expo prebuild --platform android --no-install
+          # The smoke test serves a fake API over plain HTTP on the runner.
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
+          grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml
       - name: Compile the release APK for the emulator
         working-directory: apps/mobile/android
+        env:
+          # 10.0.2.2 is the runner as seen from the emulator.
+          EXPO_PUBLIC_API_URL: http://10.0.2.2:8787
         # Signed with the generated debug key: this APK is never distributed.
         run: ./gradlew assembleRelease --no-daemon --parallel --build-cache -PreactNativeArchitectures=x86_64
       - name: Enable KVM
@@ -57,7 +64,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: scripts/mobile/android-launch-smoke.sh apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          script: python3 scripts/mobile/android_smoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

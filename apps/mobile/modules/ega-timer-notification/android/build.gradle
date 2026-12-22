@@ -6,6 +6,9 @@ version = '0.1.0'
 
 android {
   namespace 'com.egahouse.timernotification'
+  defaultConfig {
+    consumerProguardFiles 'consumer-rules.pro'
+  }
 }
 
 dependencies {
