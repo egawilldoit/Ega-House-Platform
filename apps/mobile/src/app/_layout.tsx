@@ -31,14 +31,6 @@ import { WidgetSyncer } from "../features/widgets/WidgetSyncer";
 import { continueLastTask } from "../features/timer/continueLastTask";
 import { TIMER_QUERY_KEY, useTimerReconciliation } from "../features/timer/useTimer";
 
-function syncAfterStopAction(sessionId: string): void {
-  void handleNotificationStopAction(sessionId)
-    .then((stopped) => {
-      if (stopped) void syncTracking();
-    })
-    .catch(() => {});
-}
-
 void installForegroundNotificationHandler(() =>
   Boolean(queryClient.getQueryData<TimerWorkspaceState>(TIMER_QUERY_KEY)?.activeSession),
 );
@@ -86,8 +78,8 @@ function AuthGate() {
     const appStateSubscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void syncTracking();
     });
-    const removeStop = addTimerStopListener((sessionId) => {
-      syncAfterStopAction(sessionId);
+    const removeStop = addTimerStopListener((sessionId, pressedAtMs) => {
+      void handleNotificationStopAction(sessionId, pressedAtMs);
     });
     const removeDismiss = addTimerDismissListener((sessionId) => {
       markNotificationDismissed(sessionId);
@@ -107,7 +99,7 @@ function AuthGate() {
       const parsed = Linking.parse(incomingUrl);
       const stopSessionId = timerStopSessionId(parsed);
       if (stopSessionId) {
-        syncAfterStopAction(stopSessionId);
+        void handleNotificationStopAction(stopSessionId);
         return;
       }
 

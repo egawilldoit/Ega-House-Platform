@@ -155,6 +155,7 @@ function makeDeps(overrides: Partial<TrackingSyncDependencies> = {}) {
   let cancelledAll = 0;
   let cachedWorkspace: TimerWorkspaceState | null = null;
   const reconciled: TimerWorkspaceState[] = [];
+  const widgetWorkspaces: TimerWorkspaceState[] = [];
 
   const base: TrackingSyncDependencies = {
     getAccessToken: async () => "token",
@@ -170,6 +171,9 @@ function makeDeps(overrides: Partial<TrackingSyncDependencies> = {}) {
     reconcileTimer: async (value) => {
       reconciled.push(value);
     },
+    updateWidget: async (value) => {
+      widgetWorkspaces.push(value);
+    },
     applyNotifications: async (desired, options) => {
       applied.push({ desired, managedPrefixes: options.managedPrefixes });
     },
@@ -182,6 +186,7 @@ function makeDeps(overrides: Partial<TrackingSyncDependencies> = {}) {
     deps: { ...base, ...overrides },
     applied,
     reconciled,
+    widgetWorkspaces,
     get cancelledAll() {
       return cancelledAll;
     },
@@ -378,4 +383,29 @@ test("single-flight runs exactly one queued rerun and coalesces concurrent calle
   assert.equal(runs, 3);
   gates[2]?.resolve();
   await fourth;
+});
+
+test("sync refreshes the widget only when timer and tasks both loaded", async () => {
+  const idle = workspace(false);
+  const loaded = makeDeps({ getWorkspace: async () => idle });
+  await createTrackingSyncRunner(loaded.deps)();
+  assert.deepEqual(loaded.widgetWorkspaces, [idle]);
+
+  const noTasks = makeDeps({
+    getActiveTasks: async () => {
+      throw new Error("offline");
+    },
+  });
+  await createTrackingSyncRunner(noTasks.deps)();
+  assert.equal(noTasks.widgetWorkspaces.length, 0);
+});
+
+test("a widget failure does not stop reminders from being planned", async () => {
+  const harness = makeDeps({
+    updateWidget: async () => {
+      throw new Error("no widget");
+    },
+  });
+  await createTrackingSyncRunner(harness.deps)();
+  assert.equal(harness.applied.length, 1);
 });

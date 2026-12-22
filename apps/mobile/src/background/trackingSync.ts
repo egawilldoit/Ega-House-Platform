@@ -31,8 +31,10 @@ export type TrackingSyncDependencies = {
   getWorkspace: () => Promise<TimerWorkspaceState>;
   getSessions: (fromIso: string, toIso: string) => Promise<TimerSessionListResponse>;
   getActiveTasks: () => Promise<MobileTaskListResponse>;
-  setWorkspaceCache: (workspace: TimerWorkspaceState) => void;
+  setWorkspaceCache: (workspace: TimerWorkspaceState) => Promise<void> | void;
   reconcileTimer: (workspace: TimerWorkspaceState) => Promise<void>;
+  /** The widget and Quick Settings tile have no React tree to refresh them here. */
+  updateWidget: (workspace: TimerWorkspaceState, tasks: MobileTaskListResponse) => Promise<void>;
   applyNotifications: (
     desired: readonly DesiredNotification[],
     options: Readonly<{ managedPrefixes: readonly string[] }>,
@@ -100,7 +102,7 @@ export function createTrackingSyncRunner(dependencies: TrackingSyncDependencies)
 
       if (workspace !== null) {
         try {
-          dependencies.setWorkspaceCache(workspace);
+          await dependencies.setWorkspaceCache(workspace);
         } catch {
           // Cache writes are best effort.
         }
@@ -108,6 +110,13 @@ export function createTrackingSyncRunner(dependencies: TrackingSyncDependencies)
           await dependencies.reconcileTimer(workspace);
         } catch {
           // Notification reconciliation for the chronometer is best effort.
+        }
+        if (tasks !== null) {
+          try {
+            await dependencies.updateWidget(workspace, tasks);
+          } catch {
+            // The next sync repaints the widget.
+          }
         }
       }
 
@@ -226,32 +235,84 @@ async function defaultReconcileTimer(workspace: TimerWorkspaceState): Promise<vo
     pendingStop,
     { timerNotificationService },
     { findCachedProjectName },
+    { resolveStopEndedAt, stopSessionWithEndedAt },
   ] = await Promise.all([
     import("../lib/api"),
     import("../lib/query-client"),
     import("../features/timer/pendingStop"),
     import("../features/notifications/timerNotificationService"),
     import("../features/tasks/projectLookup"),
+    import("../features/timer/stopTime"),
   ]);
 
+  // Awaited below: a headless run may be torn down as soon as the sync resolves.
+  let notificationUpdate: Promise<void> = Promise.resolve();
   await reconcileTimerWorkspace(workspace, {
     getPendingStop: pendingStop.getPendingStop,
-    stopSession: async (sessionId) => {
-      unwrapApiResult(await getApiClient().timer.stop(sessionId));
+    stopSession: async (sessionId, stoppedAtMs) => {
+      const active =
+        workspace.activeSession?.sessionId === sessionId ? workspace.activeSession : null;
+      const endedAt = resolveStopEndedAt(
+        stoppedAtMs,
+        active ? Date.parse(active.startedAt) : undefined,
+      );
+      await stopSessionWithEndedAt(sessionId, endedAt, async (id, at) => {
+        unwrapApiResult(await getApiClient().timer.stop(id, at));
+      });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["timer"] }),
         queryClient.invalidateQueries({ queryKey: ["tasks"] }),
       ]);
+      // This run's timer data is now stale: queue one rerun. Never await it
+      // here, because it only starts after this run finishes.
+      void syncTracking();
     },
     clearPendingStop: pendingStop.clearPendingStop,
     showNotification: (state) => {
-      void timerNotificationService.show(state);
+      notificationUpdate = timerNotificationService.show(state);
     },
     dismissNotification: () => {
-      void timerNotificationService.dismiss();
+      notificationUpdate = timerNotificationService.dismiss();
     },
     resolveProjectName: (taskId) => findCachedProjectName(queryClient, taskId),
   });
+  await notificationUpdate;
+}
+
+async function defaultUpdateWidget(
+  workspace: TimerWorkspaceState,
+  tasks: MobileTaskListResponse,
+): Promise<void> {
+  const [
+    { getAccessToken },
+    { hydrateOutbox, listOutboxEntries },
+    { getLocalTodayIso },
+    { buildWidgetSnapshot, serializeWidgetSnapshot },
+    { setWidgetSnapshot },
+  ] = await Promise.all([
+    import("../lib/session"),
+    import("../lib/outbox"),
+    import("../features/tasks/grouping"),
+    import("../features/widgets/snapshot"),
+    import("../../modules/ega-widgets"),
+  ]);
+  await hydrateOutbox();
+  // Signing out during the sync already cleared the widget; keep it cleared.
+  if (!(await getAccessToken())) return;
+  setWidgetSnapshot(
+    serializeWidgetSnapshot(
+      buildWidgetSnapshot({
+        tasks: tasks.tasks,
+        activeSession: workspace.activeSession,
+        queuedCount: listOutboxEntries().length,
+        todayIso: getLocalTodayIso(),
+        counts: {
+          overdueCount: tasks.counters.overdue,
+          todayCount: tasks.counters.dueToday,
+        },
+      }),
+    ),
+  );
 }
 
 const defaultDependencies: TrackingSyncDependencies = {
@@ -279,6 +340,7 @@ const defaultDependencies: TrackingSyncDependencies = {
     queryClient.setQueryData(TIMER_QUERY_KEY, workspace);
   },
   reconcileTimer: defaultReconcileTimer,
+  updateWidget: defaultUpdateWidget,
   async applyNotifications(desired, options) {
     const { getAccessToken } = await import("../lib/session");
     let token: string | null = null;
