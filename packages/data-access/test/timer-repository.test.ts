@@ -498,3 +498,35 @@ test("retroactive eligibility allows review but rejects archived, completed, can
     assert.ok(queries[0].recordedSteps().includes("eq:owner_user_id=user-timer"));
   }
 });
+
+test("filtered history includes running sessions in the overlap window", async () => {
+  const fake = new FakeTimerSupabase([{
+    data: [{
+      id: "running",
+      task_id: "task-1",
+      started_at: "2026-08-10T11:00:00.000Z",
+      ended_at: null,
+      duration_seconds: null,
+      tasks: { title: "Running task", project_id: "p1", projects: { name: "Project" } },
+    }],
+    error: null,
+  }]);
+  const queries = captureQueries(fake);
+  const result = await timerRepository(fake).listSessions(ACTOR, {
+    limit: 500,
+    includeClosed: true,
+    startUtcIso: "2026-08-10T00:00:00.000Z",
+    endUtcIso: "2026-08-11T00:00:00.000Z",
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.value.length, 1);
+  assert.equal(result.value[0]?.id, "running");
+  assert.equal(result.value[0]?.endedAt, null);
+  const steps = queries[0]?.recordedSteps() ?? [];
+  assert.ok(steps.includes("eq:owner_user_id=user-timer"));
+  assert.ok(steps.includes("lt:started_at=2026-08-11T00:00:00.000Z"));
+  assert.ok(steps.includes("or:ended_at.is.null,ended_at.gte.2026-08-10T00:00:00.000Z"));
+  assert.ok(!steps.includes("is:ended_at=null"));
+  assert.ok(steps.includes("limit:500"));
+});

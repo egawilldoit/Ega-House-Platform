@@ -4,12 +4,16 @@ import test from "node:test";
 import {
   createAuthenticatedActor,
   getTimerWorkspace,
+  listTimerSessions,
   logPastTaskSession,
   updateTaskSessionTiming,
   type CompletedSessionTiming,
+  type TimerSessionFilters,
   type TimerSessionTimingRepository,
   startTaskSession,
   stopTaskSession,
+  TIMER_BACKDATED_SWITCH_MESSAGE,
+  TIMER_SESSION_OVERLAP_MESSAGE,
   summarizeTimerSessions,
   type AuthenticatedActor,
   type RepositoryResult,
@@ -45,6 +49,7 @@ class FakeTimerRepository implements TimerSessionTimingRepository {
   suppressOpenVisibility = false;
   /** Simulates a concurrent device winning the finalize between read and UPDATE. */
   loseFinalizeRace = false;
+  listSessionsCalls = 0;
 
   seed(session: Partial<TimerSessionRecord> & { id: string }, ownerId = "user-timer") {
     this.sessions.push({
@@ -73,6 +78,24 @@ class FakeTimerRepository implements TimerSessionTimingRepository {
 
   async listSummarySessions(actor: AuthenticatedActor) {
     return ok(this.sessions.filter(session => this.owns(actor, session.id)));
+  }
+
+  async listSessions(actor: AuthenticatedActor, input: TimerSessionFilters) {
+    this.listSessionsCalls += 1;
+    const rows = this.sessions
+      .filter(
+        (session) =>
+          this.owns(actor, session.id)
+          && (!input.endUtcIso || Date.parse(session.startedAt) < Date.parse(input.endUtcIso))
+          && (
+            !input.startUtcIso
+            || session.endedAt === null
+            || Date.parse(session.endedAt) >= Date.parse(input.startUtcIso)
+          ),
+      )
+      .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
+      .slice(0, input.limit);
+    return ok(rows);
   }
 
   async getStartableTask(actor: AuthenticatedActor, input: { taskId: string }) {
@@ -780,4 +803,325 @@ test("stop captures handoff atomically and replay cannot overwrite the winner's 
   assert.equal(repository.sessions[0].handoffNote, "next");
   await stopTaskSession(actor, repository, { sessionId: "running", handoffNote: "different" }, { now: NOW });
   assert.equal(repository.sessions[0].handoffNote, "next");
+});
+
+test("stop honors explicit endedAt, clamps future skew to now, and preserves omitted behavior", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+
+  const explicitRepo = new FakeTimerRepository();
+  explicitRepo.seed({ id: "explicit", startedAt: "2026-08-10T08:00:00.000Z" });
+  const explicit = await stopTaskSession(
+    actor,
+    explicitRepo,
+    { sessionId: "explicit", endedAt: "2026-08-10T10:30:00+00:00" },
+    { now: NOW },
+  );
+  assert.equal(explicit.ok, true);
+  assert.deepEqual(explicitRepo.finalized, [
+    { sessionId: "explicit", endedAtIso: "2026-08-10T10:30:00.000Z", durationSeconds: 9000 },
+  ]);
+  assert.equal(explicitRepo.sessions[0]?.endedAt, "2026-08-10T10:30:00.000Z");
+  assert.equal(explicitRepo.sessions[0]?.durationSeconds, 9000);
+
+  const skewRepo = new FakeTimerRepository();
+  skewRepo.seed({ id: "skew", startedAt: "2026-08-10T08:00:00.000Z" });
+  const skew = await stopTaskSession(
+    actor,
+    skewRepo,
+    { sessionId: "skew", endedAt: "2026-08-10T12:00:45.000Z" },
+    { now: NOW },
+  );
+  assert.equal(skew.ok, true);
+  assert.equal(skewRepo.sessions[0]?.endedAt, NOW.toISOString());
+  assert.equal(skewRepo.sessions[0]?.durationSeconds, 4 * 3600);
+
+  const omittedRepo = new FakeTimerRepository();
+  omittedRepo.seed({ id: "omitted", startedAt: "2026-08-10T08:00:00.000Z" });
+  const omitted = await stopTaskSession(actor, omittedRepo, { sessionId: "omitted" }, { now: NOW });
+  assert.equal(omitted.ok, true);
+  assert.equal(omittedRepo.sessions[0]?.endedAt, NOW.toISOString());
+  assert.equal(omittedRepo.sessions[0]?.durationSeconds, 4 * 3600);
+});
+
+test("stop rejects invalid, too-future, and non-later endedAt values without writing", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  for (const endedAt of [
+    "2026-08-10T10:00:00",
+    "2026-02-30T10:00:00Z",
+    "not-a-time",
+    "2026-08-10T12:01:01.000Z",
+    "2026-08-10T08:00:00.000Z",
+    "2026-08-10T07:59:59.000Z",
+  ]) {
+    const repository = new FakeTimerRepository();
+    repository.seed({ id: "open", startedAt: "2026-08-10T08:00:00.000Z" });
+    const result = await stopTaskSession(
+      actor,
+      repository,
+      { sessionId: "open", endedAt },
+      { now: NOW },
+    );
+    assert.equal(result.ok, false, endedAt);
+    assert.equal(repository.finalized.length, 0, endedAt);
+    assert.equal(repository.sessions[0]?.endedAt, null, endedAt);
+  }
+});
+
+test("an already stopped session stays an idempotent success regardless of endedAt", async () => {
+  const repository = new FakeTimerRepository();
+  repository.seed({
+    id: "done",
+    startedAt: "2026-08-10T08:00:00.000Z",
+    endedAt: "2026-08-10T09:00:00.000Z",
+    durationSeconds: 3600,
+  });
+  const actor = createAuthenticatedActor("user-timer");
+  for (const endedAt of ["not-a-time", "2026-08-10T07:00:00.000Z", "2026-08-10T13:00:00.000Z"]) {
+    const result = await stopTaskSession(
+      actor,
+      repository,
+      { sessionId: "done", endedAt },
+      { now: NOW },
+    );
+    assert.equal(result.ok, true, endedAt);
+    if (result.ok) {
+      assert.deepEqual(result.data, {
+        status: "already_stopped",
+        sessionId: "done",
+        taskId: "task-1",
+      });
+    }
+  }
+  assert.equal(repository.finalized.length, 0);
+  assert.equal(repository.sessions[0]?.endedAt, "2026-08-10T09:00:00.000Z");
+  assert.equal(repository.sessions[0]?.durationSeconds, 3600);
+});
+
+test("start accepts a strict backdated startedAt and persists it", async () => {
+  const repository = new FakeTimerRepository();
+  const actor = createAuthenticatedActor("user-timer");
+  const result = await startTaskSession(
+    actor,
+    repository,
+    { taskId: "task-1", startedAt: "2026-08-10T10:00:00+00:00" },
+    { now: NOW },
+  );
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.data.startedAt, "2026-08-10T10:00:00.000Z");
+  assert.equal(result.data.elapsedLabel, "2h 0m 0s");
+  assert.equal(repository.sessions[0]?.startedAt, "2026-08-10T10:00:00.000Z");
+});
+
+test("start clamps near-future startedAt to now and allows exactly 12 hours in the past", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const skewRepo = new FakeTimerRepository();
+  const skew = await startTaskSession(
+    actor,
+    skewRepo,
+    { taskId: "task-1", startedAt: "2026-08-10T12:00:45.000Z" },
+    { now: NOW },
+  );
+  assert.equal(skew.ok, true);
+  assert.equal(skewRepo.sessions[0]?.startedAt, NOW.toISOString());
+
+  const edgeRepo = new FakeTimerRepository();
+  const edge = await startTaskSession(
+    actor,
+    edgeRepo,
+    { taskId: "task-1", startedAt: "2026-08-10T00:00:00.000Z" },
+    { now: NOW },
+  );
+  assert.equal(edge.ok, true);
+  if (edge.ok) assert.equal(edge.data.elapsedLabel, "12h 0m 0s");
+  assert.equal(edgeRepo.sessions[0]?.startedAt, "2026-08-10T00:00:00.000Z");
+});
+
+test("start rejects invalid, too-future, and too-old startedAt values without writing", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  for (const startedAt of [
+    "2026-08-10T10:00:00",
+    "2026-02-30T10:00:00Z",
+    "invalid",
+    "2026-08-10T12:01:01.000Z",
+    "2026-08-09T23:59:59.000Z",
+  ]) {
+    const repository = new FakeTimerRepository();
+    const result = await startTaskSession(
+      actor,
+      repository,
+      { taskId: "task-1", startedAt },
+      { now: NOW },
+    );
+    assert.equal(result.ok, false, startedAt);
+    assert.equal(repository.sessions.length, 0, startedAt);
+  }
+});
+
+test("backdated start rejects overlap with closed or running sessions and allows adjacency", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+
+  const closedRepo = new FakeTimerRepository();
+  closedRepo.seed({
+    id: "closed",
+    startedAt: "2026-08-10T09:00:00.000Z",
+    endedAt: "2026-08-10T10:30:00.000Z",
+  });
+  const closed = await startTaskSession(
+    actor,
+    closedRepo,
+    { taskId: "task-1", startedAt: "2026-08-10T10:00:00.000Z" },
+    { now: NOW },
+  );
+  assert.equal(closed.ok, false);
+  if (!closed.ok) assert.equal(closed.errorMessage, TIMER_SESSION_OVERLAP_MESSAGE);
+  assert.equal(closedRepo.sessions.length, 1);
+
+  const runningRepo = new FakeTimerRepository();
+  runningRepo.seed({ id: "running", startedAt: "2026-08-10T09:00:00.000Z" });
+  const running = await startTaskSession(
+    actor,
+    runningRepo,
+    { taskId: "task-1", startedAt: "2026-08-10T10:00:00.000Z" },
+    { now: NOW },
+  );
+  assert.equal(running.ok, false);
+  if (!running.ok) assert.equal(running.errorMessage, TIMER_SESSION_OVERLAP_MESSAGE);
+  assert.equal(runningRepo.sessions.length, 1);
+
+  const adjacentRepo = new FakeTimerRepository();
+  adjacentRepo.seed({
+    id: "adjacent",
+    startedAt: "2026-08-10T08:00:00.000Z",
+    endedAt: "2026-08-10T10:00:00.000Z",
+  });
+  const adjacent = await startTaskSession(
+    actor,
+    adjacentRepo,
+    { taskId: "task-1", startedAt: "2026-08-10T10:00:00.000Z" },
+    { now: NOW },
+  );
+  assert.equal(adjacent.ok, true);
+  assert.equal(adjacentRepo.sessions.length, 2);
+});
+
+test("a backdated switch is rejected before stopping the active session", async () => {
+  const repository = new FakeTimerRepository();
+  repository.seed({ id: "previous" });
+  const actor = createAuthenticatedActor("user-timer");
+  const result = await startTaskSession(
+    actor,
+    repository,
+    {
+      taskId: "task-1",
+      startedAt: "2026-08-10T10:00:00.000Z",
+      switchFromSessionId: "previous",
+    },
+    { now: NOW },
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.errorMessage, TIMER_BACKDATED_SWITCH_MESSAGE);
+  assert.equal(repository.finalized.length, 0);
+  assert.equal(repository.sessions.length, 1);
+  assert.equal(repository.sessions[0]?.endedAt, null);
+});
+
+test("MCP operation replay runs before backdated start validation", async () => {
+  const repository = new FakeTimerRepository();
+  const actor = createAuthenticatedActor("user-timer");
+  const identity = { mcpOperationId: "op-backdated", mcpClientId: "client-a" };
+  const first = await startTaskSession(
+    actor,
+    repository,
+    { taskId: "task-1", startedAt: "2026-08-10T10:00:00.000Z", ...identity },
+    { now: NOW },
+  );
+  assert.equal(first.ok, true);
+  repository.startableOverride = {
+    eligible: false,
+    reason: "This task is archived.",
+    taskTitle: "Archived",
+  };
+  const replay = await startTaskSession(
+    actor,
+    repository,
+    { taskId: "task-1", startedAt: "not-a-time", ...identity },
+    { now: new Date("2026-08-10T12:30:00Z") },
+  );
+  assert.equal(replay.ok, true);
+  if (first.ok && replay.ok) assert.equal(replay.data.sessionId, first.data.sessionId);
+  assert.equal(repository.sessions.length, 1);
+});
+
+test("listTimerSessions validates the window before querying", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const repository = new FakeTimerRepository();
+  for (const [from, to] of [
+    [undefined, "2026-08-11T00:00:00Z"],
+    ["2026-08-10T00:00:00", "2026-08-11T00:00:00Z"],
+    ["2026-08-10T00:00:00Z", "2026-08-10T00:00:00Z"],
+    ["2026-08-10T00:00:00Z", "2026-08-09T23:59:59Z"],
+    ["2026-08-10T00:00:00Z", "2026-09-10T00:00:01Z"],
+  ]) {
+    const result = await listTimerSessions(actor, repository, { from, to });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "validation");
+  }
+  assert.equal(repository.listSessionsCalls, 0);
+});
+
+test("listTimerSessions returns half-open overlaps including running sessions oldest first", async () => {
+  const actor = createAuthenticatedActor("user-timer");
+  const repository = new FakeTimerRepository();
+  repository.seed({
+    id: "running",
+    startedAt: "2026-08-10T11:00:00.000Z",
+    endedAt: null,
+    taskTitle: "Running task",
+  });
+  repository.seed({
+    id: "closed",
+    startedAt: "2026-08-10T09:00:00.000Z",
+    endedAt: "2026-08-10T10:00:00.000Z",
+    durationSeconds: 3600,
+    taskTitle: "Closed task",
+  });
+  repository.seed({
+    id: "boundary",
+    startedAt: "2026-08-10T08:00:00.000Z",
+    endedAt: "2026-08-10T09:00:00.000Z",
+    durationSeconds: 3600,
+  });
+  repository.seed({
+    id: "foreign",
+    startedAt: "2026-08-10T09:30:00.000Z",
+    endedAt: "2026-08-10T10:00:00.000Z",
+    durationSeconds: 1800,
+  }, "other-owner");
+
+  const result = await listTimerSessions(actor, repository, {
+    from: "2026-08-10T09:00:00.000Z",
+    to: "2026-08-11T09:00:00.000Z",
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.data, [
+    {
+      id: "closed",
+      taskId: "task-1",
+      taskTitle: "Closed task",
+      projectName: null,
+      startedAt: "2026-08-10T09:00:00.000Z",
+      endedAt: "2026-08-10T10:00:00.000Z",
+    },
+    {
+      id: "running",
+      taskId: "task-1",
+      taskTitle: "Running task",
+      projectName: null,
+      startedAt: "2026-08-10T11:00:00.000Z",
+      endedAt: null,
+    },
+  ]);
+  assert.equal(repository.listSessionsCalls, 1);
 });
