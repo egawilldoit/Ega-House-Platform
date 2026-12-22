@@ -5,6 +5,7 @@ import type {
   UpdateTaskInput,
 } from "@ega/contracts/mobile";
 
+import { syncTracking } from "../../background/trackingSync";
 import { getApiClient, unwrapApiResult } from "../../lib/api";
 
 /** Mutations never retry: a retried write can duplicate server state. */
@@ -65,21 +66,29 @@ export function useUnarchiveTask() {
 }
 
 export function useCreateTaskReminder() {
-  return useMutation(
-    taskMutationOptions(
+  return useMutation({
+    ...taskMutationOptions(
       async ({ taskId, remindAt }: { taskId: string; remindAt: string }): Promise<MobileTaskMutationResponse> =>
         unwrapApiResult(await getApiClient().tasks.createReminder(taskId, remindAt, "push")),
     ),
-  );
+    onSettled: async () => {
+      await invalidateKeys(TASK_INVALIDATION_KEYS);
+      void syncTracking();
+    },
+  });
 }
 
 export function useCancelTaskReminder() {
-  return useMutation(
-    taskMutationOptions(
+  return useMutation({
+    ...taskMutationOptions(
       async ({ taskId, reminderId }: { taskId: string; reminderId: string }): Promise<MobileTaskMutationResponse> =>
         unwrapApiResult(await getApiClient().tasks.cancelReminder(taskId, reminderId)),
     ),
-  );
+    onSettled: async () => {
+      await invalidateKeys(TASK_INVALIDATION_KEYS);
+      void syncTracking();
+    },
+  });
 }
 
 /** Put a backlog task on Today's plan; both task and today caches change. */

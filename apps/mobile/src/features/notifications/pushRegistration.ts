@@ -3,9 +3,20 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
-import { ACTIVE_TIMER_CHANNEL_ID, REMINDERS_CHANNEL_ID } from "./channels";
+import {
+  ACTIVE_TIMER_CHANNEL_ID,
+  REMINDERS_CHANNEL_ID,
+  TRACKING_ACTION_CONTINUE,
+  TRACKING_ACTION_NOT_TODAY,
+  TRACKING_NUDGE_CATEGORY_ID,
+  TRACKING_NUDGES_CHANNEL_ID,
+} from "./channels";
 
-export { ACTIVE_TIMER_CHANNEL_ID, REMINDERS_CHANNEL_ID };
+export {
+  ACTIVE_TIMER_CHANNEL_ID,
+  REMINDERS_CHANNEL_ID,
+  TRACKING_NUDGES_CHANNEL_ID,
+};
 
 export const INSTALLATION_ID_KEY = "ega.mobile.installation-id.v1";
 
@@ -33,18 +44,55 @@ async function ensureAndroidChannels(): Promise<void> {
     name: "Reminders",
     importance: Notifications.AndroidImportance.HIGH,
   });
+  await Notifications.setNotificationChannelAsync(TRACKING_NUDGES_CHANNEL_ID, {
+    name: "Tracking reminders",
+    importance: Notifications.AndroidImportance.HIGH,
+  });
 }
 
-/** Best effort: permission denial or a network failure never crashes the app. */
+async function ensureTrackingCategory(): Promise<void> {
+  await Notifications.setNotificationCategoryAsync(TRACKING_NUDGE_CATEGORY_ID, [
+    {
+      identifier: TRACKING_ACTION_CONTINUE,
+      buttonTitle: "Continue",
+      options: { opensAppToForeground: true },
+    },
+    {
+      identifier: TRACKING_ACTION_NOT_TODAY,
+      buttonTitle: "Not today",
+      options: { opensAppToForeground: true },
+    },
+  ]);
+}
+
+/** Channels and action category must exist before scheduling or asking. */
+export async function ensureAndroidNotificationSetup(): Promise<void> {
+  await ensureAndroidChannels();
+  await ensureTrackingCategory();
+}
+
+/**
+ * Best effort: permission denial, missing Firebase, or a network failure never
+ * crashes the app and never prevents channels or local scheduled reminders.
+ */
 export async function registerForPushNotifications(): Promise<void> {
   if (Platform.OS !== "android") return;
 
   try {
     // Channels must exist before Android asks for POST_NOTIFICATIONS.
-    await ensureAndroidChannels();
+    await ensureAndroidNotificationSetup();
+  } catch {
+    // Keep going: permission and local notifications do not depend on setup.
+  }
+
+  try {
     const permissions = await Notifications.requestPermissionsAsync();
     if (!permissions.granted) return;
+  } catch {
+    return;
+  }
 
+  try {
     const token = await Notifications.getDevicePushTokenAsync();
     const installationId = await getInstallationId();
     await unwrapApiResult(
@@ -55,7 +103,7 @@ export async function registerForPushNotifications(): Promise<void> {
         providerToken: String(token.data),
       }),
     );
-  } catch (error) {
-    console.warn("Push registration failed", error);
+  } catch {
+    // No Firebase or offline: local notifications are the delivery path.
   }
 }
