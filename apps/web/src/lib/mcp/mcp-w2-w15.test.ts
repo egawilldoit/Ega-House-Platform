@@ -136,10 +136,11 @@ describe("W3 Host/Origin", () => {
 
 // W5 discovery
 describe("W5 permission-aware discovery", () => {
-  it("read_only sees seven reads, no writes", () => {
+  it("read_only sees every permitted read, no writes", () => {
     const allowed = filterToolsByPermissions(["projects.read", "goals.read", "tasks.read", "today.read", "timer.read"], true);
-    expect(allowed).toEqual(expect.arrayContaining(["ega_list_projects", "ega_get_today_plan"]));
+    expect(allowed).toEqual(expect.arrayContaining(["ega_list_projects", "ega_get_today_plan", "ega_find_untracked_time"]));
     expect(allowed.includes("ega_create_project")).toBe(false);
+    expect(filterToolsByPermissions(["projects.read"], true)).not.toContain("ega_find_untracked_time");
   });
   it("workspace_manager sees writes", () => {
     const allowed = filterToolsByPermissions(

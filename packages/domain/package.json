@@ -21,7 +21,8 @@
     "./money-workbook": "./src/money-workbook.ts",
     "./money-rollover": "./src/money-rollover.ts",
     "./obligations": "./src/obligations.ts",
-    "./checkins": "./src/checkins.ts"
+    "./checkins": "./src/checkins.ts",
+    "./tracking": "./src/tracking.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

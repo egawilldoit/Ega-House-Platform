@@ -32,8 +32,22 @@ test("allows /tasks return paths for timer handoff from task surfaces", () => {
   );
 });
 
+test("allows other workspace pages used by the global reminder bar", () => {
+  assert.equal(getTimerActionReturnPath("/goals"), "/goals");
+  assert.equal(getTimerActionReturnPath("/review"), "/review");
+  assert.equal(
+    getTimerActionReturnPath("/review/abc?tab=time"),
+    "/review/abc?tab=time",
+  );
+  assert.equal(getTimerActionReturnPath("/analytics"), "/analytics");
+  assert.equal(getTimerActionReturnPath("/favorites"), "/favorites");
+  assert.equal(getTimerActionReturnPath("/money?month=2026-12"), "/money?month=2026-12");
+  assert.equal(getTimerActionReturnPath("/settings"), "/settings");
+});
+
 test("falls back to /timer for unsupported return paths", () => {
-  assert.equal(getTimerActionReturnPath("/review"), "/timer");
+  assert.equal(getTimerActionReturnPath("/unknown"), "/timer");
+  assert.equal(getTimerActionReturnPath("//evil.example/timer"), "/timer");
   assert.equal(getTimerActionReturnPath(""), "/timer");
 });
 

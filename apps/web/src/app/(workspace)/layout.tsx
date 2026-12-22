@@ -1,12 +1,18 @@
 import type { ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getShellIdentity, getSessionUser } from "@/lib/workspace-shell";
-import { getActiveTimerSession } from "@/lib/services/timer-service";
+import {
+  getActiveTimerSession,
+  getLatestStoppedSessionSummary,
+  type LatestStoppedSessionSummary,
+} from "@/lib/services/timer-service";
 import { getWebTimeContext } from "@/lib/services/time-context-service";
 import { DisplayTimezoneBootstrap } from "@/lib/hooks/display-timezone-bootstrap";
 
 import { ActiveTimerProvider } from "@/components/timer/floating-timer/active-timer-provider";
 import { FloatingTimerChip } from "@/components/timer/floating-timer/floating-timer-chip";
+import { NoTimerRunningBar } from "@/components/timer/no-timer-running-bar";
+import { TrackingNotifications } from "@/components/timer/tracking-notifications";
 import {
   QuickNotesLauncher,
   QuickNotesPanel,
@@ -88,11 +94,23 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
     }
   })();
 
-  const [identity, initialActiveTimer, unreadNotificationCount, displayTimezone] = await Promise.all([
+  const lastStoppedPromise: Promise<LatestStoppedSessionSummary | null> = (async () => {
+    try {
+      const ownerUserId = (await getSessionUser())?.id ?? null;
+      if (!ownerUserId) return null;
+      const result = await getLatestStoppedSessionSummary({ ownerUserId });
+      return result.data;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [identity, initialActiveTimer, unreadNotificationCount, displayTimezone, lastStopped] = await Promise.all([
     identityPromise,
     timerPromise,
     unreadCountPromise,
     timezonePromise,
+    lastStoppedPromise,
   ]);
 
   const metrics = {
@@ -127,11 +145,26 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
           identity={identity as never}
           topBarTimer={identity.id ? <TopBarTimerPill /> : null}
           topBarExtra={identity.id ? <QuickNotesLauncher /> : null}
+          noTimerBar={
+            identity.id ? (
+              <NoTimerRunningBar
+                timezone={displayTimezone}
+                lastStoppedAt={lastStopped?.endedAt ?? null}
+                continueCandidate={lastStopped?.continueCandidate ?? null}
+              />
+            ) : null
+          }
         >
           {children}
         </WorkspaceShell>
 
         <FloatingTimerChip />
+        {identity.id ? (
+          <TrackingNotifications
+            timezone={displayTimezone}
+            lastStoppedAt={lastStopped?.endedAt ?? null}
+          />
+        ) : null}
         {identity.id ? <QuickNotesPanel /> : null}
       </ActiveTimerProvider>
     </ToastProvider>

@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import type { TimerStartResponse, TimerWorkspaceState } from "@ega/contracts/mobile";
 
+import { syncTracking } from "../../background/trackingSync";
 import { getApiClient, unwrapApiResult } from "../../lib/api";
 import { queryClient } from "../../lib/query-client";
 import { findCachedProjectName } from "../tasks/projectLookup";
@@ -35,6 +36,7 @@ export function useTimerActions() {
     onSuccess: async (result) => {
       notifyStarted(result.activeSession);
       await invalidateTimerAndTasks();
+      void syncTracking();
     },
   });
 
@@ -51,6 +53,7 @@ export function useTimerActions() {
     onSuccess: async (result) => {
       notifyStarted(result.activeSession);
       await invalidateTimerAndTasks();
+      void syncTracking();
     },
   });
 
@@ -60,7 +63,10 @@ export function useTimerActions() {
       if (!stopped) throw new Error("Stop failed — tap to retry");
     },
     retry: 0,
-    onSettled: () => invalidateTimerAndTasks(),
+    onSettled: async () => {
+      await invalidateTimerAndTasks();
+      void syncTracking();
+    },
   });
 
   return { start, switchTask, stop };

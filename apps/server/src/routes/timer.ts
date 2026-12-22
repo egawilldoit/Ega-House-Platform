@@ -2,6 +2,8 @@ import { Hono, type Context } from "hono";
 
 import {
   getTimerWorkspace,
+  listTimerSessions,
+  logPastTaskSession,
   resolveTimeContext,
   resolveTimerWorkBlock,
   startTaskSession,
@@ -10,7 +12,13 @@ import {
   TIMER_NO_OPEN_SESSION_MATCH_MESSAGE,
   TIMER_SESSION_ID_REQUIRED_MESSAGE,
   TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE,
+  TIMER_SESSION_OVERLAP_MESSAGE,
+  toTimerSessionItem,
 } from "@ega/application";
+import type {
+  LogTimerSessionResponse,
+  TimerSessionListResponse,
+} from "@ega/contracts/mobile";
 import {
   SupabaseTimeContextRepository,
   SupabaseTodayReadPort,
@@ -31,6 +39,85 @@ export function createTimerRoutes(
   dependencies: ServerDependencies,
 ): Hono<{ Variables: ServerVariables }> {
   const routes = new Hono<{ Variables: ServerVariables }>();
+
+  routes.get("/sessions", async (c) => {
+    const { actor, client } = c.var;
+    const result = await listTimerSessions(
+      actor,
+      new SupabaseTimerSessionRepository(client),
+      { from: c.req.query("from"), to: c.req.query("to") },
+    );
+    if (!result.ok) {
+      const validation = result.code === "validation";
+      return c.json(
+        { error: { code: validation ? "VALIDATION" : "INTERNAL", message: result.errorMessage } },
+        validation ? 400 : 500,
+      );
+    }
+    const response: TimerSessionListResponse = { sessions: result.data };
+    return c.json(response);
+  });
+
+  routes.post("/sessions", async (c) => {
+    const { actor, client } = c.var;
+    const body = await readJsonBody(c);
+    if (!body) {
+      return c.json(
+        { error: { code: "VALIDATION", message: "Request body must be valid JSON." } },
+        400,
+      );
+    }
+    const taskId = typeof body.taskId === "string" ? body.taskId.trim() : "";
+    if (!UUID_PATTERN.test(taskId)) {
+      return c.json(
+        { error: { code: "VALIDATION", message: "Invalid task id." } },
+        400,
+      );
+    }
+    const startedAt = body.startedAt;
+    const endedAt = body.endedAt;
+    if (typeof startedAt !== "string" || typeof endedAt !== "string") {
+      return c.json(
+        {
+          error: {
+            code: "VALIDATION",
+            message: "Start and end must be valid ISO timestamps with an explicit timezone offset or Z.",
+          },
+        },
+        400,
+      );
+    }
+    const result = await logPastTaskSession(
+      actor,
+      new SupabaseTimerSessionRepository(client),
+      new SupabaseTimeContextRepository(client as never),
+      { taskId, startedAt, endedAt },
+      { now: dependencies.now?.() },
+    );
+    if (!result.ok) {
+      if (result.code === "conflict" || result.errorMessage === TIMER_SESSION_OVERLAP_MESSAGE) {
+        return c.json(
+          { error: { code: "CONFLICT", message: result.errorMessage } },
+          409,
+        );
+      }
+      if (result.errorMessage.startsWith("Unable to ")) {
+        return c.json(
+          { error: { code: "INTERNAL", message: result.errorMessage } },
+          500,
+        );
+      }
+      return c.json(
+        { error: { code: "VALIDATION", message: result.errorMessage } },
+        400,
+      );
+    }
+    const response: LogTimerSessionResponse = {
+      ok: true,
+      session: toTimerSessionItem(result.data),
+    };
+    return c.json(response, 201);
+  });
 
   routes.get("/workspace", async (c) => {
     const { actor, client } = c.var;
@@ -55,6 +142,13 @@ export function createTimerRoutes(
     if (switching && !UUID_PATTERN.test(sessionId)) {
       return c.json({ error: { code: "VALIDATION", message: TIMER_SESSION_ID_INVALID_MESSAGE } }, 400);
     }
+    const startedAt = body.startedAt;
+    if (startedAt !== undefined && typeof startedAt !== "string") {
+      return c.json(
+        { error: { code: "VALIDATION", message: "Start time must be an ISO timestamp string." } },
+        400,
+      );
+    }
     let workBlockId: string | undefined;
     if (body.workBlockId !== undefined) {
       if (typeof body.workBlockId !== "string" || !UUID_PATTERN.test(body.workBlockId)) {
@@ -76,6 +170,7 @@ export function createTimerRoutes(
       {
         taskId: body.taskId,
         workBlockId,
+        ...(startedAt !== undefined ? { startedAt } : {}),
         switchFromSessionId: switching ? sessionId : undefined,
       },
       { now },
@@ -84,7 +179,8 @@ export function createTimerRoutes(
       // A lost unique-index race is a state conflict, not malformed input.
       const conflict = result.errorMessage === TIMER_ALREADY_RUNNING_MESSAGE ||
         result.errorMessage === TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE ||
-        result.errorMessage === TIMER_NO_OPEN_SESSION_MATCH_MESSAGE;
+        result.errorMessage === TIMER_NO_OPEN_SESSION_MATCH_MESSAGE ||
+        result.errorMessage === TIMER_SESSION_OVERLAP_MESSAGE;
       return c.json(
         { error: { code: conflict ? "CONFLICT" : "VALIDATION", message: result.errorMessage } },
         conflict ? 409 : 400,
@@ -112,11 +208,21 @@ export function createTimerRoutes(
         400,
       );
     }
+    const endedAt = body.endedAt;
+    if (endedAt !== undefined && typeof endedAt !== "string") {
+      return c.json(
+        { error: { code: "VALIDATION", message: "End time must be an ISO timestamp string." } },
+        400,
+      );
+    }
 
     const result = await stopTaskSession(
       actor,
       new SupabaseTimerSessionRepository(client),
-      { sessionId },
+      {
+        sessionId,
+        ...(endedAt !== undefined ? { endedAt } : {}),
+      },
       { now: dependencies.now?.() },
     );
     if (!result.ok) {

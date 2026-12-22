@@ -4,5 +4,5 @@
     "strict": true,
     "types": ["node", "react"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "modules/**/*.ts", "test/**/*.ts", "app.config.ts", "expo-env.d.ts", ".expo/types/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "modules/**/*.ts", "test/**/*.ts", "index.ts", "app.config.ts", "expo-env.d.ts", ".expo/types/**/*.ts"]
 }

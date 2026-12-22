@@ -27,9 +27,20 @@ export type McpWriteModuleDeps = {
   createUserClient: (accessToken: string) => SupabaseClient<McpDatabase>;
 };
 
-export type McpTimerStartInput = Readonly<{ taskId: string; operationId?: string; workBlockId?: string; switchFromSessionId?: string }>;
+export type McpTimerStartInput = Readonly<{
+  taskId: string;
+  operationId?: string;
+  workBlockId?: string;
+  switchFromSessionId?: string;
+  startedAt?: string;
+}>;
 
-export type McpTimerStopInput = Readonly<{ sessionId: string; operationId?: string; handoffNote?: string | null }>;
+export type McpTimerStopInput = Readonly<{
+  sessionId: string;
+  operationId?: string;
+  handoffNote?: string | null;
+  endedAt?: string;
+}>;
 
 export type McpTimerLogInput = Readonly<{ taskId: string; startedAt: string; endedAt: string; timezone?: string; handoffNote?: string | null; operationId: string }>;
 export type McpTimerUpdateInput = Readonly<{ sessionId: string; startedAt: string; endedAt: string; handoffNote?: string | null; operationId: string }>;
@@ -141,6 +152,7 @@ export function createMcpTimerModuleHandlers(
         const result = await startTaskSession(actor, repository, {
           taskId: input.taskId,
           ...(switchFromSessionId ? { switchFromSessionId } : {}),
+          ...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
           ...(input.operationId
             ? { mcpOperationId: input.operationId, mcpClientId: principal.oauthClientId }
             : {}),
@@ -200,7 +212,11 @@ export function createMcpTimerModuleHandlers(
         const actor = createAuthenticatedActor(principal.ownerUserId);
         const repository = createRepository(authInfo as AuthInfo);
 
-        const result = await stopTaskSession(actor, repository, { sessionId: input.sessionId, ...(input.handoffNote !== undefined ? { handoffNote: input.handoffNote } : {}) });
+        const result = await stopTaskSession(actor, repository, {
+          sessionId: input.sessionId,
+          ...(input.handoffNote !== undefined ? { handoffNote: input.handoffNote } : {}),
+          ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {}),
+        });
         if (!result.ok) {
           return errorResult(mapCanonicalTimerFailure(result.errorMessage));
         }

@@ -70,6 +70,8 @@ function buildModel(overrides: Partial<TimerPageModel> = {}): TimerPageModel {
     stoppedTaskId: null,
     stoppedSessionId: null,
     ownerUserId: "user-1",
+    nowIso: "2026-09-22T12:00:00.000Z",
+    todaySessions: [],
     tasks: [
       {
         id: "task-1",
@@ -248,6 +250,60 @@ test("TimerPageView renders the history switcher and project filter above the ta
   assert.match(markup, /name="history" value="today"/);
   assert.match(markup, /All projects/);
   assert.doesNotMatch(markup, /name="range"/, "the view now owns the window");
+});
+
+test("TimerPageView lists untracked work-hour gaps under Today's focus with prefilled Add dialogs", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        timezone: "UTC",
+        nowIso: "2026-12-22T10:30:00.000Z",
+        todaySessions: [],
+      })}
+    />,
+  );
+
+  const focusIndex = markup.search(/Today(?:&#x27;|')s focus/);
+  const untrackedIndex = markup.indexOf("Untracked today");
+  const recentIndex = markup.indexOf("Recent sessions");
+  assert.ok(focusIndex > -1 && untrackedIndex > focusIndex && recentIndex > untrackedIndex);
+  assert.match(markup, /9:00 AM – 10:30 AM/);
+  assert.match(markup, />1h 30m</);
+  assert.match(markup, /aria-label="Add untracked time 9:00 AM – 10:30 AM"/);
+  // Closed dialogs do not render their inputs until opened.
+  assert.ok(!markup.includes('name="startTime"'));
+});
+
+test("TimerPageView shows a positive message when today's work hours are fully covered", () => {
+  const markup = renderToStaticMarkup(
+    <TimerPageView
+      model={buildModel({
+        timezone: "UTC",
+        nowIso: "2026-12-22T10:30:00.000Z",
+        todaySessions: [
+          {
+            startedAt: "2026-12-22T09:00:00.000Z",
+            endedAt: null,
+          },
+        ],
+      })}
+    />,
+  );
+
+  assert.match(markup, /Untracked today/);
+  assert.match(markup, /No untracked time in today(?:&#x27;|')s work hours\./);
+  assert.doesNotMatch(markup, /Add untracked time/);
+});
+
+test("TimerPageView renders Started earlier choices in the idle start form", () => {
+  const markup = renderToStaticMarkup(<TimerPageView model={buildModel()} />);
+
+  assert.match(markup, />Started earlier</);
+  assert.match(markup, /name="startedAtOffsetMinutes"/);
+  assert.match(markup, />Now</);
+  assert.match(markup, />15 min ago</);
+  assert.match(markup, />30 min ago</);
+  assert.match(markup, />1 hour ago</);
 });
 
 test("TimerPageView removes the duplicate idle-card task link", () => {

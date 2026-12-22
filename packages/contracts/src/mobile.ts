@@ -310,6 +310,25 @@ export type TimerWorkspaceState = {
 export type TimerActiveSession = NonNullable<TimerWorkspaceState["activeSession"]>;
 
 export type TimerStartResponse = { ok: true; activeSession: TimerActiveSession };
+/** POST /api/timer/stop. `endedAt` is the ISO instant work really ended; omitted means now. */
+export type StopTimerInput = { sessionId: string; endedAt?: string };
+
+/** One row of GET /api/timer/sessions?from&to (ISO instants, oldest first, overlap semantics). */
+export type TimerSessionItem = {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  projectName: string | null;
+  startedAt: string;
+  /** Null while the session is running. */
+  endedAt: string | null;
+};
+export type TimerSessionListResponse = { sessions: TimerSessionItem[] };
+
+/** POST /api/timer/sessions: completed past work, ISO instants. */
+export type LogTimerSessionInput = { taskId: string; startedAt: string; endedAt: string };
+export type LogTimerSessionResponse = { ok: true; session: TimerSessionItem };
+
 export type TimerStopResponse = {
   ok: true;
   sessionId: string;

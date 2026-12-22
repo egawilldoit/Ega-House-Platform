@@ -12,5 +12,15 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/ega_today_widget_info" />
     </receiver>
+    <service
+      android:name="com.egahouse.widgets.EgaTimerTileService"
+      android:exported="true"
+      android:label="@string/ega_timer_tile_label"
+      android:icon="@drawable/ic_ega_timer_tile"
+      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+    </service>
   </application>
 </manifest>

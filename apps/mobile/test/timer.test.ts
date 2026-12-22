@@ -6,6 +6,7 @@ import type { TimerWorkspaceState } from "@ega/contracts/mobile";
 import { resolveTimerTaskAction } from "../src/features/timer/actions";
 import { computeElapsedMs, formatElapsed } from "../src/features/timer/elapsed";
 import { reconcileTimerWorkspace } from "../src/features/timer/reconcile";
+import { EgaApiError } from "../src/lib/api";
 
 function workspace(active: boolean): TimerWorkspaceState {
   return {
@@ -176,4 +177,46 @@ test("a successful pending stop clears the marker before reconciling", async () 
 
   assert.equal(outcome, "dismissed");
   assert.deepEqual(order, ["stop", "clear", "dismiss"]);
+});
+
+test("a pending stop retry passes the original press time", async () => {
+  const stops: Array<{ sessionId: string; stoppedAtMs: number | undefined }> = [];
+  const outcome = await reconcileTimerWorkspace(workspace(false), {
+    getPendingStop: async () => ({ sessionId: "session-1", stoppedAtMs: 12_345 }),
+    stopSession: async (sessionId, stoppedAtMs) => {
+      stops.push({ sessionId, stoppedAtMs });
+    },
+    clearPendingStop: async () => {},
+    showNotification: () => assert.fail("stopped workspace is empty"),
+    dismissNotification: () => {},
+  });
+
+  assert.equal(outcome, "dismissed");
+  assert.deepEqual(stops, [{ sessionId: "session-1", stoppedAtMs: 12_345 }]);
+});
+
+test("a pending stop whose session is gone (404) clears instead of retrying forever", async () => {
+  let cleared = 0;
+  let dismissed = 0;
+  const outcome = await reconcileTimerWorkspace(workspace(true), {
+    getPendingStop: async () => ({ sessionId: "session-1", stoppedAtMs: 123 }),
+    stopSession: async () => {
+      throw new EgaApiError({
+        code: "NOT_FOUND",
+        message: "That timer session is no longer running.",
+        status: 404,
+      });
+    },
+    clearPendingStop: async () => {
+      cleared += 1;
+    },
+    showNotification: () => assert.fail("must not show after the session is gone"),
+    dismissNotification: () => {
+      dismissed += 1;
+    },
+  });
+
+  assert.equal(outcome, "dismissed");
+  assert.equal(cleared, 1);
+  assert.equal(dismissed, 1);
 });

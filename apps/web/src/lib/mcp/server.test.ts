@@ -52,6 +52,7 @@ function createHandlers() {
     getTodayPlan: vi.fn().mockResolvedValue({ content: [] }),
     previewTodayPlan: vi.fn().mockResolvedValue({ content: [] }),
     listTimerSessions: vi.fn().mockResolvedValue({ content: [] } as CallToolResult),
+    findUntrackedTime: vi.fn().mockResolvedValue({ content: [] } as CallToolResult),
     personalOpsSummary: vi.fn().mockResolvedValue({ content: [] }),
     personalOpsExpensesList: vi.fn().mockResolvedValue({ content: [] }),
     personalOpsCheckinGet: vi.fn().mockResolvedValue({ content: [] }),
@@ -124,6 +125,7 @@ describe("registerMcpReadTools", () => {
       "ega_money_obligation_templates_list",
       "ega_money_obligation_summary",
       "ega_list_timer_sessions",
+      "ega_find_untracked_time",
     ]);
   });
 
@@ -314,6 +316,37 @@ describe("registerMcpReadTools", () => {
     ).toBe(false);
   });
 
+  it("exposes the strict untracked-time input schema", () => {
+    const fake = createFakeServer();
+    registerMcpReadTools(fake.server, createHandlers());
+    const registration = fake.registrations.find(
+      (item) => item.name === "ega_find_untracked_time",
+    )!;
+    const schema = getInputSchema(registration);
+
+    expect(schema.safeParse({}).success).toBe(true);
+    expect(schema.safeParse({
+      from: "2026-03-01",
+      to: "2026-03-31",
+      timezone: "UTC",
+      workStart: "08:00",
+      workEnd: "16:00",
+      weekdays: [1, 2, 3, 4, 5],
+      minGapMinutes: 30,
+    }).success).toBe(true);
+    expect(schema.safeParse({ workStart: "08:00" }).success).toBe(false);
+    expect(schema.safeParse({ workEnd: "16:00" }).success).toBe(false);
+    expect(schema.safeParse({ workStart: "16:00", workEnd: "08:00" }).success).toBe(false);
+    expect(schema.safeParse({ from: "2026-03-01", to: "2026-02-28" }).success).toBe(false);
+    expect(schema.safeParse({ from: "2026-03-01", to: "2026-04-01" }).success).toBe(false);
+    expect(schema.safeParse({ weekdays: [] }).success).toBe(false);
+    expect(schema.safeParse({ weekdays: [0] }).success).toBe(false);
+    expect(schema.safeParse({ weekdays: [8] }).success).toBe(false);
+    expect(schema.safeParse({ minGapMinutes: 4 }).success).toBe(false);
+    expect(schema.safeParse({ minGapMinutes: 481 }).success).toBe(false);
+    expect(schema.safeParse({ unexpected: true }).success).toBe(false);
+  });
+
   it("validates UUID project and goal filters", () => {
     const fake = createFakeServer();
     registerMcpReadTools(fake.server, createHandlers());
@@ -454,6 +487,137 @@ it("validates full timer history output through the real MCP SDK", async () => {
   const body = await response.text();
   expect(body).toContain('"structuredContent"');
   expect(body).toContain('"handoffNote":"Continue here"');
+  expect(body).not.toContain('"isError":true');
+});
+
+it("accepts optional startedAt, endedAt, and deliveryMode only with valid shapes", () => {
+  const fake = createFakeServer();
+  registerMcpWriteTools(fake.server, {} as McpWriteToolHandlers);
+  const taskId = "550e8400-e29b-41d4-a716-446655440000";
+  const sessionId = "660e8400-e29b-41d4-a716-446655440000";
+  const operationId = "750e8400-e29b-41d4-a716-446655440000";
+  const schemaOf = (name: string) =>
+    getInputSchema(fake.registrations.find((item) => item.name === name)!);
+
+  const startSchema = schemaOf("ega_start_timer");
+  expect(startSchema.safeParse({
+    taskId,
+    operationId,
+    startedAt: "2026-08-28T09:00:00Z",
+  }).success).toBe(true);
+  expect(startSchema.safeParse({
+    taskId,
+    operationId,
+    startedAt: "2026-08-28T09:00:00+02:00",
+  }).success).toBe(true);
+  expect(startSchema.safeParse({
+    taskId,
+    operationId,
+    startedAt: "2026-08-28T09:00:00",
+  }).success).toBe(false);
+  expect(startSchema.safeParse({ taskId, operationId }).success).toBe(true);
+
+  const stopSchema = schemaOf("ega_stop_timer");
+  expect(stopSchema.safeParse({
+    sessionId,
+    operationId,
+    endedAt: "2026-08-28T09:30:00Z",
+  }).success).toBe(true);
+  expect(stopSchema.safeParse({
+    sessionId,
+    operationId,
+    endedAt: "not-a-timestamp",
+  }).success).toBe(false);
+  expect(stopSchema.safeParse({ sessionId, operationId }).success).toBe(true);
+
+  const reminderSchema = schemaOf("ega_create_task_reminder");
+  expect(reminderSchema.safeParse({
+    taskId,
+    remindAt: "2026-09-01T09:00:00.000Z",
+    operationId,
+    deliveryMode: "both",
+  }).success).toBe(true);
+  expect(reminderSchema.safeParse({
+    taskId,
+    remindAt: "2026-09-01T09:00:00.000Z",
+    operationId,
+    deliveryMode: "sms",
+  }).success).toBe(false);
+  expect(reminderSchema.safeParse({
+    taskId,
+    remindAt: "2026-09-01T09:00:00.000Z",
+    operationId,
+  }).success).toBe(true);
+});
+
+it("validates full untracked-time output through the real MCP SDK", async () => {
+  const handlers = createHandlers();
+  const payload = {
+    ok: true,
+    timezone: "UTC",
+    from: "2026-03-09",
+    to: "2026-03-09",
+    schedule: {
+      start: "09:00",
+      end: "18:00",
+      weekdays: [1, 2, 3, 4, 5],
+      workHoursAreDefault: true,
+      weekdaysAreDefault: true,
+    },
+    scheduleNote: "Work hours 09:00-18:00 are defaults; Workdays default to Monday-Friday.",
+    minGapMinutes: 15,
+    days: [{
+      date: "2026-03-09",
+      isWorkDay: true,
+      trackedMinutes: 60,
+      gaps: [{
+        startedAt: "2026-03-09T10:00:00.000Z",
+        endedAt: "2026-03-09T18:00:00.000Z",
+        minutes: 480,
+      }],
+    }],
+    totalUntrackedMinutes: 480,
+    timerRunning: true,
+    activeTimer: {
+      sessionId: "aaaaaaaa-0000-4000-8000-000000000001",
+      taskId: "bbbbbbbb-0000-4000-8000-000000000001",
+      startedAt: "2026-03-09T09:00:00.000Z",
+    },
+  };
+  handlers.findUntrackedTime.mockResolvedValue({ content: [], structuredContent: payload });
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name: "untracked-time-test", version: "1" });
+    registerMcpReadTools(server, handlers);
+    return server;
+  }, { legacy: "reject" });
+  const response = await handler.fetch(new Request("https://ega.example.com/api/mcp", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2026-07-28",
+      "Mcp-Method": "tools/call",
+      "Mcp-Name": "ega_find_untracked_time",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "ega_find_untracked_time",
+        arguments: { from: "2026-03-09", to: "2026-03-09", timezone: "UTC" },
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  }));
+  expect(response.status).toBe(200);
+  const body = await response.text();
+  expect(body).toContain('"structuredContent"');
+  expect(body).toContain('"totalUntrackedMinutes":480');
+  expect(body).toContain('"workHoursAreDefault":true');
   expect(body).not.toContain('"isError":true');
 });
 

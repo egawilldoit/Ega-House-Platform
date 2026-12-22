@@ -6,6 +6,7 @@ import {
   TIMER_ALREADY_RUNNING_MESSAGE,
   TIMER_NO_OPEN_SESSION_MATCH_MESSAGE,
   TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE,
+  TIMER_SESSION_OVERLAP_MESSAGE,
   TIMER_TASK_UNAVAILABLE_MESSAGE,
 } from "@ega/application";
 
@@ -219,6 +220,83 @@ describe("MCP timer write module handlers", () => {
         error: { code: "CONFLICT", message: TIMER_ALREADY_RUNNING_MESSAGE },
       });
     });
+
+    it("passes an explicit startedAt through to the canonical start service", async () => {
+      withRepositoryMock();
+      const handlers = createMcpTimerModuleHandlers(dependencies, true);
+      mocks.startTaskSession.mockResolvedValue({
+        ok: true,
+        data: {
+          sessionId: OPEN_SESSION.id,
+          taskId: OPEN_SESSION.taskId,
+          startedAt: "2026-08-28T09:00:00.000Z",
+          elapsedLabel: "1h",
+          taskTitle: "Open work",
+        },
+      });
+
+      const result = await handlers.startTimer(
+        createMcpAuthInfo("test-bearer", PRINCIPAL),
+        {
+          taskId: OPEN_SESSION.taskId,
+          startedAt: "2026-08-28T09:00:00.000Z",
+          operationId: "550e8400-e29b-41d4-a716-446655440000",
+        },
+      );
+
+      expect(result.isError).toBeUndefined();
+      expect(mocks.startTaskSession.mock.calls[0]?.[2]).toEqual({
+        taskId: OPEN_SESSION.taskId,
+        startedAt: "2026-08-28T09:00:00.000Z",
+        mcpOperationId: "550e8400-e29b-41d4-a716-446655440000",
+        mcpClientId: PRINCIPAL.oauthClientId,
+      });
+    });
+
+    it("maps a canonical overlap conflict to CONFLICT and preserves the canonical message", async () => {
+      const handlers = createMcpTimerModuleHandlers(dependencies, true);
+      mocks.startTaskSession.mockResolvedValue({
+        ok: false,
+        errorMessage: TIMER_SESSION_OVERLAP_MESSAGE,
+      });
+
+      const result = await handlers.startTimer(
+        createMcpAuthInfo("test-bearer", PRINCIPAL),
+        {
+          taskId: OPEN_SESSION.taskId,
+          startedAt: "2026-08-28T09:00:00.000Z",
+        },
+      );
+
+      expect(result.isError).toBe(true);
+      expect(structured(result)).toEqual({
+        ok: false,
+        error: { code: "CONFLICT", message: TIMER_SESSION_OVERLAP_MESSAGE },
+      });
+    });
+
+    it("preserves a canonical backdated-start validation message as INVALID_ARGUMENT", async () => {
+      const handlers = createMcpTimerModuleHandlers(dependencies, true);
+      const message = "Start time cannot be in the future.";
+      mocks.startTaskSession.mockResolvedValue({
+        ok: false,
+        errorMessage: message,
+      });
+
+      const result = await handlers.startTimer(
+        createMcpAuthInfo("test-bearer", PRINCIPAL),
+        {
+          taskId: OPEN_SESSION.taskId,
+          startedAt: "2026-09-01T09:00:00.000Z",
+        },
+      );
+
+      expect(result.isError).toBe(true);
+      expect(structured(result)).toEqual({
+        ok: false,
+        error: { code: "INVALID_ARGUMENT", message },
+      });
+    });
   });
 
   describe("stopTimer", () => {
@@ -312,6 +390,56 @@ describe("MCP timer write module handlers", () => {
       expect(structured(result)).toEqual({
         ok: false,
         error: { code: "CONFLICT", message: TIMER_SESSION_NO_LONGER_RUNNING_MESSAGE },
+      });
+    });
+
+    it("passes an explicit endedAt through to the canonical stop service", async () => {
+      withRepositoryMock();
+      const handlers = createMcpTimerModuleHandlers(dependencies, true);
+      mocks.stopTaskSession.mockResolvedValue({
+        ok: true,
+        data: {
+          status: "stopped",
+          sessionId: OPEN_SESSION.id,
+          taskId: OPEN_SESSION.taskId,
+        },
+      });
+
+      const result = await handlers.stopTimer(
+        createMcpAuthInfo("test-bearer", PRINCIPAL),
+        {
+          sessionId: OPEN_SESSION.id,
+          endedAt: "2026-08-28T09:30:00.000Z",
+        },
+      );
+
+      expect(result.isError).toBeUndefined();
+      expect(mocks.stopTaskSession.mock.calls[0]?.[2]).toEqual({
+        sessionId: OPEN_SESSION.id,
+        endedAt: "2026-08-28T09:30:00.000Z",
+      });
+    });
+
+    it("preserves a canonical backdated-stop validation message as INVALID_ARGUMENT", async () => {
+      const handlers = createMcpTimerModuleHandlers(dependencies, true);
+      const message = "End time must be after the session started.";
+      mocks.stopTaskSession.mockResolvedValue({
+        ok: false,
+        errorMessage: message,
+      });
+
+      const result = await handlers.stopTimer(
+        createMcpAuthInfo("test-bearer", PRINCIPAL),
+        {
+          sessionId: OPEN_SESSION.id,
+          endedAt: "2026-08-28T09:30:00.000Z",
+        },
+      );
+
+      expect(result.isError).toBe(true);
+      expect(structured(result)).toEqual({
+        ok: false,
+        error: { code: "INVALID_ARGUMENT", message },
       });
     });
   });

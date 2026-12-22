@@ -33,5 +33,10 @@ export type CreateTodayMeetingInput = Readonly<{
   startLocalTime: string;
   endLocalTime: string;
 }>;
-export type StartTimerInput = Readonly<{ taskId: string; workBlockId?: string }>;
+export type StartTimerInput = Readonly<{
+  taskId: string;
+  workBlockId?: string;
+  /** ISO instant for "I started earlier"; omitted means now. */
+  startedAt?: string;
+}>;
 export type SwitchTimerInput = StartTimerInput & Readonly<{ sessionId: string }>;

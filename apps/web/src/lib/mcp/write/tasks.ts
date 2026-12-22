@@ -278,7 +278,12 @@ export function createTaskMcpWriteHandlers(deps: McpWriteModuleDeps) {
 
     async createTaskReminder(
       authInfo: AuthInfo | undefined,
-      input: { taskId: string; remindAt: string; operationId?: string },
+      input: {
+        taskId: string;
+        remindAt: string;
+        deliveryMode?: "push" | "email" | "both";
+        operationId?: string;
+      },
     ): Promise<CallToolResult> {
       try {
         const principal = requireMcpPermission(authInfo, "tasks.update");
@@ -290,6 +295,7 @@ export function createTaskMcpWriteHandlers(deps: McpWriteModuleDeps) {
         const result = await createTaskReminderService(actor, repository, {
           taskId: input.taskId,
           remindAt: input.remindAt,
+          ...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
           ...(input.operationId
             ? { mcpOperationId: input.operationId, mcpClientId: principal.oauthClientId }
             : {}),

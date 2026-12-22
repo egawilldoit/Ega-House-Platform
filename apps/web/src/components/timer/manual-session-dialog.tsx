@@ -26,16 +26,30 @@ export type ManualSessionTaskOption = {
   projectName: string | null;
 };
 
-type CreateManualSessionAction = (
+export type CreateManualSessionAction = (
   state: CreateManualSessionFormState,
   formData: FormData,
 ) => Promise<CreateManualSessionFormState>;
+
+export type ManualSessionPrefill = {
+  /** Owner-local YYYY-MM-DD. */
+  date?: string;
+  /** Owner-local HH:MM wall time. */
+  startTime?: string;
+  endTime?: string;
+};
 
 type ManualSessionDialogProps = {
   tasks: readonly ManualSessionTaskOption[];
   /** Owner-local YYYY-MM-DD used as the initial date. */
   todayDate: string;
   action: CreateManualSessionAction;
+  /** Optional gap prefill; the form always starts in Start / End mode. */
+  prefill?: ManualSessionPrefill;
+  triggerLabel?: string;
+  triggerAriaLabel?: string;
+  triggerTitle?: string;
+  triggerClassName?: string;
 };
 
 type EntryMode = "times" | "duration";
@@ -72,6 +86,7 @@ function ManualSessionPanel({
   tasks,
   todayDate,
   action,
+  prefill,
   onClose,
 }: ManualSessionDialogProps & { onClose: () => void }) {
   const router = useRouter();
@@ -82,8 +97,8 @@ function ManualSessionPanel({
   } satisfies CreateManualSessionFormState);
 
   const [mode, setMode] = useState<EntryMode>("times");
-  const [startTimeValue, setStartTimeValue] = useState("");
-  const [endTimeValue, setEndTimeValue] = useState("");
+  const [startTimeValue, setStartTimeValue] = useState(prefill?.startTime ?? "");
+  const [endTimeValue, setEndTimeValue] = useState(prefill?.endTime ?? "");
   const [durationValue, setDurationValue] = useState("");
 
   const durationPreview = useMemo(() => {
@@ -163,7 +178,7 @@ function ManualSessionPanel({
             id={`${formId}-date`}
             name="date"
             type="date"
-            defaultValue={todayDate}
+            defaultValue={prefill?.date ?? todayDate}
             className="input-instrument h-9 w-full text-sm"
           />
         </FieldCard>
@@ -301,6 +316,11 @@ export function ManualSessionDialog({
   tasks,
   todayDate,
   action,
+  prefill,
+  triggerLabel = "+ Log session",
+  triggerAriaLabel = "Log a past session",
+  triggerTitle = "Log a past session",
+  triggerClassName = "flex h-8 items-center px-3 text-sm",
 }: ManualSessionDialogProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -328,16 +348,16 @@ export function ManualSessionDialog({
           variant="muted"
           size="md"
           disabled={noTasks}
-          aria-label="Log a past session"
+          aria-label={triggerAriaLabel}
           title={
             noTasks
               ? "No active tasks available to log time"
-              : "Log a past session"
+              : triggerTitle
           }
-          className="flex h-8 items-center px-3 text-sm"
+          className={triggerClassName}
           onClick={(event) => event.currentTarget.focus()}
         >
-          + Log session
+          {triggerLabel}
         </Button>
       </DialogPrimitive.Trigger>
 
@@ -357,6 +377,7 @@ export function ManualSessionDialog({
               tasks={tasks}
               todayDate={todayDate}
               action={action}
+              prefill={prefill}
               onClose={() => setOpen(false)}
             />
           ) : null}

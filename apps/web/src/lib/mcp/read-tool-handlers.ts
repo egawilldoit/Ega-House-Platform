@@ -1,7 +1,12 @@
 import { readWeeklyReview, type WeeklyReviewInput } from "./weekly-review";
 import { getTaskCalendarSyncStatus, previewTaskReschedule, type CalendarStatusQuery, type PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
 import { SupabaseCalendarTaskStatusRepository } from "@ega/data-access/calendar/task-status";
-import { listTimerHistory, type McpTimerListInput } from "./timer-history";
+import {
+  findUntrackedTime as findUntrackedTimeInHistory,
+  listTimerHistory,
+  type McpFindUntrackedTimeInput,
+  type McpTimerListInput,
+} from "./timer-history";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -861,6 +866,18 @@ export function createMcpReadToolHandlers(
 
     async listTimerSessions(authInfo: AuthInfo | undefined, input: McpTimerListInput): Promise<CallToolResult> {
       return listTimerHistory(dependencies.createUserClient, authInfo, input);
+    },
+
+    async findUntrackedTime(
+      authInfo: AuthInfo | undefined,
+      input: McpFindUntrackedTimeInput,
+    ): Promise<CallToolResult> {
+      return findUntrackedTimeInHistory(
+        dependencies.createUserClient,
+        authInfo,
+        input,
+        dependencies.now ? { now: dependencies.now() } : {},
+      );
     },
 
     // Personal Operations read tools (PO-13, issue #358). Each tool is

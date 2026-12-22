@@ -1,3 +1,4 @@
+import type { TimerSessionItem } from "@ega/contracts/mobile";
 import { getLocalDayWindow, getLocalDateInTimezone } from "@ega/domain";
 
 import {
@@ -9,7 +10,7 @@ import {
 import type { AuthenticatedActor } from "../auth/actor";
 import { applicationFailure, applicationSuccess, type ApplicationResult } from "../shared/result";
 import { resolveTimeContext, type TimeContextRepository } from "../shared/time-context";
-import type { CompletedSessionTiming, TimerSessionRecord, TimerSessionRepository, TimerSessionTimingRepository } from "./ports";
+import type { CompletedSessionTiming, TimerSessionHistoryRepository, TimerSessionRecord, TimerSessionRepository, TimerSessionTimingRepository } from "./ports";
 
 /**
  * Canonical timer failure messages. Transport layers map these to protocol
@@ -26,6 +27,88 @@ export const TIMER_SESSION_ID_REQUIRED_MESSAGE =
   "A timer session id is required to stop the timer.";
 export const TIMER_SESSION_OVERLAP_MESSAGE =
   "This session overlaps an existing timer session for this owner.";
+export const TIMER_BACKDATED_SWITCH_MESSAGE =
+  "A timer switch cannot be backdated with a start time.";
+
+const STRICT_ISO_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const MAX_FUTURE_SKEW_MS = 60_000;
+const MAX_BACKDATE_MS = 12 * 3600_000;
+const MAX_TIMER_SESSION_RANGE_MS = 31 * 86400_000;
+
+/**
+ * Parse a strict ISO instant with an explicit timezone offset or Z. Returns
+ * epoch milliseconds, or null for malformed, impossible, or naive timestamps.
+ */
+export function parseStrictIsoTimestamp(value: unknown): number | null {
+  if (typeof value !== "string" || !STRICT_ISO_TIMESTAMP_PATTERN.test(value)) return null;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return null;
+  // Date.parse normalizes impossible dates such as February 30; reject them.
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > days[month - 1]) return null;
+  return parsed;
+}
+
+export function toTimerSessionItem(session: TimerSessionRecord): TimerSessionItem {
+  return {
+    id: session.id,
+    taskId: session.taskId,
+    taskTitle: session.taskTitle ?? "Untitled task",
+    projectName: session.projectName ?? null,
+    startedAt: session.startedAt,
+    endedAt: session.endedAt,
+  };
+}
+
+export async function listTimerSessions(
+  actor: AuthenticatedActor,
+  repository: TimerSessionHistoryRepository,
+  input: Readonly<{ from: unknown; to: unknown }>,
+  options: Readonly<{ limit?: number }> = {},
+): Promise<ApplicationResult<TimerSessionItem[]>> {
+  const fromMs = parseStrictIsoTimestamp(input.from);
+  const toMs = parseStrictIsoTimestamp(input.to);
+  if (fromMs === null || toMs === null) {
+    return applicationFailure(
+      "Both from and to must be valid ISO timestamps with an explicit timezone offset or Z.",
+      "validation",
+    );
+  }
+  if (toMs <= fromMs) return applicationFailure("to must be after from.", "validation");
+  if (toMs - fromMs > MAX_TIMER_SESSION_RANGE_MS) {
+    return applicationFailure("Timer session range cannot exceed 31 days.", "validation");
+  }
+
+  const fromIso = new Date(fromMs).toISOString();
+  const toIso = new Date(toMs).toISOString();
+  const limit = options.limit ?? 500;
+  const result = await repository.listSessions(actor, {
+    limit,
+    includeClosed: true,
+    startUtcIso: fromIso,
+    endUtcIso: toIso,
+  });
+  if (!result.ok) return applicationFailure("Unable to load timer sessions right now.");
+
+  const sessions = result.value
+    .filter((session) => {
+      const startMs = Date.parse(session.startedAt);
+      const endMs = session.endedAt === null ? null : Date.parse(session.endedAt);
+      return Number.isFinite(startMs)
+        && startMs < toMs
+        && (endMs === null || (Number.isFinite(endMs) && endMs > fromMs));
+    })
+    .sort((left, right) => {
+      const difference = Date.parse(left.startedAt) - Date.parse(right.startedAt);
+      return difference !== 0 ? difference : left.id.localeCompare(right.id);
+    })
+    .slice(0, limit)
+    .map(toTimerSessionItem);
+  return applicationSuccess(sessions);
+}
 
 export type TimerActiveSession = Readonly<{
   sessionId: string;
@@ -183,11 +266,13 @@ export async function getTimerWorkspace(
 
 export async function startTaskSession(
   actor: AuthenticatedActor,
-  repository: TimerSessionRepository,
+  repository: TimerSessionRepository & Pick<TimerSessionTimingRepository, "findOverlappingSession">,
   input: Readonly<{
     taskId: unknown;
     workBlockId?: string;
     switchFromSessionId?: string;
+    /** ISO instant for a backdated start; omitted means now. */
+    startedAt?: string;
     mcpOperationId?: string;
     mcpClientId?: string;
   }>,
@@ -200,7 +285,9 @@ export async function startTaskSession(
   if (!taskId) return applicationFailure("Task is required.");
 
   const now = options.now ?? new Date();
-  const startedAtIso = now.toISOString();
+  if (!Number.isFinite(now.getTime())) return applicationFailure("Current time is invalid.");
+  const nowMs = now.getTime();
+  const nowIso = now.toISOString();
 
   const operationIdentity = input.mcpOperationId && input.mcpClientId
     ? { mcpOperationId: input.mcpOperationId, mcpClientId: input.mcpClientId }
@@ -212,7 +299,33 @@ export async function startTaskSession(
   if (operationIdentity) {
     const replayResult = await repository.findSessionByOperation(actor, operationIdentity);
     if (!replayResult.ok) return applicationFailure("Unable to verify the timer operation right now.");
-    if (replayResult.value) return applicationSuccess(toActiveSession(replayResult.value, startedAtIso));
+    if (replayResult.value) return applicationSuccess(toActiveSession(replayResult.value, nowIso));
+  }
+
+  let startedAtIso = nowIso;
+  if (input.startedAt !== undefined) {
+    if (input.switchFromSessionId) return applicationFailure(TIMER_BACKDATED_SWITCH_MESSAGE);
+    const requestedStartMs = parseStrictIsoTimestamp(input.startedAt);
+    if (requestedStartMs === null) {
+      return applicationFailure(
+        "Start time must be a valid ISO timestamp with an explicit timezone offset or Z.",
+      );
+    }
+    if (requestedStartMs > nowMs + MAX_FUTURE_SKEW_MS) {
+      return applicationFailure("Start time cannot be in the future.");
+    }
+    const startMs = Math.min(requestedStartMs, nowMs);
+    if (nowMs - startMs > MAX_BACKDATE_MS) {
+      return applicationFailure("Start time cannot be more than 12 hours in the past.");
+    }
+    startedAtIso = new Date(startMs).toISOString();
+
+    const overlapResult = await repository.findOverlappingSession(actor, {
+      startedAtIso,
+      endedAtIso: nowIso,
+    });
+    if (!overlapResult.ok) return applicationFailure("Unable to verify timer overlaps right now.");
+    if (overlapResult.value) return applicationFailure(TIMER_SESSION_OVERLAP_MESSAGE, "conflict");
   }
 
   const taskResult = await repository.getStartableTask(actor, { taskId });
@@ -258,13 +371,13 @@ export async function startTaskSession(
     );
   }
 
-  return applicationSuccess(toActiveSession(insertResult.value, startedAtIso));
+  return applicationSuccess(toActiveSession(insertResult.value, nowIso));
 }
 
 export async function stopTaskSession(
   actor: AuthenticatedActor,
   repository: TimerSessionRepository,
-  input: Readonly<{ sessionId?: unknown; handoffNote?: string | null }>,
+  input: Readonly<{ sessionId?: unknown; handoffNote?: string | null; /** ISO instant work really ended; omitted means now. */ endedAt?: string }>,
   options: Readonly<{ now?: Date }> = {},
 ): Promise<ApplicationResult<TimerStopOutcome>> {
   const sessionId = String(input.sessionId ?? "").trim();
@@ -288,7 +401,27 @@ export async function stopTaskSession(
     });
   }
 
-  const endedAtIso = (options.now ?? new Date()).toISOString();
+  const now = options.now ?? new Date();
+  if (!Number.isFinite(now.getTime())) return applicationFailure("Current time is invalid.");
+  const nowMs = now.getTime();
+  let endedAtIso = now.toISOString();
+  if (input.endedAt !== undefined) {
+    const requestedEndMs = parseStrictIsoTimestamp(input.endedAt);
+    if (requestedEndMs === null) {
+      return applicationFailure(
+        "End time must be a valid ISO timestamp with an explicit timezone offset or Z.",
+      );
+    }
+    if (requestedEndMs > nowMs + MAX_FUTURE_SKEW_MS) {
+      return applicationFailure("End time cannot be in the future.");
+    }
+    const endMs = Math.min(requestedEndMs, nowMs);
+    const sessionStartMs = Date.parse(session.startedAt);
+    if (!Number.isFinite(sessionStartMs) || endMs <= sessionStartMs) {
+      return applicationFailure("End time must be after the session start time.");
+    }
+    endedAtIso = new Date(endMs).toISOString();
+  }
   const durationSeconds = getSessionDurationSeconds(session, endedAtIso);
 
   const finalizeResult = await repository.finalizeOpenSession(actor, {
@@ -351,22 +484,12 @@ function validateCompletedTiming(
   input: Readonly<{ startedAt: string; endedAt: string; handoffNote?: string | null }>,
   now: Date,
 ): ApplicationResult<CompletedSessionTiming> {
-  // Explicit offsets are mandatory; Date.parse alone accepts naive/local dates.
-  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
-  const isValidTimestamp = (value: string): boolean => {
-    if (typeof value !== "string" || !iso.test(value) || !Number.isFinite(Date.parse(value))) return false;
-    // Date.parse normalizes impossible dates such as February 30; reject them.
-    const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-    const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
-  };
-  if (![input.startedAt, input.endedAt].every(isValidTimestamp)) {
+  const start = parseStrictIsoTimestamp(input.startedAt);
+  const end = parseStrictIsoTimestamp(input.endedAt);
+  if (start === null || end === null) {
     return applicationFailure("Start and end must be valid ISO timestamps with an explicit timezone offset or Z.");
   }
   if (!Number.isFinite(now.getTime())) return applicationFailure("Current time is invalid.");
-  const start = Date.parse(input.startedAt);
-  const end = Date.parse(input.endedAt);
   if (end <= start) return applicationFailure("End time must be after start time.");
   if (end > now.getTime() + 60_000) return applicationFailure("End time cannot be in the future.");
   if (end - start > 7 * 86400_000) return applicationFailure("A session cannot span more than 7 days.");

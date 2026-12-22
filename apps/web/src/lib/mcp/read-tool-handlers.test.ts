@@ -293,3 +293,33 @@ describe("personal operations read tools", () => {
     });
   });
 });
+
+describe("untracked time read tool", () => {
+  it("validates input and permission before creating a database client", async () => {
+    const dependencies = createDependencies();
+    const handlers = createMcpReadToolHandlers(dependencies, false);
+    const authInfo = createMcpAuthInfo("test-bearer", PRINCIPAL);
+
+    const invalid = await handlers.findUntrackedTime(authInfo, {
+      from: "2026-03-10",
+      to: "2026-03-09",
+    });
+    expect(readStructuredContent(invalid)).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_ARGUMENT" },
+    });
+
+    const unauthorized = await handlers.findUntrackedTime(
+      createMcpAuthInfo("test-bearer", {
+        ...PRINCIPAL,
+        permissions: ["projects.read"],
+      }),
+      {},
+    );
+    expect(readStructuredContent(unauthorized)).toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    expect(dependencies.createUserClient).not.toHaveBeenCalled();
+  });
+});

@@ -351,6 +351,29 @@ test("Timer windows count an open session only up to the request clock", async (
 
   assert.equal(result.weekTotalSeconds, 3600);
   assert.equal(result.sevenDayAvgSeconds, Math.round(3600 / 7));
+  // The running session is exposed as a today interval for untracked gaps.
+  assert.deepEqual(result.todaySessions, [
+    { startedAt: "2026-08-12T11:00:00Z", endedAt: null },
+  ]);
+});
+
+test("Timer workspace today sessions cover completed and running rows independent of history bounds", async () => {
+  const sessions = [
+    makeSession("0001", "2026-08-11T22:00:00Z", "2026-08-11T23:00:00Z"),
+    makeSession("0002", "2026-08-12T08:00:00Z", "2026-08-12T08:30:00Z"),
+    makeSession("0003", "2026-08-12T09:00:00Z", null),
+  ];
+  const { supabase } = createWorkspaceSupabase(sessions);
+  const result = await getTimerWorkspaceData({
+    supabase,
+    timezone: "UTC",
+    now: new Date("2026-08-12T10:00:00Z"),
+  });
+
+  assert.deepEqual(result.todaySessions, [
+    { startedAt: "2026-08-12T08:00:00Z", endedAt: "2026-08-12T08:30:00Z" },
+    { startedAt: "2026-08-12T09:00:00Z", endedAt: null },
+  ]);
 });
 
 test("Timer workspace exposes active/focus day counts and estimates", async () => {

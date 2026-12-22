@@ -26,6 +26,7 @@ const config: ExpoConfig = {
     "expo-router",
     ["expo-secure-store", { configureAndroidBackup: true }],
     "expo-notifications",
+    "expo-background-task",
   ],
 };
 

@@ -23,7 +23,8 @@ export type WidgetDeepLink =
   | { kind: "open-tasks" }
   | { kind: "create-task" }
   | { kind: "create-note" }
-  | { kind: "open-timer" };
+  | { kind: "open-timer" }
+  | { kind: "continue-timer" };
 
 /**
  * Home-screen widget routes. Accepts both the double-slash hostname form and
@@ -43,7 +44,11 @@ export function parseWidgetDeepLink(parsed: ParsedDeepLink): WidgetDeepLink | nu
     return { kind: "create-note" };
   }
   if (route === "timer") {
-    return timerStopSessionId(parsed) ? null : { kind: "open-timer" };
+    if (timerStopSessionId(parsed)) return null;
+    const continueParam = parsed.queryParams?.continue;
+    const wantsContinue =
+      continueParam === "1" || (Array.isArray(continueParam) && continueParam.includes("1"));
+    return wantsContinue ? { kind: "continue-timer" } : { kind: "open-timer" };
   }
   return null;
 }

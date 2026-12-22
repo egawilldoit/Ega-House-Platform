@@ -1,5 +1,9 @@
 import type { StartTimerInput, SwitchTimerInput } from "@ega/contracts";
 import type {
+  LogTimerSessionInput,
+  LogTimerSessionResponse,
+  StopTimerInput,
+  TimerSessionListResponse,
   TimerStartResponse,
   TimerStopResponse,
   TimerWorkspaceState,
@@ -9,9 +13,12 @@ import type { HttpClient } from "./http";
 
 export type TimerApi = {
   workspace(): Promise<ApiResult<TimerWorkspaceState>>;
-  start(taskId: string, workBlockId?: string): Promise<ApiResult<TimerStartResponse>>;
+  start(taskId: string, workBlockId?: string, startedAt?: string): Promise<ApiResult<TimerStartResponse>>;
   switch(input: SwitchTimerInput): Promise<ApiResult<TimerStartResponse>>;
-  stop(sessionId: string): Promise<ApiResult<TimerStopResponse>>;
+  stop(sessionId: string, endedAt?: string): Promise<ApiResult<TimerStopResponse>>;
+  /** Sessions overlapping [from, to), ISO instants. */
+  sessions(from: string, to: string): Promise<ApiResult<TimerSessionListResponse>>;
+  logSession(input: LogTimerSessionInput): Promise<ApiResult<LogTimerSessionResponse>>;
 };
 
 export function createTimerApi(http: HttpClient): TimerApi {
@@ -19,8 +26,12 @@ export function createTimerApi(http: HttpClient): TimerApi {
     workspace() {
       return http.request<TimerWorkspaceState>({ path: "/api/timer/workspace" });
     },
-    start(taskId, workBlockId) {
-      const body: StartTimerInput = { taskId, ...(workBlockId ? { workBlockId } : {}) };
+    start(taskId, workBlockId, startedAt) {
+      const body: StartTimerInput = {
+        taskId,
+        ...(workBlockId ? { workBlockId } : {}),
+        ...(startedAt ? { startedAt } : {}),
+      };
       return http.request<TimerStartResponse>({
         path: "/api/timer/start",
         method: "POST",
@@ -30,11 +41,23 @@ export function createTimerApi(http: HttpClient): TimerApi {
     switch(input) {
       return http.request({ path: "/api/v1/timer/switch", method: "POST", body: input });
     },
-    stop(sessionId) {
+    stop(sessionId, endedAt) {
+      const body: StopTimerInput = { sessionId, ...(endedAt ? { endedAt } : {}) };
       return http.request<TimerStopResponse>({
         path: "/api/timer/stop",
         method: "POST",
-        body: { sessionId },
+        body,
+      });
+    },
+    sessions(from, to) {
+      const query = new URLSearchParams({ from, to }).toString();
+      return http.request<TimerSessionListResponse>({ path: `/api/timer/sessions?${query}` });
+    },
+    logSession(input) {
+      return http.request<LogTimerSessionResponse>({
+        path: "/api/timer/sessions",
+        method: "POST",
+        body: input,
       });
     },
   };
