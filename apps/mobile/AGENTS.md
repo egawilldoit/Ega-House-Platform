@@ -32,3 +32,6 @@ npx expo-doctor
 ```
 
 No native build (Gradle, `expo run:android`, EAS) is implied by these checks.
+Release builds are shrunk by R8, which can break code that tests and a successful
+compile accept. The `Mobile Android Launch Smoke` workflow opens the release app
+on an emulator; it must pass before a release APK is handed over.

@@ -1,0 +1,76 @@
+name: Mobile Android Launch Smoke
+
+# Typecheck, unit tests and a successful compile cannot show that the shrunk
+# release app opens, so launch it on an emulator.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/mobile/**'
+      - '.github/workflows/mobile-android-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-android-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform android --no-install
+          # The smoke test serves a fake API over plain HTTP on the runner.
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml
+          grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml
+      - name: Compile the release APK for the emulator
+        working-directory: apps/mobile/android
+        env:
+          # 10.0.2.2 is the runner as seen from the emulator.
+          EXPO_PUBLIC_API_URL: http://10.0.2.2:8787
+        # Signed with the generated debug key: this APK is never distributed.
+        run: ./gradlew assembleRelease --no-daemon --parallel --build-cache -PreactNativeArchitectures=x86_64
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 scripts/mobile/android_smoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-smoke-${{ github.sha }}
+          path: |
+            smoke-output
+            apps/mobile/android/app/build/outputs/mapping/release/mapping.txt
+          retention-days: 7
+          if-no-files-found: warn

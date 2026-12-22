@@ -20,7 +20,13 @@ const config: ExpoConfig = {
       monochromeImage: "./assets/android-icon-monochrome.png",
     },
     predictiveBackGestureEnabled: false,
-    permissions: ["POST_NOTIFICATIONS"],
+    permissions: [
+      "POST_NOTIFICATIONS",
+      // Reminders are local alarms. Without these Android may deliver them late.
+      // USE_EXACT_ALARM (13+) needs no prompt; SCHEDULE_EXACT_ALARM covers 12.
+      "USE_EXACT_ALARM",
+      "SCHEDULE_EXACT_ALARM",
+    ],
   },
   plugins: [
     "expo-router",

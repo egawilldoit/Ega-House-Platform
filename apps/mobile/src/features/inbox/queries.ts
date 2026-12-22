@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { InboxListResponse } from "@ega/contracts/inbox";
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
+import { SECONDARY_REFRESH_MS } from "../../lib/live-refresh";
 
 export const INBOX_QUERY_KEY = ["inbox"] as const;
 export const INBOX_STALE_TIME = 30_000;
@@ -25,5 +26,6 @@ export function useInboxItems(view: InboxView, search?: string) {
         }),
       ),
     staleTime: INBOX_STALE_TIME,
+    refetchInterval: SECONDARY_REFRESH_MS,
   });
 }
