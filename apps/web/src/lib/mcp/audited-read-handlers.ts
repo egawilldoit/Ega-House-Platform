@@ -1,4 +1,4 @@
-import type { McpTimerListInput } from "./timer-history";
+import type { McpFindUntrackedTimeInput, McpTimerListInput } from "./timer-history";
 import { randomUUID } from "node:crypto";
 
 import type { AuthInfo } from "@modelcontextprotocol/server";
@@ -313,6 +313,19 @@ export function createAuditedMcpReadHandlers(
         authInfo,
         context,
         () => handlers.listTimerSessions(authInfo, input),
+      );
+    },
+
+    findUntrackedTime(
+      authInfo: AuthInfo | undefined,
+      input: McpFindUntrackedTimeInput,
+      context?: ProtocolContext,
+    ): Promise<CallToolResult> {
+      return execute(
+        "ega_find_untracked_time",
+        authInfo,
+        context,
+        () => handlers.findUntrackedTime(authInfo, input),
       );
     },
 

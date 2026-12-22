@@ -442,6 +442,26 @@ describe("MCP reminder handlers", () => {
     expect(structured(result)).toEqual({ ok: true, task: withReminder });
   });
 
+  it("passes an explicit deliveryMode through to the canonical service", async () => {
+    const { handlers } = createHandlers();
+    serviceMock("createTaskReminder").mockResolvedValue(applicationSuccess(TASK_RECORD));
+
+    const result = await handlers.createTaskReminder(authInfoFor(), {
+      taskId: "task-1",
+      remindAt: "2026-09-01T09:00:00.000Z",
+      deliveryMode: "both",
+    });
+
+    const reminderMock = serviceMock("createTaskReminder");
+    expect(reminderMock).toHaveBeenCalledTimes(1);
+    expect(reminderMock.mock.calls[0]?.[2]).toEqual({
+      taskId: "task-1",
+      remindAt: "2026-09-01T09:00:00.000Z",
+      deliveryMode: "both",
+    });
+    expect(structured(result)).toEqual({ ok: true, task: TASK_RECORD });
+  });
+
   it("binds reminder creation to the verified MCP client and operation", async () => {
     const { handlers } = createHandlers();
     serviceMock("createTaskReminder").mockResolvedValue(applicationSuccess(TASK_RECORD));

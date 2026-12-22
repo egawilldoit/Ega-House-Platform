@@ -57,6 +57,7 @@ function createBaseHandlers() {
     getTodayPlan: vi.fn().mockResolvedValue(successResult(0)),
     previewTodayPlan: vi.fn().mockResolvedValue(successResult(0)),
     listTimerSessions: vi.fn().mockResolvedValue(successResult(0)),
+    findUntrackedTime: vi.fn().mockResolvedValue(successResult(0)),
     personalOpsSummary: vi.fn().mockResolvedValue(successResult(0)),
     personalOpsExpensesList: vi.fn().mockResolvedValue(successResult(0)),
     personalOpsCheckinGet: vi.fn().mockResolvedValue(successResult(0)),
@@ -291,4 +292,27 @@ it("forwards timer history filters and audits dependency failures", async () => 
   expect(handlers.listTimerSessions).toHaveBeenCalledWith(AUTH_INFO, input);
   expect(result.isError).toBe(true);
   expect(dependencies.writeAudit).toHaveBeenCalled();
+});
+
+it("rate limits and audits ega_find_untracked_time as a read tool", async () => {
+  const handlers = createBaseHandlers();
+  const dependencies = createDependencies();
+  const audited = createAuditedMcpReadHandlers(handlers, dependencies);
+  const input = { from: "2026-03-09", to: "2026-03-09", timezone: "UTC" };
+
+  const result = await audited.findUntrackedTime(AUTH_INFO, input);
+
+  expect(result).toEqual(successResult(0));
+  expect(handlers.findUntrackedTime).toHaveBeenCalledWith(AUTH_INFO, input);
+  expect(dependencies.consumeRateLimit).toHaveBeenCalledWith(
+    expect.anything(),
+    "ega_find_untracked_time",
+  );
+  expect(dependencies.writeAudit).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      toolName: "ega_find_untracked_time",
+      outcome: "success",
+    }),
+  );
 });

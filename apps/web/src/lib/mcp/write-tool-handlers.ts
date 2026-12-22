@@ -693,14 +693,19 @@ export function createMcpWriteToolHandlers(
 
     async createTaskReminder(
       authInfo: AuthInfo | undefined,
-      input: { taskId: string; remindAt: string; operationId: string },
+      input: { taskId: string; remindAt: string; deliveryMode?: "push" | "email" | "both"; operationId: string },
     ): Promise<CallToolResult> {
       try {
         assertWritesEnabled(writesEnabled);
         requireMcpPermission(authInfo, "tasks.update");
         const client = dependencies.createUserClient(authInfo!.token);
-        return await withExclusiveMutation(client, "ega_create_task_reminder", input.operationId, { taskId: input.taskId, remindAt: input.remindAt }, () =>
-          taskHandlers.createTaskReminder(authInfo, { taskId: input.taskId, remindAt: input.remindAt, operationId: input.operationId }),
+        const semantic = {
+          taskId: input.taskId,
+          remindAt: input.remindAt,
+          ...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
+        };
+        return await withExclusiveMutation(client, "ega_create_task_reminder", input.operationId, semantic, () =>
+          taskHandlers.createTaskReminder(authInfo, { ...semantic, operationId: input.operationId }),
         );
       } catch (error) {
         return errorResult(error);
@@ -968,6 +973,7 @@ export function createMcpWriteToolHandlers(
           taskId: input.taskId,
           ...(input.workBlockId ? { workBlockId: input.workBlockId } : {}),
           ...(input.switchFromSessionId ? { switchFromSessionId: input.switchFromSessionId } : {}),
+          ...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
         };
         return await withExclusiveMutation(client, "ega_start_timer", input.operationId, semantic, () =>
           timerHandlers.startTimer(authInfo, { ...semantic, operationId: input.operationId }),
@@ -1003,14 +1009,18 @@ export function createMcpWriteToolHandlers(
 
     async stopTimer(
       authInfo: AuthInfo | undefined,
-      input: { sessionId: string; operationId: string; handoffNote?: string | null },
+      input: { sessionId: string; operationId: string; handoffNote?: string | null; endedAt?: string },
     ): Promise<CallToolResult> {
       try {
         assertWritesEnabled(writesEnabled);
         requireMcpPermission(authInfo, "timer.update");
         const client = dependencies.createUserClient(authInfo!.token);
-        const { operationId, ...semantic } = input;
-        return await withExclusiveMutation(client, "ega_stop_timer", operationId, semantic, () =>
+        const semantic = {
+          sessionId: input.sessionId,
+          ...(input.handoffNote !== undefined ? { handoffNote: input.handoffNote } : {}),
+          ...(input.endedAt !== undefined ? { endedAt: input.endedAt } : {}),
+        };
+        return await withExclusiveMutation(client, "ega_stop_timer", input.operationId, semantic, () =>
           timerHandlers.stopTimer(authInfo, semantic),
         );
       } catch (error) {

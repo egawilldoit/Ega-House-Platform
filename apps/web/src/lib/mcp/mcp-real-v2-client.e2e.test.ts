@@ -124,6 +124,7 @@ describe("MCP v2 real client E2E over the production route", () => {
         ["ega_get_task", { taskId: task.id }],
         ["ega_get_today_plan", { date: "2026-08-28" }],
         ["ega_list_timer_sessions", {}],
+        ["ega_find_untracked_time", { from: "2026-08-28", to: "2026-08-28", timezone: "UTC" }],
         ["ega_get_weekly_review", { weekOf: "2026-08-28", timezone: "UTC" }],
       ] as const;
 
@@ -136,6 +137,23 @@ describe("MCP v2 real client E2E over the production route", () => {
             taskId: task.id, taskTitle: "Contract Task", durationSeconds: null,
             workBlockId: session.work_block_id, handoffNote: "Continue here",
             projectId: project.id, projectName: "Contract Project" }], count: 1 });
+        }
+        if (name === "ega_find_untracked_time") {
+          expect(result.structuredContent).toMatchObject({
+            timezone: "UTC",
+            from: "2026-08-28",
+            to: "2026-08-28",
+            schedule: { start: "09:00", end: "18:00", weekdays: [1, 2, 3, 4, 5], workHoursAreDefault: true, weekdaysAreDefault: true },
+            totalUntrackedMinutes: 60,
+            timerRunning: true,
+            activeTimer: { sessionId: session.id, taskId: task.id, startedAt: "2026-08-28T10:00:00.000Z" },
+            days: [{
+              date: "2026-08-28",
+              isWorkDay: true,
+              trackedMinutes: 480,
+              gaps: [{ startedAt: "2026-08-28T09:00:00.000Z", endedAt: "2026-08-28T10:00:00.000Z", minutes: 60 }],
+            }],
+          });
         }
         if (name === "ega_get_today_plan") {
           expect(result.structuredContent).toMatchObject({
@@ -172,6 +190,7 @@ describe("MCP v2 real client E2E over the production route", () => {
       expect(names).toContain("ega_list_projects");
       expect(names).toContain("ega_get_today_plan");
       expect(names).toContain("ega_list_timer_sessions");
+      expect(names).toContain("ega_find_untracked_time");
 
       // Per-tool registration: read_only must not be advertised any write tool,
       // so the refusal is the protocol-level "Tool not found" error.
