@@ -97,6 +97,7 @@ class EgaTodayWidgetProvider : AppWidgetProvider() {
       views.setViewVisibility(R.id.widget_subtitle, View.GONE)
       views.setViewVisibility(R.id.widget_actions, View.GONE)
       views.setViewVisibility(R.id.widget_timer_strip, View.GONE)
+      views.setViewVisibility(R.id.widget_timer_idle, View.GONE)
       views.setViewVisibility(R.id.widget_empty_state, View.VISIBLE)
       views.setTextViewText(R.id.widget_empty_state, "Sign in to view today's tasks")
       for (rowId in ROW_IDS) views.setViewVisibility(rowId, View.GONE)
@@ -140,8 +141,17 @@ class EgaTodayWidgetProvider : AppWidgetProvider() {
     private fun renderTimerStrip(context: Context, views: RemoteViews, timer: ActiveTimer?) {
       if (timer == null) {
         views.setViewVisibility(R.id.widget_timer_strip, View.GONE)
+        views.setViewVisibility(R.id.widget_timer_idle, View.VISIBLE)
+        val continueIntent = deepLinkPendingIntent(
+          context,
+          "egahouse://timer?continue=1",
+          904,
+        )
+        views.setOnClickPendingIntent(R.id.widget_timer_idle, continueIntent)
+        views.setOnClickPendingIntent(R.id.widget_timer_continue, continueIntent)
         return
       }
+      views.setViewVisibility(R.id.widget_timer_idle, View.GONE)
       views.setViewVisibility(R.id.widget_timer_strip, View.VISIBLE)
       views.setTextViewText(R.id.widget_timer_title, timer.taskTitle)
       val elapsedAtStart = (System.currentTimeMillis() - timer.startedAtMs).coerceAtLeast(0L)
