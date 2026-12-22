@@ -12,14 +12,14 @@ import {
   IconButton,
   Input,
   Screen,
-} from "../../components/ui";
-import { syncTracking } from "../../background/trackingSync";
-import { queryClient } from "../../lib/query-client";
-import { useTheme } from "../../theme/tokens";
+} from "../components/ui";
+import { syncTracking } from "../background/trackingSync";
+import { queryClient } from "../lib/query-client";
+import { useTheme } from "../theme/tokens";
 import {
   getNotificationPermissionState,
   type NotificationPermissionState,
-} from "../../features/notifications/timerNotificationService";
+} from "../features/notifications/timerNotificationService";
 import {
   getDeviceTimezone,
   getTrackingSettings,
@@ -27,7 +27,7 @@ import {
   toggleWorkWeekday,
   updateTrackingSettings,
   type TrackingSettings,
-} from "../../features/tracking/settings";
+} from "../features/tracking/settings";
 
 const WEEKDAYS = [
   { day: 1, label: "Mon" },
