@@ -16,6 +16,7 @@ import { FilterPill } from "@/components/ui/filter-pill";
 import { Metric } from "@/components/ui/metric";
 import { OverflowTitle } from "@/components/ui/overflow-title";
 import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
+import { UntrackedTodaySection } from "@/components/timer/untracked-today-section";
 import {
   formatDisplayCount,
   formatDisplayDate,
@@ -25,6 +26,7 @@ import {
   formatDisplayTimeRange,
 } from "@/lib/presentation-format";
 import {
+  createManualSessionAction,
   deleteTimerSessionAction,
   resolveSessionConflictAction,
   startTimerAction,
@@ -77,6 +79,7 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
     ownerUserId,
     tasks,
     openSessions,
+    todaySessions,
     todayTaskBreakdown,
     todayTotalDurationSeconds,
     weekTotalSeconds,
@@ -114,6 +117,11 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
   const sessionControlTaskOptions = getTimerStartTaskOptions(tasks).slice(0, 100);
   const startableTaskIds = new Set(sessionControlTaskOptions.map((task) => task.id));
   const taskComboboxOptions = buildTimerTaskOptions(tasks, taskTotalDurations);
+  const manualSessionTasks = tasks.map((task) => ({
+    id: task.id,
+    title: task.title,
+    projectName: task.projects?.name ?? null,
+  }));
   const sessionControlEmptyStateCopy = getTimerStartEmptyStateCopy(tasks.length);
   const stoppedTaskTitle = tasks.find((task) => task.id === stoppedTaskId)?.title ?? "this task";
   const showStoppedTaskPrompt = Boolean(!activeSession && stoppedTaskId);
@@ -250,11 +258,30 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
 
                 <form action={startTimerAction} className="flex flex-col gap-3">
                   <input type="hidden" name="returnTo" value="/timer" />
-                  <TaskCombobox
-                    options={taskComboboxOptions}
-                    emptyStateCopy={sessionControlEmptyStateCopy}
-                    hasSessionConflict={hasSessionConflict}
-                  />
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-start">
+                    <TaskCombobox
+                      options={taskComboboxOptions}
+                      emptyStateCopy={sessionControlEmptyStateCopy}
+                      hasSessionConflict={hasSessionConflict}
+                    />
+                    <div className="flex flex-col gap-1.5">
+                      <label htmlFor="timer-started-earlier" className="form-label">
+                        Started earlier
+                      </label>
+                      <select
+                        id="timer-started-earlier"
+                        name="startedAtOffsetMinutes"
+                        defaultValue="0"
+                        disabled={hasSessionConflict || taskComboboxOptions.length === 0}
+                        className="input-instrument h-8 w-full px-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <option value="0">Now</option>
+                        <option value="15">15 min ago</option>
+                        <option value="30">30 min ago</option>
+                        <option value="60">1 hour ago</option>
+                      </select>
+                    </div>
+                  </div>
                 </form>
               </div>
 
@@ -447,6 +474,14 @@ export function TimerPageView({ model }: { model: TimerPageModel }) {
           )}
         </Card>
       </DashboardSection>
+
+      <UntrackedTodaySection
+        timezone={model.timezone}
+        nowIso={model.nowIso ?? null}
+        sessions={todaySessions ?? []}
+        tasks={manualSessionTasks}
+        action={createManualSessionAction}
+      />
 
       <DashboardSection
         id="recent-sessions"

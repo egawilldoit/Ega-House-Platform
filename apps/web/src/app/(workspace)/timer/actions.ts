@@ -7,8 +7,10 @@ import {
   resumeTask,
 } from "@/lib/services/task-transition-service";
 import {
+  INVALID_STARTED_EARLIER_MESSAGE,
   createManualSession,
   deleteTimerSession,
+  parseStartedEarlierOffsetMinutes,
   resolveOpenTimerSessionConflict,
   saveTimerSessionHandoffNote,
   startTimerForTask,
@@ -50,12 +52,23 @@ function redirectToTimer(
 export async function startTimerAction(formData: FormData) {
   const returnPath = getTimerActionReturnPath(formData.get("returnTo"));
   const taskId = String(formData.get("taskId") ?? "").trim();
+  const startedAtOffsetMinutes = parseStartedEarlierOffsetMinutes(
+    formData.get("startedAtOffsetMinutes"),
+  );
+  if (startedAtOffsetMinutes === null) {
+    revalidateWorkspaceFor("timer", { returnTo: returnPath });
+    redirectToTimer(returnPath, { errorMessage: INVALID_STARTED_EARLIER_MESSAGE });
+  }
   // The owner timezone makes the same-local-day resume decision match the
   // calendar the owner actually sees. A missing context falls back to UTC
   // inside the classifier and never blocks the start.
   const timeContext = await getWebTimeContext().catch(() => null);
   const workBlockId = String(formData.get("workBlockId") ?? "").trim() || undefined;
-  const result = await startTimerForTask(taskId, { timezone: timeContext?.timezone, workBlockId });
+  const result = await startTimerForTask(taskId, {
+    timezone: timeContext?.timezone,
+    workBlockId,
+    startedAtOffsetMinutes,
+  });
   if (result.errorMessage) {
     // Revalidate even on failure so a losing concurrent start immediately shows
     // the server's authoritative active session instead of a stale idle page.

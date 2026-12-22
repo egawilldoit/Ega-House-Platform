@@ -131,6 +131,12 @@ export type TimerWorkspaceData = {
   }>;
   /** Canonical local-day window used for tracked-today (DST-safe). */
   todayWindow: { startIso: string; endIso: string };
+  /**
+   * Sessions overlapping the owner-local day, including any running session.
+   * Independent of the Timer page's history/project filters so untracked-gap
+   * calculations always see the whole day.
+   */
+  todaySessions: Array<{ startedAt: string; endedAt: string | null }>;
   todayTaskBreakdown: Array<{
     taskId: string;
     taskTitle: string;
@@ -787,6 +793,32 @@ export async function getOpenTimerSessions(options?: {
 
 export type StartTimerOutcome = "started" | "switched" | "already_active";
 
+/** Backdated starts offered by the web start form ("Started earlier"). */
+export const STARTED_EARLIER_OFFSET_MINUTES = [0, 15, 30, 60] as const;
+export type StartedEarlierOffsetMinutes =
+  (typeof STARTED_EARLIER_OFFSET_MINUTES)[number];
+
+export const INVALID_STARTED_EARLIER_MESSAGE =
+  "Started earlier must be 0, 15, 30, or 60 minutes.";
+export const OVERLAPPING_START_TIME_MESSAGE =
+  "This start time overlaps an existing session. Choose a different start time.";
+
+/** Parse the form allowlist, defaulting an omitted value to "now" (0). */
+export function parseStartedEarlierOffsetMinutes(
+  value: unknown,
+): StartedEarlierOffsetMinutes | null {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === "string" && value.trim() === "") return 0;
+  const raw =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/.test(value.trim())
+        ? Number(value.trim())
+        : Number.NaN;
+  if (raw === 0 || raw === 15 || raw === 30 || raw === 60) return raw;
+  return null;
+}
+
 /**
  * Start a focus session for a task.
  *
@@ -801,6 +833,11 @@ export type StartTimerOutcome = "started" | "switched" | "already_active";
  * it never backdates `started_at` to the previous pause. `classifyTimerResumeGap`
  * distinguishes a clean same-day pause (<60 min) from a fresh start after a
  * longer or overnight gap; both write the same non-overlapping boundary.
+ *
+ * `startedAtOffsetMinutes` opts into a short backdated start (15/30/60 min
+ * ago). It is validated here as well as at the action boundary, computes the
+ * start from the server clock, and refuses to overlap an existing owner session
+ * before any active interval is finalized or a new row is inserted.
  */
 export async function startTimerForTask(
   taskId: string,
@@ -811,11 +848,23 @@ export async function startTimerForTask(
     workBlockId?: string;
     /** Owner timezone for the same-local-day resume decision. */
     timezone?: string;
+    /** Backdated start offset in minutes: 0 | 15 | 30 | 60 (default 0). */
+    startedAtOffsetMinutes?: number;
   },
 ) {
   const normalizedTaskId = taskId.trim();
   if (!normalizedTaskId) {
     return { errorMessage: "Select a task before starting the timer." };
+  }
+
+  const startedAtOffsetMinutes = options?.startedAtOffsetMinutes ?? 0;
+  if (
+    startedAtOffsetMinutes !== 0 &&
+    startedAtOffsetMinutes !== 15 &&
+    startedAtOffsetMinutes !== 30 &&
+    startedAtOffsetMinutes !== 60
+  ) {
+    return { errorMessage: INVALID_STARTED_EARLIER_MESSAGE };
   }
 
   const supabase = await resolveSupabaseClient(options?.supabase);
@@ -879,7 +928,39 @@ export async function startTimerForTask(
     return { errorMessage: null, outcome: "already_active" as const };
   }
 
-  const startedAtIso = options?.nowIso ?? new Date().toISOString();
+  const serverNowIso = options?.nowIso ?? new Date().toISOString();
+  const serverNowMs = Date.parse(serverNowIso);
+  if (startedAtOffsetMinutes > 0 && !Number.isFinite(serverNowMs)) {
+    return { errorMessage: "Unable to start timer right now." };
+  }
+  const startedAtIso =
+    startedAtOffsetMinutes === 0
+      ? serverNowIso
+      : new Date(serverNowMs - startedAtOffsetMinutes * 60_000).toISOString();
+
+  if (startedAtOffsetMinutes > 0) {
+    // A backdated open interval runs from `startedAt` through `serverNow`, so
+    // any existing owner session overlapping that span conflicts with it. An
+    // active session is also an overlap because switches finalize at `now`.
+    if (activeSession) {
+      return { errorMessage: OVERLAPPING_START_TIME_MESSAGE };
+    }
+    const { data: overlappingSession, error: overlapError } = await supabase
+      .from("task_sessions")
+      .select("id")
+      .not("ended_at", "is", null)
+      .gt("ended_at", startedAtIso)
+      .lt("started_at", serverNowIso)
+      .limit(1)
+      .maybeSingle();
+    if (overlapError) {
+      return { errorMessage: "Unable to verify existing sessions for this start time." };
+    }
+    if (overlappingSession) {
+      return { errorMessage: OVERLAPPING_START_TIME_MESSAGE };
+    }
+  }
+
   let datedBlockId: string | undefined;
   if (options?.workBlockId) {
     const verifiedUser = await getCurrentUser({ supabase });
@@ -1717,6 +1798,10 @@ export async function getTimerWorkspaceData(options?: {
     tasks: tasksResult.data,
     openSessions: openSessionsResult.data,
     todayWindow,
+    todaySessions: todaySessions.map((session) => ({
+      startedAt: session.started_at,
+      endedAt: session.ended_at,
+    })),
     todayTaskBreakdown,
     todayTotalDurationSeconds,
     weekTotalSeconds,
@@ -1813,6 +1898,72 @@ export async function getTimerHistorySessions(options?: {
   );
 
   return { data: rows, errorMessage: null };
+}
+
+export type LatestStoppedSessionSummary = {
+  taskId: string;
+  taskTitle: string;
+  endedAt: string;
+  continueCandidate: { taskId: string; taskTitle: string } | null;
+};
+
+/**
+ * One small owner-scoped read for the global idle-timer bar: the latest closed
+ * session and, when its task is still startable, the Continue candidate.
+ * RLS keeps the query owner-scoped. Failures return an error for the caller to
+ * degrade gracefully without breaking the workspace layout.
+ */
+export async function getLatestStoppedSessionSummary(options?: {
+  supabase?: SupabaseServerClient;
+  /** Verified owner id, applied explicitly in addition to request-scoped RLS. */
+  ownerUserId?: string;
+}): Promise<{
+  data: LatestStoppedSessionSummary | null;
+  errorMessage: string | null;
+}> {
+  const supabase = await resolveSupabaseClient(options?.supabase);
+  let query = supabase
+    .from("task_sessions")
+    .select("task_id, ended_at, tasks(title, status, archived_at)")
+    .not("ended_at", "is", null);
+  if (options?.ownerUserId) {
+    query = query.eq("owner_user_id", options.ownerUserId);
+  }
+  const { data, error } = await query
+    .order("ended_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    return {
+      data: null,
+      errorMessage: "Unable to load the latest stopped session.",
+    };
+  }
+  if (!data || !data.ended_at) {
+    return { data: null, errorMessage: null };
+  }
+
+  const taskTitle = data.tasks?.title ?? "Untitled task";
+  const status = data.tasks?.status ?? null;
+  const canContinue =
+    status !== null &&
+    !data.tasks?.archived_at &&
+    !isTaskCompletedStatus(status) &&
+    !isTaskCanceledStatus(status) &&
+    status !== "review";
+
+  return {
+    data: {
+      taskId: data.task_id,
+      taskTitle,
+      endedAt: data.ended_at,
+      continueCandidate: canContinue
+        ? { taskId: data.task_id, taskTitle }
+        : null,
+    },
+    errorMessage: null,
+  };
 }
 
 export async function getActiveTimerSession(options?: {

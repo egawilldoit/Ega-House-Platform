@@ -64,13 +64,23 @@ afterEach(async () => {
   document.body.style.overflow = "";
 });
 
-function renderDialog(overrides: Partial<{ tasks: typeof tasks }> = {}) {
+function renderDialog(
+  overrides: Partial<{
+    tasks: typeof tasks;
+    prefill: { date?: string; startTime?: string; endTime?: string };
+    triggerLabel: string;
+    triggerAriaLabel: string;
+  }> = {},
+) {
   return act(async () => {
     root.render(
       <ManualSessionDialog
         tasks={overrides.tasks ?? tasks}
         todayDate="2026-04-21"
         action={createAction}
+        prefill={overrides.prefill}
+        triggerLabel={overrides.triggerLabel}
+        triggerAriaLabel={overrides.triggerAriaLabel}
       />,
     );
   });
@@ -228,6 +238,44 @@ describe("ManualSessionDialog", () => {
 
     expect(refresh).toHaveBeenCalled();
     expect(dialog()).toBeNull();
+  });
+
+  it("opens prefilled with an untracked gap date, start and end time", async () => {
+    await renderDialog({
+      prefill: {
+        date: "2026-04-20",
+        startTime: "09:15",
+        endTime: "10:00",
+      },
+      triggerLabel: "Add",
+      triggerAriaLabel: "Add untracked time 9:15 AM – 10:00 AM",
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Add untracked time 9:15 AM – 10:00 AM"]',
+    );
+    expect(trigger?.textContent).toContain("Add");
+    await act(async () => {
+      trigger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(dialog()).not.toBeNull();
+    expect(inputByName("date").value).toBe("2026-04-20");
+    expect(inputByName("startTime").value).toBe("09:15");
+    expect(inputByName("endTime").value).toBe("10:00");
+    expect(inputByName("mode").value).toBe("times");
+    expect(dialog()!.textContent).toContain("45m");
+
+    await submit();
+    await act(async () => {});
+    expect(createAction).toHaveBeenCalled();
+    const formData = (createAction.mock.calls.at(-1) as unknown[]).find(
+      (argument) => argument instanceof FormData,
+    ) as FormData;
+    expect(formData.get("date")).toBe("2026-04-20");
+    expect(formData.get("startTime")).toBe("09:15");
+    expect(formData.get("endTime")).toBe("10:00");
+    expect(formData.get("mode")).toBe("times");
   });
 
   it("disables the trigger when there are no eligible tasks", async () => {

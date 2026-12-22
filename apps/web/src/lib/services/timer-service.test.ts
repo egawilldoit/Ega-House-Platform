@@ -6,9 +6,13 @@ import {
   calculateTimerAggregates,
   deleteTimerSession,
   getActiveTimerSession,
+  getLatestStoppedSessionSummary,
   getLatestTaskHandoffNote,
   getTimerHistorySessions,
+  INVALID_STARTED_EARLIER_MESSAGE,
   MANUAL_SESSION_FUTURE_TOLERANCE_SECONDS,
+  OVERLAPPING_START_TIME_MESSAGE,
+  parseStartedEarlierOffsetMinutes,
   saveTimerSessionHandoffNote,
   startTimerForTask,
   stopTimerSession,
@@ -1539,6 +1543,8 @@ function createTimerStartSupabaseMock(options: {
   openSessions?: MockTimerSession[];
   /** Already-stopped sessions used to classify the resume gap. */
   previousSessions?: MockTimerSession[];
+  /** All owner sessions considered by the backdated-start overlap check. */
+  allSessions?: MockTimerSession[];
   insertError?: { code: string; message: string } | null;
   updateError?: { code: string; message: string } | null;
 }) {
@@ -1588,6 +1594,43 @@ function createTimerStartSupabaseMock(options: {
     };
   }
 
+  function createOverlapQuery() {
+    const state = { endedGt: "", startedLt: "" };
+    const chain = {
+      not(column: string, operator: string, value: null) {
+        assert.deepEqual([column, operator, value], ["ended_at", "is", null]);
+        return chain;
+      },
+      gt(column: string, value: string) {
+        assert.equal(column, "ended_at");
+        state.endedGt = value;
+        return chain;
+      },
+      lt(column: string, value: string) {
+        assert.equal(column, "started_at");
+        state.startedLt = value;
+        return chain;
+      },
+      limit(count: number) {
+        assert.equal(count, 1);
+        return chain;
+      },
+      async maybeSingle() {
+        const overlapping = (options.allSessions ?? []).filter(
+          (session) =>
+            session.ended_at !== null &&
+            Date.parse(session.ended_at) > Date.parse(state.endedGt) &&
+            Date.parse(session.started_at) < Date.parse(state.startedLt),
+        );
+        return {
+          data: overlapping[0] ? { id: overlapping[0].id } : null,
+          error: null,
+        };
+      },
+    };
+    return chain;
+  }
+
   return {
     supabase: {
       from(table: string) {
@@ -1596,6 +1639,9 @@ function createTimerStartSupabaseMock(options: {
             select(columns: string) {
               if (columns === "ended_at") {
                 return createLatestEndedQuery();
+              }
+              if (columns === "id") {
+                return createOverlapQuery();
               }
               assert.equal(columns, "id, task_id, started_at");
               return {
@@ -3236,4 +3282,294 @@ test("history read reports a dependency failure instead of partial rows", async 
 
   assert.equal(result.data, null);
   assert.equal(result.errorMessage, "Failed to load timer history.");
+});
+
+test("parseStartedEarlierOffsetMinutes enforces the 0/15/30/60 allowlist", () => {
+  assert.equal(parseStartedEarlierOffsetMinutes(null), 0);
+  assert.equal(parseStartedEarlierOffsetMinutes(""), 0);
+  assert.equal(parseStartedEarlierOffsetMinutes("0"), 0);
+  assert.equal(parseStartedEarlierOffsetMinutes("15"), 15);
+  assert.equal(parseStartedEarlierOffsetMinutes("30"), 30);
+  assert.equal(parseStartedEarlierOffsetMinutes("60"), 60);
+  assert.equal(parseStartedEarlierOffsetMinutes(15), 15);
+  assert.equal(parseStartedEarlierOffsetMinutes("45"), null);
+  assert.equal(parseStartedEarlierOffsetMinutes("-15"), null);
+  assert.equal(parseStartedEarlierOffsetMinutes("15.5"), null);
+  assert.equal(parseStartedEarlierOffsetMinutes("abc"), null);
+});
+
+test("startTimerForTask rejects an invalid startedAt offset", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "todo", archived_at: null },
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    startedAtOffsetMinutes: 20,
+  });
+
+  assert.equal(result.errorMessage, INVALID_STARTED_EARLIER_MESSAGE);
+  assert.equal(mock.insertedSessions.length, 0);
+});
+
+test("startTimerForTask backdates the start by the allowed offset from the server clock", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "todo", archived_at: null },
+    allSessions: [],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    startedAtOffsetMinutes: 15,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-1", started_at: "2026-04-21T09:45:00.000Z" },
+  ]);
+});
+
+test("startTimerForTask keeps default offset 0 byte-for-byte with the server clock", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "todo", archived_at: null },
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00Z",
+    startedAtOffsetMinutes: 0,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-1", started_at: "2026-04-21T10:00:00Z" },
+  ]);
+});
+
+test("startTimerForTask rejects a backdated start that overlaps an existing owner session", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "todo", archived_at: null },
+    allSessions: [
+      {
+        id: "session-old",
+        task_id: "task-other",
+        started_at: "2026-04-21T09:40:00.000Z",
+        ended_at: "2026-04-21T09:50:00.000Z",
+        duration_seconds: 600,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    startedAtOffsetMinutes: 15,
+  });
+
+  assert.equal(result.errorMessage, OVERLAPPING_START_TIME_MESSAGE);
+  assert.equal(mock.insertedSessions.length, 0);
+});
+
+test("startTimerForTask allows a backdated start exactly at the previous session end", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-1", status: "todo", archived_at: null },
+    allSessions: [
+      {
+        id: "session-old",
+        task_id: "task-other",
+        started_at: "2026-04-21T09:00:00.000Z",
+        ended_at: "2026-04-21T09:45:00.000Z",
+        duration_seconds: 2700,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-1", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    startedAtOffsetMinutes: 15,
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(mock.insertedSessions, [
+    { task_id: "task-1", started_at: "2026-04-21T09:45:00.000Z" },
+  ]);
+});
+
+test("startTimerForTask rejects a backdated switch before finalizing the active session", async () => {
+  const mock = createTimerStartSupabaseMock({
+    task: { id: "task-new", status: "todo", archived_at: null },
+    openSessions: [
+      {
+        id: "session-open",
+        task_id: "task-old",
+        started_at: "2026-04-21T09:50:00.000Z",
+        ended_at: null,
+        duration_seconds: null,
+      },
+    ],
+  });
+
+  const result = await startTimerForTask("task-new", {
+    supabase: mock.supabase,
+    nowIso: "2026-04-21T10:00:00.000Z",
+    switchFromActive: true,
+    startedAtOffsetMinutes: 15,
+  });
+
+  assert.equal(result.errorMessage, OVERLAPPING_START_TIME_MESSAGE);
+  assert.deepEqual(mock.finalizedSessions, []);
+  assert.equal(mock.insertedSessions.length, 0);
+});
+
+test("getLatestStoppedSessionSummary reads one latest closed session for the owner", async () => {
+  const calls: string[] = [];
+  const row = {
+    task_id: "task-1",
+    ended_at: "2026-04-21T09:45:00.000Z",
+    tasks: { title: "Ship reminders", status: "in_progress", archived_at: null },
+  };
+  const supabase = {
+    from(table: string) {
+      assert.equal(table, "task_sessions");
+      return {
+        select(columns: string) {
+          assert.equal(columns, "task_id, ended_at, tasks(title, status, archived_at)");
+          const chain = {
+            not(column: string, operator: string, value: null) {
+              assert.deepEqual([column, operator, value], ["ended_at", "is", null]);
+              calls.push("not:ended_at");
+              return chain;
+            },
+            eq(column: string, value: string) {
+              calls.push(`eq:${column}=${value}`);
+              return chain;
+            },
+            order(column: string, options: { ascending: boolean }) {
+              assert.deepEqual([column, options.ascending], ["ended_at", false]);
+              calls.push("order:ended_at:desc");
+              return chain;
+            },
+            limit(count: number) {
+              assert.equal(count, 1);
+              calls.push("limit:1");
+              return chain;
+            },
+            async maybeSingle() {
+              calls.push("maybeSingle");
+              return { data: row, error: null };
+            },
+          };
+          return chain;
+        },
+      };
+    },
+  };
+
+  const result = await getLatestStoppedSessionSummary({
+    supabase: supabase as never,
+    ownerUserId: "owner-1",
+  });
+
+  assert.equal(result.errorMessage, null);
+  assert.deepEqual(result.data, {
+    taskId: "task-1",
+    taskTitle: "Ship reminders",
+    endedAt: "2026-04-21T09:45:00.000Z",
+    continueCandidate: { taskId: "task-1", taskTitle: "Ship reminders" },
+  });
+  assert.deepEqual(calls, [
+    "not:ended_at",
+    "eq:owner_user_id=owner-1",
+    "order:ended_at:desc",
+    "limit:1",
+    "maybeSingle",
+  ]);
+});
+
+test("getLatestStoppedSessionSummary omits Continue for non-startable tasks", async () => {
+  for (const task of [
+    { title: "Done task", status: "done", archived_at: null },
+    { title: "Review task", status: "review", archived_at: null },
+    { title: "Archived task", status: "todo", archived_at: "2026-04-20T00:00:00.000Z" },
+  ]) {
+    const supabase = {
+      from() {
+        const chain = {
+          select() {
+            return chain;
+          },
+          not() {
+            return chain;
+          },
+          eq() {
+            return chain;
+          },
+          order() {
+            return chain;
+          },
+          limit() {
+            return chain;
+          },
+          async maybeSingle() {
+            return {
+              data: {
+                task_id: "task-1",
+                ended_at: "2026-04-21T09:45:00.000Z",
+                tasks: task,
+              },
+              error: null,
+            };
+          },
+        };
+        return chain;
+      },
+    };
+
+    const result = await getLatestStoppedSessionSummary({
+      supabase: supabase as never,
+      ownerUserId: "owner-1",
+    });
+
+    assert.equal(result.data?.taskTitle, task.title);
+    assert.equal(result.data?.continueCandidate, null);
+  }
+});
+
+test("getLatestStoppedSessionSummary returns errors without throwing", async () => {
+  const supabase = {
+    from() {
+      const chain = {
+        select() {
+          return chain;
+        },
+        not() {
+          return chain;
+        },
+        eq() {
+          return chain;
+        },
+        order() {
+          return chain;
+        },
+        limit() {
+          return chain;
+        },
+        async maybeSingle() {
+          return { data: null, error: { message: "boom" } };
+        },
+      };
+      return chain;
+    },
+  };
+
+  const result = await getLatestStoppedSessionSummary({
+    supabase: supabase as never,
+    ownerUserId: "owner-1",
+  });
+
+  assert.equal(result.data, null);
+  assert.equal(result.errorMessage, "Unable to load the latest stopped session.");
 });

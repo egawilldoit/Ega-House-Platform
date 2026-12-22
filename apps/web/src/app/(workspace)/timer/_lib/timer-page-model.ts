@@ -70,6 +70,7 @@ export async function getTimerPageModel(searchParams: TimerSearchParams) {
   const {
     tasks,
     openSessions,
+    todaySessions,
     todayTaskBreakdown,
     todayTotalDurationSeconds,
     weekTotalSeconds,
@@ -127,10 +128,14 @@ export async function getTimerPageModel(searchParams: TimerSearchParams) {
     stoppedSessionId,
     ownerUserId: user?.id ?? null,
     timezone: timeContext?.timezone ?? null,
+    /** Server clock captured for the page model (untracked-gap fallback). */
+    nowIso: now.toISOString(),
     /** Canonical owner-local date, used as the manual-session default. */
     todayDate: localToday,
     tasks,
     openSessions,
+    /** All sessions overlapping today, including the running one. */
+    todaySessions,
     todayTaskBreakdown,
     todayTotalDurationSeconds,
     weekTotalSeconds,
