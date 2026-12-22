@@ -2,7 +2,7 @@ import type { McpAnalyticsMoneyInput, McpAnalyticsWorkInput, McpQuickNotesListIn
 import type { WeeklyReviewInput } from "./weekly-review";
 import type { SaveWeeklyReviewInput } from "@ega/application/weekly-review/save";
 import type { CalendarStatusQuery, PreviewTaskRescheduleInput } from "@ega/application/calendar-sync/task-status";
-import type { McpTimerListInput } from "./timer-history";
+import type { McpFindUntrackedTimeInput, McpTimerListInput } from "./timer-history";
 import type { MoneyExpenseBatchInput, MoneyPurchasePreviewInput, MoneyChargeMatchInput, MoneyReconciliationInput } from "./money/purchase-input";
 import type { AuthInfo, ServerContext } from "@modelcontextprotocol/server";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -92,6 +92,11 @@ export type McpReadToolHandlers = {
   listTimerSessions: (
     authInfo: AuthInfo | undefined,
     input: McpTimerListInput,
+    context?: McpProtocolContext,
+  ) => Promise<CallToolResult>;
+  findUntrackedTime: (
+    authInfo: AuthInfo | undefined,
+    input: McpFindUntrackedTimeInput,
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   personalOpsSummary: (
@@ -288,7 +293,7 @@ export type McpWriteToolHandlers = {
   ) => Promise<CallToolResult>;
   createTaskReminder: (
     authInfo: AuthInfo | undefined,
-    input: { taskId: string; remindAt: string; operationId: string },
+    input: { taskId: string; remindAt: string; deliveryMode?: "push" | "email" | "both"; operationId: string },
     context?: McpProtocolContext,
   ) => Promise<CallToolResult>;
   cancelTaskReminder: (
@@ -853,6 +858,56 @@ const timerSessionsInputSchema = z.object({
   taskId: uuidSchema.optional(),
 }).strict();
 
+const findUntrackedTimeInputSchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  workEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7).optional(),
+  minGapMinutes: z.number().int().min(5).max(480).default(15),
+  timezone: z.string().min(1).max(128).optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.from !== undefined && value.to !== undefined && value.from > value.to) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["to"],
+      message: "from must not be after to.",
+    });
+  }
+  if (
+    value.from !== undefined
+    && value.to !== undefined
+    && value.from <= value.to
+    && Math.round(
+      (Date.parse(`${value.to}T00:00:00Z`) - Date.parse(`${value.from}T00:00:00Z`)) / 86_400_000,
+    ) + 1 > 31
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["to"],
+      message: "from and to must cover at most 31 days.",
+    });
+  }
+  if ((value.workStart === undefined) !== (value.workEnd === undefined)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["workEnd"],
+      message: "workStart and workEnd must be supplied together.",
+    });
+  }
+  if (
+    value.workStart !== undefined
+    && value.workEnd !== undefined
+    && value.workStart >= value.workEnd
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["workEnd"],
+      message: "workStart must be before workEnd.",
+    });
+  }
+});
+
 const personalOpsSummaryInputSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   timezone: z.string().optional(),
@@ -1077,6 +1132,39 @@ const timerSessionsOutputSchema = z.object({
   filters: timerSessionsInputSchema.optional(),
 }).strict();
 
+const findUntrackedTimeOutputSchema = z.object({
+  ok: z.literal(true),
+  timezone: z.string(),
+  from: z.string(),
+  to: z.string(),
+  schedule: z.object({
+    start: z.string(),
+    end: z.string(),
+    weekdays: z.array(z.number().int().min(1).max(7)),
+    workHoursAreDefault: z.boolean(),
+    weekdaysAreDefault: z.boolean(),
+  }).strict(),
+  scheduleNote: z.string(),
+  minGapMinutes: z.number().int().min(5).max(480),
+  days: z.array(z.object({
+    date: z.string(),
+    isWorkDay: z.boolean(),
+    trackedMinutes: z.number().int().nonnegative(),
+    gaps: z.array(z.object({
+      startedAt: z.string(),
+      endedAt: z.string(),
+      minutes: z.number().int().nonnegative(),
+    }).strict()),
+  }).strict()),
+  totalUntrackedMinutes: z.number().int().nonnegative(),
+  timerRunning: z.boolean(),
+  activeTimer: z.object({
+    sessionId: z.string(),
+    taskId: z.string(),
+    startedAt: z.string(),
+  }).strict().nullable(),
+}).strict();
+
 const createProjectInputSchema = z.object({
   name: z.string().min(1).max(256),
   slug: z.string().min(1).max(256).optional(),
@@ -1240,6 +1328,7 @@ const setTaskFocusRankInputSchema = z.object({
 const createTaskReminderInputSchema = z.object({
   taskId: uuidSchema,
   remindAt: z.string().min(10).max(64),
+  deliveryMode: z.enum(["push", "email", "both"]).optional().describe("Delivery channel for the reminder. Defaults to email when omitted."),
   operationId: z.string().uuid(),
 }).strict();
 
@@ -1296,6 +1385,7 @@ const startTimerInputSchema = z.object({
   taskId: uuidSchema,
   workBlockId: uuidSchema.optional(),
   switchFromSessionId: uuidSchema.optional(),
+  startedAt: z.string().datetime({ offset: true }).optional().describe("Work already started earlier."),
   operationId: z.string().uuid(),
 }).strict();
 
@@ -1566,6 +1656,7 @@ const moneyObligationReadOutputSchema = z.object({
 const stopTimerInputSchema = z.object({
   sessionId: uuidSchema,
   handoffNote: z.string().max(1000).nullable().optional(),
+  endedAt: z.string().datetime({ offset: true }).optional().describe("Work actually ended earlier; omitted means now."),
   operationId: z.string().uuid(),
 }).strict();
 
@@ -2237,6 +2328,22 @@ const READ_TOOL_REGISTRATIONS: readonly ReadToolRegistration[] = [
           handlers.listTimerSessions(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
       ),
   },
+  {
+    name: "ega_find_untracked_time",
+    register: (server, handlers) =>
+      server.registerTool(
+        "ega_find_untracked_time",
+        {
+          title: "Find untracked time",
+          description: "Find untracked work time inside the owner's work hours across inclusive owner-local from/to dates (default today, at most 31 days), reporting tracked minutes and gaps per day. Work hours and weekdays default to EGA House defaults (Monday-Friday 09:00-18:00) because the server does not store the owner's schedule. Ask the owner what they did in each gap, then record it with ega_log_timer_session; never invent work. Requires timer.read.",
+          inputSchema: findUntrackedTimeInputSchema,
+          outputSchema: findUntrackedTimeOutputSchema,
+          annotations: READ_ONLY_ANNOTATIONS,
+        },
+        async (input, ctx) =>
+          handlers.findUntrackedTime(getAuthInfo(ctx as unknown as ServerContext), input, getProtocolContext(ctx as unknown as ServerContext)),
+      ),
+  },
 ];
 
 export function registerMcpReadTools(
@@ -2519,7 +2626,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         "ega_create_task_reminder",
         {
           title: "Create task reminder",
-          description: "Create a reminder for an owned task. Requires tasks.update.",
+          description: "Create a reminder for an owned task with optional deliveryMode (push, email, both; defaults to email). The phone app shows every pending reminder as a local notification after its next background sync, usually within about 15 minutes, so set reminders at least 30 minutes ahead. Requires tasks.update.",
           inputSchema: createTaskReminderInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,
@@ -3053,7 +3160,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         "ega_start_timer",
         {
           title: "Start timer",
-          description: "Start a timer for an owned task, optionally attributed to a work block. To switch from an observed session, supply switchFromSessionId. Requires timer.create and timer.update for a switch.",
+          description: "Start a timer for an owned task, optionally attributed to a work block. Supply startedAt (ISO with offset or Z) when work already started earlier, or switchFromSessionId to switch from an observed session. Requires timer.create and timer.update for a switch.",
           inputSchema: startTimerInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,
@@ -3069,7 +3176,7 @@ const WRITE_TOOL_REGISTRATIONS: readonly WriteToolRegistration[] = [
         "ega_stop_timer",
         {
           title: "Stop timer",
-          description: "Stop an open timer session. Requires timer.update.",
+          description: "Stop an open timer session, optionally supplying endedAt (ISO with offset or Z) when work actually ended earlier. Requires timer.update.",
           inputSchema: stopTimerInputSchema,
           outputSchema: genericWriteOutputSchema,
           annotations: WRITE_ANNOTATIONS,

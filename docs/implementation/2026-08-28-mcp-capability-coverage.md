@@ -67,6 +67,7 @@ catalog. Historical evidence and repair ledgers remain unchanged snapshots.
 | Capability | Application | Storage | RW | MCP candidate | Permission | MRTR | Idempotency | Verdict |
 |---|---|---|---|---|---|---|---|---|
 | list open/recent sessions | `listOpenSessions`/`listRecentSessions` | `task_sessions` SELECT | R | `ega_list_timer_sessions` | `timer.read` | no | n/a | EXPOSE |
+| find untracked time | MCP read using `resolveTimeContext` and shared `@ega/domain/tracking` schedule rules | `task_sessions` SELECT | R | `ega_find_untracked_time` | `timer.read` | no | n/a | EXPOSE |
 | start timer | `insertOpenSession` via service | `task_sessions` INSERT | W | `ega_start_timer` | `timer.create` | no | operationId + domain fence | EXPOSE — exactly-once create |
 | stop timer | `finalizeOpenSession` | `task_sessions` UPDATE ended_at | W | `ega_stop_timer` | `timer.update` | no | operationId | EXPOSE — at-least-once, idempotent |
 
@@ -87,12 +88,12 @@ Timer invariant: `task_sessions_owner_open_unique` enforces one open per owner �
 
 ## Counts (current runtime)
 
-- **Read tools:** 7 (`ega_get_capabilities` plus the six permission-filtered reads).
-- **Write tools:** 23, all present in `apps/web/src/lib/mcp/server.ts` and permission-filtered by `tool-discovery.ts`.
-- **Workspace manager:** discovers all 30 tools when writes are enabled.
-- **Task manager:** discovers the seven reads plus task create/update, archive/unarchive, focus rank, and reminder create/cancel.
-- **Read-only:** discovers only the seven reads.
-- **Writes disabled:** every profile discovers only the seven reads.
+- **Read tools:** 38 registered in `apps/web/src/lib/mcp/server.ts` and permission-filtered by `tool-discovery.ts`, including `ega_find_untracked_time`.
+- **Write tools:** 57, all present in `apps/web/src/lib/mcp/server.ts` and permission-filtered by `tool-discovery.ts`.
+- **Workspace manager:** discovers 48 tools when writes are enabled; `workspace_money_writer` discovers all 95.
+- **Task manager:** discovers 26 tools when writes are enabled: its permitted reads plus task create/update, archive/unarchive, focus rank, and reminder create/cancel.
+- **Read-only:** discovers its 16 permitted reads.
+- **Writes disabled:** every profile discovers only its permitted reads (16–38 depending on grants).
 - **Deferred/excluded product surfaces:** calendar integration, week reviews, external refs, sync jobs, recurrence, scheduling, idea-note writes, saved views, and Runner delivery state.
 
 ## Permission catalog for MCP
