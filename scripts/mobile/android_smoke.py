@@ -3,6 +3,7 @@
 
 Covers what unit tests and a successful compile cannot: the shrunk app opens,
 signs in, shows the running timer, schedules a reminder and the background sync,
+follows timer and task changes made elsewhere,
 and stops the timer from the notification while the app process is dead.
 """
 
@@ -20,8 +21,10 @@ from pathlib import Path
 PACKAGE = "com.egahouse.mobile"
 STOP_RECEIVER = f"{PACKAGE}/com.egahouse.timernotification.TimerStopReceiver"
 STOP_ACTION = "com.egahouse.timernotification.ACTION_STOP_TIMER"
+TIMER_NOTIFICATION_ID = 40192
 SESSION_ID = "smoke-session"
 TASK_TITLE = "Smoke task"
+BROWSER_TITLE = "Added in browser"
 OUT = Path("smoke-output")
 
 
@@ -32,7 +35,7 @@ def iso(delta):
 
 STARTED_AT = iso(timedelta(minutes=-30))
 REMIND_AT = iso(timedelta(hours=20))
-state = {"running": True, "stops": [], "requests": []}
+state = {"running": True, "browser_task": False, "stops": [], "requests": []}
 
 
 def workspace():
@@ -95,7 +98,9 @@ def task_list():
     }
     return {
         "ok": True,
-        "tasks": [task],
+        "tasks": [task, {**task, "id": "browser-task", "title": BROWSER_TITLE, "reminders": []}]
+        if state["browser_task"]
+        else [task],
         "counters": {
             "total": 1,
             "byStatus": {"todo": 1, "in_progress": 0, "blocked": 0, "done": 0},
@@ -197,6 +202,12 @@ def wait_for(description, probe, timeout=60):
     raise AssertionError(f"timed out: {description}")
 
 
+def timer_notification():
+    """The timer notification currently posted, ignoring dumpsys history."""
+    active = shell("cmd notification list")
+    return f"|{PACKAGE}|{TIMER_NOTIFICATION_ID}|" in active
+
+
 def screenshot(name):
     data = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
     (OUT / f"{name}.png").write_bytes(data)
@@ -254,7 +265,7 @@ def run(apk):
     wait_for("signed in and loaded the timer", lambda: "GET /api/timer/workspace" in state["requests"])
     wait_for(
         "the running timer notification is posted",
-        lambda: TASK_TITLE in shell("dumpsys notification --noredact"),
+        timer_notification,
     )
     wait_for(
         "the task reminder is scheduled",
@@ -268,6 +279,24 @@ def run(apk):
     time.sleep(5)
     screenshot("2-signed-in")
     assert_no_crash()
+
+    alarm = re.search(
+        r"expo\.modules\.notifications\.NOTIFICATION_EVENT[\s\S]{0,600}?exactAllowReason=(\S+)",
+        shell("dumpsys alarm"),
+    )
+    if not alarm or alarm.group(1) == "N/A":
+        raise AssertionError("reminders are not exact alarms")
+    print(f"ok: reminders are exact alarms ({alarm.group(1)})", flush=True)
+
+    # Changes made in the browser must appear with no touch on the phone.
+    state["running"] = False
+    state["browser_task"] = True
+    wait_for("a browser stop removes the timer notification", lambda: not timer_notification(), 30)
+    wait_for("a task added in the browser appears", lambda: find(BROWSER_TITLE), 45)
+    state["running"] = True
+    wait_for("a browser start shows the timer notification", timer_notification, 30)
+    screenshot("3-browser-changes")
+    time.sleep(5)
 
     # Kill only the process: force-stop would also remove the notification.
     shell("input keyevent KEYCODE_HOME")
@@ -291,17 +320,14 @@ def run(apk):
         raise AssertionError(f"expected one stop, got {state['stops']}")
     wait_for(
         "the timer notification is removed",
-        lambda: not re.search(
-            rf"NotificationRecord\([^\n]*pkg={re.escape(PACKAGE)}[^\n]*ega_active_timer",
-            shell("dumpsys notification --noredact"),
-        ),
+        lambda: not timer_notification(),
         30,
     )
 
     launch()
     wait_for("the app reopens", lambda: find(TASK_TITLE) or None, 60)
     time.sleep(5)
-    screenshot("3-reopened")
+    screenshot("4-reopened")
     assert_no_crash()
 
 

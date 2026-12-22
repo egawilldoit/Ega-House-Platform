@@ -24,6 +24,7 @@ import { OutboxStatusPill } from "../../features/outbox/OutboxStatusPill";
 import { QueuedOutboxRow } from "../../features/outbox/QueuedOutboxRow";
 import { useOutboxEntries } from "../../features/outbox/useOutbox";
 import { useTimerWorkspace } from "../../features/timer/useTimer";
+import { usePullRefresh } from "../../lib/usePullRefresh";
 
 const VIEWS = [
   { value: "active", label: "Active" },
@@ -94,6 +95,7 @@ export default function NotesScreen() {
 
   const deferredSearch = useDeferredValue(search);
   const inboxQuery = useInboxItems(view, deferredSearch);
+  const pull = usePullRefresh(inboxQuery.refetch);
   const outboxEntries = useOutboxEntries().filter((entry) => entry.kind === "create-note");
   const restoreNote = useRestoreInboxItem();
   const workspaceQuery = useTimerWorkspace();
@@ -127,8 +129,8 @@ export default function NotesScreen() {
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
-            refreshing={inboxQuery.isRefetching}
-            onRefresh={() => void inboxQuery.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.accent}
           />
         }

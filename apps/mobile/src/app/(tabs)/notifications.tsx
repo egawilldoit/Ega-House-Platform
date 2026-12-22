@@ -6,10 +6,12 @@ import { AppText, Button, Chip, EmptyState, Screen } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
 import { useLogout } from "../../features/auth/useLogout";
 import { useMarkAllRead, useMarkRead, useNotifications, useUnreadCount } from "../../features/notifications/queries";
+import { usePullRefresh } from "../../lib/usePullRefresh";
 
 export default function NotificationsScreen() {
   const { colors, spacing, radius } = useTheme();
   const list = useNotifications();
+  const pull = usePullRefresh(list.refetch);
   const unread = useUnreadCount();
   const markRead = useMarkRead();
   const markAllRead = useMarkAllRead();
@@ -66,8 +68,8 @@ export default function NotificationsScreen() {
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
-            refreshing={list.isRefetching}
-            onRefresh={() => void list.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.accent}
           />
         }

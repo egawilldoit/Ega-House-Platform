@@ -25,7 +25,6 @@ export function useTodayTracking() {
         await getApiClient().timer.sessions(day.startIso, day.endIso),
       ),
     staleTime: 5_000,
-    refetchOnWindowFocus: true,
   });
 
   const settingsQuery = useQuery({

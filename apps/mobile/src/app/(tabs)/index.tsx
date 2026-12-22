@@ -35,6 +35,7 @@ import {
 import { DEFAULT_TASK_LIMIT, useTasks, type TaskFilter } from "../../features/tasks/queries";
 import { useTimerWorkspace } from "../../features/timer/useTimer";
 import { useTimerActions } from "../../features/timer/useTimerActions";
+import { usePullRefresh } from "../../lib/usePullRefresh";
 
 const FILTERS = [
   { value: "active", label: "Active" },
@@ -73,6 +74,7 @@ export default function TasksScreen() {
   }, [compose]);
 
   const tasksQuery = useTasks(filter, limit);
+  const pull = usePullRefresh(tasksQuery.refetch);
   const workspaceQuery = useTimerWorkspace();
   const outboxEntries = useOutboxEntries().filter((entry) => entry.kind === "create-task");
   const { mutate: updateTask } = useUpdateTask();
@@ -183,8 +185,8 @@ export default function TasksScreen() {
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
-            refreshing={tasksQuery.isRefetching}
-            onRefresh={() => void tasksQuery.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.accent}
           />
         }
@@ -257,7 +259,7 @@ export default function TasksScreen() {
               <Button
                 label="Load more"
                 variant="secondary"
-                disabled={tasksQuery.isFetching}
+                disabled={tasksQuery.isPending}
                 onPress={() => setLimit((current) => current + DEFAULT_TASK_LIMIT)}
               />
             </View>

@@ -16,6 +16,7 @@ import {
 } from "../../components/ui";
 import { useTheme } from "../../theme/tokens";
 import { useOnlineStatus } from "../../lib/useOnline";
+import { usePullRefresh } from "../../lib/usePullRefresh";
 import { formatShortDate, getLocalTodayIso } from "../../features/tasks/grouping";
 import { useTasks } from "../../features/tasks/queries";
 import { useTodayTracking } from "../../features/tracking/useTodayTracking";
@@ -55,6 +56,9 @@ export default function TimerScreen() {
   const timer = useTimerActions();
   const backdatedStart = useBackdatedStart();
   const today = useTodayTracking();
+  const pull = usePullRefresh(() =>
+    Promise.all([workspaceQuery.refetch(), today.sessionsQuery.refetch()]),
+  );
   const [backdateOffset, setBackdateOffset] = useState(0);
   const [logSheetOpen, setLogSheetOpen] = useState(false);
   const [logPrefill, setLogPrefill] = useState<LogSessionPrefill | null>(null);
@@ -111,11 +115,8 @@ export default function TimerScreen() {
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
-            refreshing={workspaceQuery.isRefetching || today.sessionsQuery.isRefetching}
-            onRefresh={() => {
-              void workspaceQuery.refetch();
-              void today.sessionsQuery.refetch();
-            }}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.accent}
           />
         }

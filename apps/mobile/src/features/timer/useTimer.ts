@@ -1,9 +1,10 @@
 import { focusManager, useQuery } from "@tanstack/react-query";
 import type { TimerWorkspaceState } from "@ega/contracts/mobile";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { syncTracking } from "../../background/trackingSync";
 import { getApiClient, unwrapApiResult } from "../../lib/api";
+import { TIMER_REFRESH_MS } from "../../lib/live-refresh";
 import { queryClient } from "../../lib/query-client";
 import { timerNotificationService } from "../notifications/timerNotificationService";
 import { findCachedProjectName } from "../tasks/projectLookup";
@@ -25,14 +26,14 @@ export function useTimerWorkspace() {
     queryFn: async (): Promise<TimerWorkspaceState> =>
       unwrapApiResult(await getApiClient().timer.workspace()),
     staleTime: TIMER_STALE_TIME,
-    refetchOnWindowFocus: true,
+    refetchInterval: TIMER_REFRESH_MS,
   });
 }
 
 /**
  * Single reconciliation owner, mounted once at the root. Reconciles when the
- * workspace changes and when the app returns to the foreground, never on a
- * one-second poll. Multiple screens only read `useTimerWorkspace`.
+ * workspace changes and when the app returns to the foreground. Multiple
+ * screens only read `useTimerWorkspace`.
  */
 export function useTimerReconciliation() {
   const query = useTimerWorkspace();
@@ -72,6 +73,19 @@ export function useTimerReconciliation() {
       resolveProjectName: (taskId) => findCachedProjectName(queryClient, taskId),
     });
   }, [workspace, focused]);
+
+  // A timer started or stopped elsewhere also changes today's sessions, the
+  // tasks, and which nudges are still true ("No timer running").
+  const sessionId = workspace ? (workspace.activeSession?.sessionId ?? null) : undefined;
+  const previousSessionId = useRef(sessionId);
+  useEffect(() => {
+    const previous = previousSessionId.current;
+    previousSessionId.current = sessionId;
+    if (previous === undefined || sessionId === undefined || previous === sessionId) return;
+    void queryClient.invalidateQueries({ queryKey: ["timer", "sessions"] });
+    void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    void syncTracking();
+  }, [sessionId]);
 
   return query;
 }

@@ -7,6 +7,7 @@ import type {
 } from "@ega/contracts/mobile";
 
 import { getApiClient, unwrapApiResult } from "../../lib/api";
+import { TASKS_REFRESH_MS } from "../../lib/live-refresh";
 
 export type TaskFilter = "active" | "backlog" | "completed" | "all";
 
@@ -44,6 +45,7 @@ export function useTasks(filter: TaskFilter, limit = DEFAULT_TASK_LIMIT) {
     queryFn: async (): Promise<MobileTaskListResponse> =>
       unwrapApiResult(await getApiClient().tasks.list(buildTaskListQuery(filter, limit))),
     staleTime: TASKS_STALE_TIME,
+    refetchInterval: TASKS_REFRESH_MS,
   });
 }
 

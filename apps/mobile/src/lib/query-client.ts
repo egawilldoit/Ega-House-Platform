@@ -14,6 +14,8 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
+      // Returning to the app must show browser changes, however fresh the cache.
+      refetchOnWindowFocus: "always",
       gcTime: QUERY_CACHE_MAX_AGE,
       retry: 2,
     },
