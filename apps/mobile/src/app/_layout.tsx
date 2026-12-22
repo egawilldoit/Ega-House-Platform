@@ -1,11 +1,15 @@
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import type { TimerWorkspaceState } from "@ega/contracts/mobile";
 import * as Linking from "expo-linking";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { addTimerDismissListener, addTimerStopListener } from "../../modules/ega-timer-notification";
+import { registerSyncTask, unregisterSyncTask } from "../background/registerSyncTask";
+import { syncTracking } from "../background/trackingSync";
 import { parseWidgetDeepLink, timerStopSessionId } from "../lib/deep-link";
 import {
   configureFocusManager,
@@ -15,11 +19,29 @@ import {
 } from "../lib/query-client";
 import { getAccessToken, subscribeSessionChange } from "../lib/session";
 import { ThemeProvider } from "../theme/ThemeProvider";
-import { handleNotificationStopAction, markNotificationDismissed } from "../features/notifications/timerNotificationService";
+import {
+  cancelAllTrackingNotifications,
+  installForegroundNotificationHandler,
+} from "../features/notifications/trackingNotifications";
+import { handleNotificationStopAction, markNotificationDismissed, timerNotificationService } from "../features/notifications/timerNotificationService";
 import { registerForPushNotifications } from "../features/notifications/pushRegistration";
+import { useTrackingResponses } from "../features/notifications/useTrackingResponses";
 import { OutboxFlusher } from "../features/outbox/OutboxFlusher";
 import { WidgetSyncer } from "../features/widgets/WidgetSyncer";
-import { useTimerReconciliation } from "../features/timer/useTimer";
+import { continueLastTask } from "../features/timer/continueLastTask";
+import { TIMER_QUERY_KEY, useTimerReconciliation } from "../features/timer/useTimer";
+
+function syncAfterStopAction(sessionId: string): void {
+  void handleNotificationStopAction(sessionId)
+    .then((stopped) => {
+      if (stopped) void syncTracking();
+    })
+    .catch(() => {});
+}
+
+void installForegroundNotificationHandler(() =>
+  Boolean(queryClient.getQueryData<TimerWorkspaceState>(TIMER_QUERY_KEY)?.activeSession),
+);
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -47,6 +69,11 @@ function AuthGate() {
     () =>
       subscribeSessionChange((event) => {
         setStatus(event.reason === "signed-in" ? "authenticated" : "anonymous");
+        if (event.reason === "signed-out") {
+          void unregisterSyncTask();
+          void cancelAllTrackingNotifications();
+          void timerNotificationService.dismiss();
+        }
       }),
     [],
   );
@@ -54,13 +81,19 @@ function AuthGate() {
   useEffect(() => {
     if (status !== "authenticated") return;
     void registerForPushNotifications();
+    void registerSyncTask();
+    void syncTracking();
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void syncTracking();
+    });
     const removeStop = addTimerStopListener((sessionId) => {
-      void handleNotificationStopAction(sessionId);
+      syncAfterStopAction(sessionId);
     });
     const removeDismiss = addTimerDismissListener((sessionId) => {
       markNotificationDismissed(sessionId);
     });
     return () => {
+      appStateSubscription.remove();
       removeStop();
       removeDismiss();
     };
@@ -74,7 +107,7 @@ function AuthGate() {
       const parsed = Linking.parse(incomingUrl);
       const stopSessionId = timerStopSessionId(parsed);
       if (stopSessionId) {
-        void handleNotificationStopAction(stopSessionId);
+        syncAfterStopAction(stopSessionId);
         return;
       }
 
@@ -93,6 +126,9 @@ function AuthGate() {
           break;
         case "open-timer":
           router.replace("/(tabs)/timer");
+          break;
+        case "continue-timer":
+          void continueLastTask().finally(() => router.replace("/(tabs)/timer"));
           break;
       }
     },
@@ -142,6 +178,7 @@ function AuthGate() {
   return status === "authenticated" ? (
     <>
       <TimerReconciler />
+      <TrackingResponseHandler />
       <OutboxFlusher />
       <WidgetSyncer />
     </>
@@ -150,6 +187,11 @@ function AuthGate() {
 
 function TimerReconciler() {
   useTimerReconciliation();
+  return null;
+}
+
+function TrackingResponseHandler() {
+  useTrackingResponses();
   return null;
 }
 

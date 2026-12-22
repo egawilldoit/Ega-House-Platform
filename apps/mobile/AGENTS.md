@@ -14,12 +14,14 @@ consumed.
 - Root `package-lock.json` is the only lockfile. Use npm workspaces; never add a
   nested lockfile or pnpm/bun.
 
-## Single notification engine
+## Local notifications
 
-- All local notifications go through
-  `src/features/notifications/timerNotificationService.ts`.
+- All local notifications go through `src/features/notifications/`. The timer
+  chronometer stays in `timerNotificationService.ts`; scheduled tracking nudges
+  and task reminders are owned by `trackingNotifications.ts`.
 - Feature code never imports `modules/ega-timer-notification` native internals or
-  `expo-notifications` directly. One owner prevents duplicate timer alerts.
+  `expo-notifications` directly. One owner per notification kind prevents
+  duplicate alerts.
 
 ## Proof
 
