@@ -188,6 +188,8 @@ export async function startTaskSession(
     taskId: unknown;
     workBlockId?: string;
     switchFromSessionId?: string;
+    /** ISO instant for a backdated start; omitted means now. */
+    startedAt?: string;
     mcpOperationId?: string;
     mcpClientId?: string;
   }>,
@@ -264,7 +266,7 @@ export async function startTaskSession(
 export async function stopTaskSession(
   actor: AuthenticatedActor,
   repository: TimerSessionRepository,
-  input: Readonly<{ sessionId?: unknown; handoffNote?: string | null }>,
+  input: Readonly<{ sessionId?: unknown; handoffNote?: string | null; /** ISO instant work really ended; omitted means now. */ endedAt?: string }>,
   options: Readonly<{ now?: Date }> = {},
 ): Promise<ApplicationResult<TimerStopOutcome>> {
   const sessionId = String(input.sessionId ?? "").trim();
