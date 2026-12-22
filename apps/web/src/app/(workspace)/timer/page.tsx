@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ManualSessionDialog } from "@/components/timer/manual-session-dialog";
 import { TimerActionFeedback } from "@/components/timer/timer-action-feedback";
+import { TrackingSettingsDialog } from "@/components/timer/tracking-settings-dialog";
 import { ExportCsvButton } from "@/components/ui/export-csv-button";
 import { createManualSessionAction } from "./actions";
 import { getTimerPageModel } from "./_lib/timer-page-model";
@@ -42,6 +43,7 @@ export default async function TimerPage({
           Timer
         </h1>
         <div className="app-page-actions">
+          <TrackingSettingsDialog />
           <ExportCsvButton
             href="/timer/export"
             defaultFilename="timer-sessions.csv"

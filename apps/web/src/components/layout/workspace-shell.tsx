@@ -18,6 +18,8 @@ type WorkspaceShellProps = {
   topBarTimer?: ReactNode;
   /** Client chrome owned higher in the provider tree (e.g. Quick Notes). */
   topBarExtra?: ReactNode;
+  /** Optional global reminder bar rendered directly under the top bar. */
+  noTimerBar?: ReactNode;
 };
 
 /**
@@ -34,6 +36,7 @@ export function WorkspaceShell({
   identity,
   topBarTimer,
   topBarExtra,
+  noTimerBar,
 }: WorkspaceShellProps) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -61,6 +64,8 @@ export function WorkspaceShell({
           topBarExtra={topBarExtra}
           mobileNavigation={<SidebarMobileDrawer projects={projects} metrics={metrics} />}
         />
+
+        {noTimerBar}
 
         <div className="app-page ega-shell-max">
           <div className="app-content">{children}</div>
