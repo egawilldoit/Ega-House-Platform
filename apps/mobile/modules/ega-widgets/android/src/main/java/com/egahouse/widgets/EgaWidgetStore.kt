@@ -1,6 +1,7 @@
 package com.egahouse.widgets
 
 import android.content.Context
+import org.json.JSONObject
 
 /**
  * Display-only widget snapshot in private SharedPreferences.
@@ -15,6 +16,7 @@ object EgaWidgetStore {
 
   fun writeSnapshot(context: Context, json: String) {
     prefs(context).edit().putString(KEY_SNAPSHOT, json).apply()
+    EgaTimerTileService.requestRefresh(context)
   }
 
   fun readSnapshot(context: Context): String? =
@@ -22,6 +24,26 @@ object EgaWidgetStore {
 
   fun clearSnapshot(context: Context) {
     prefs(context).edit().remove(KEY_SNAPSHOT).apply()
+    EgaTimerTileService.requestRefresh(context)
+  }
+
+  /**
+   * Returns the active timer's task title from the snapshot, or null when the
+   * owner is signed out or no timer is running.
+   */
+  fun readActiveTimerTitle(context: Context): String? {
+    val snapshot = readSnapshot(context) ?: return null
+    val root = try {
+      JSONObject(snapshot)
+    } catch (_: Exception) {
+      return null
+    }
+    if (!root.optBoolean("signedIn", false)) return null
+    val timer = root.optJSONObject("activeTimer") ?: return null
+    val startedAtMs = timer.optLong("startedAtMs", 0L)
+    val taskTitle = if (timer.isNull("taskTitle")) "" else timer.optString("taskTitle").trim()
+    if (startedAtMs <= 0L || taskTitle.isEmpty()) return null
+    return taskTitle
   }
 
   private fun prefs(context: Context) =

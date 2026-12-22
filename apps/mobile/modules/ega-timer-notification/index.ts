@@ -1,6 +1,11 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 
+import {
+  toTimerStopEventHandler,
+  type TimerNotificationEventPayload,
+} from "./events";
+
 /** Count-up payload for the ongoing focus-timer notification. */
 export type TimerNotificationPayload = {
   sessionId: string;
@@ -18,7 +23,7 @@ export type EgaTimerNotificationNativeModule = {
   dismissTimerNotification(): void;
   addListener(
     eventName: TimerNotificationEvent,
-    listener: (event: { sessionId: string }) => void,
+    listener: (event: TimerNotificationEventPayload) => void,
   ): { remove(): void };
 };
 
@@ -46,23 +51,23 @@ export function dismissTimerNotification(): void {
 
 function addListener(
   eventName: TimerNotificationEvent,
-  listener: (sessionId: string) => void,
+  listener: (event: TimerNotificationEventPayload) => void,
 ): () => void {
   if (!EgaTimerNotification) return () => {};
-  const subscription = EgaTimerNotification.addListener(eventName, (event) =>
-    listener(event.sessionId),
-  );
+  const subscription = EgaTimerNotification.addListener(eventName, listener);
   return () => subscription.remove();
 }
 
 /** Subscribe to the notification Stop action; no-op outside Android. */
-export function addTimerStopListener(listener: (sessionId: string) => void): () => void {
-  return addListener("onTimerStopPressed", listener);
+export function addTimerStopListener(
+  listener: (sessionId: string, pressedAtMs: number | undefined) => void,
+): () => void {
+  return addListener("onTimerStopPressed", toTimerStopEventHandler(listener));
 }
 
 /** Subscribe to a swipe-away dismissal; no-op outside Android. */
 export function addTimerDismissListener(listener: (sessionId: string) => void): () => void {
-  return addListener("onTimerNotificationDismissed", listener);
+  return addListener("onTimerNotificationDismissed", (event) => listener(event.sessionId));
 }
 
 export default EgaTimerNotification;

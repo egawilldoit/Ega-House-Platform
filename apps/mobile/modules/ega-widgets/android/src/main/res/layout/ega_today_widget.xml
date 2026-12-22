@@ -115,6 +115,44 @@
       android:textStyle="bold" />
   </LinearLayout>
 
+  <LinearLayout
+    android:id="@+id/widget_timer_idle"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="10dp"
+    android:background="@drawable/ega_widget_timer_bg"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingHorizontal="12dp"
+    android:visibility="gone">
+
+    <TextView
+      android:id="@+id/widget_timer_idle_label"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:text="No timer running"
+      android:textColor="@color/ega_widget_muted"
+      android:textSize="14sp" />
+
+    <TextView
+      android:id="@+id/widget_timer_continue"
+      android:layout_width="wrap_content"
+      android:layout_height="48dp"
+      android:layout_marginStart="8dp"
+      android:background="@drawable/ega_widget_chip_bg"
+      android:gravity="center"
+      android:minWidth="48dp"
+      android:paddingHorizontal="10dp"
+      android:text="Continue"
+      android:textColor="@color/ega_widget_ink"
+      android:textSize="14sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+
   <TextView
     android:id="@+id/widget_empty_state"
     android:layout_width="wrap_content"

@@ -7,7 +7,7 @@
   android:minResizeWidth="180dp"
   android:minResizeHeight="110dp"
   android:maxResizeWidth="420dp"
-  android:maxResizeHeight="260dp"
+  android:maxResizeHeight="300dp"
   android:updatePeriodMillis="0"
   android:initialLayout="@layout/ega_today_widget"
   android:previewLayout="@layout/ega_today_widget"

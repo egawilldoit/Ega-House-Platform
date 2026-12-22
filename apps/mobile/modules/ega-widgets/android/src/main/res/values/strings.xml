@@ -2,4 +2,6 @@
 <resources>
   <string name="ega_today_widget_label">EGA House Today</string>
   <string name="ega_today_widget_description">Today\'s tasks, active focus timer, and quick capture for tasks and notes.</string>
+  <string name="ega_timer_tile_label">EGA timer</string>
+  <string name="ega_timer_tile_start">Start</string>
 </resources>
