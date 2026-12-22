@@ -1,14 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { normalizeWorkSchedule, type WorkSchedule } from "@ega/domain/tracking";
+import { normalizeWorkSchedule } from "@ega/domain/tracking";
+
+import { patchTrackingSettings, type TrackingSettings } from "./settingsPatch";
+
+export type { TrackingSettings };
+export { isValidWorkHours, toggleWorkWeekday } from "./settingsPatch";
+export { patchTrackingSettings };
 
 export const TRACKING_SETTINGS_KEY = "ega.mobile.tracking-settings.v1";
-
-export type TrackingSettings = {
-  enabled: boolean;
-  schedule: WorkSchedule;
-  /** Local date (YYYY-MM-DD) muted with "Not working today". */
-  mutedDate: string | null;
-};
 
 export async function getTrackingSettings(): Promise<TrackingSettings> {
   let raw: Record<string, unknown> = {};
@@ -28,7 +27,7 @@ export async function getTrackingSettings(): Promise<TrackingSettings> {
 export async function updateTrackingSettings(
   patch: Partial<TrackingSettings>,
 ): Promise<TrackingSettings> {
-  const next = { ...(await getTrackingSettings()), ...patch };
+  const next = patchTrackingSettings(await getTrackingSettings(), patch);
   await AsyncStorage.setItem(TRACKING_SETTINGS_KEY, JSON.stringify(next));
   return next;
 }

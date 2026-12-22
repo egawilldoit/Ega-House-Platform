@@ -2,12 +2,14 @@ import { focusManager, useQuery } from "@tanstack/react-query";
 import type { TimerWorkspaceState } from "@ega/contracts/mobile";
 import { useEffect, useSyncExternalStore } from "react";
 
+import { syncTracking } from "../../background/trackingSync";
 import { getApiClient, unwrapApiResult } from "../../lib/api";
 import { queryClient } from "../../lib/query-client";
 import { timerNotificationService } from "../notifications/timerNotificationService";
 import { findCachedProjectName } from "../tasks/projectLookup";
 import { clearPendingStop, getPendingStop } from "./pendingStop";
 import { reconcileTimerWorkspace } from "./reconcile";
+import { resolveStopEndedAt, stopSessionWithEndedAt } from "./stopTime";
 
 export const TIMER_QUERY_KEY = ["timer", "workspace"] as const;
 export const TIMER_STALE_TIME = 5_000;
@@ -46,12 +48,19 @@ export function useTimerReconciliation() {
 
     void reconcileTimerWorkspace(workspace, {
       getPendingStop,
-      stopSession: async (sessionId) => {
-        unwrapApiResult(await getApiClient().timer.stop(sessionId));
+      stopSession: async (sessionId, stoppedAtMs) => {
+        const active =
+          workspace.activeSession?.sessionId === sessionId ? workspace.activeSession : null;
+        const startedAtMs = active ? Date.parse(active.startedAt) : undefined;
+        const endedAt = resolveStopEndedAt(stoppedAtMs, startedAtMs);
+        await stopSessionWithEndedAt(sessionId, endedAt, async (id, at) => {
+          unwrapApiResult(await getApiClient().timer.stop(id, at));
+        });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["timer"] }),
           queryClient.invalidateQueries({ queryKey: ["tasks"] }),
         ]);
+        await syncTracking();
       },
       clearPendingStop,
       showNotification: (state) => {
