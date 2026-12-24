@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import { convertInboxItemToTask, createAuthenticatedActor } from "@ega/application";
 import { SupabaseInboxRepository, SupabaseTasksRepository } from "@ega/data-access";
 
 import { archiveIdeaNote, createIdeaNote, restoreIdeaNote } from "@/lib/services/idea-note-service";
 import { requireAuthenticatedUser } from "@/lib/services/auth-service";
+import { moveTaskOnBoardForOwner, type MoveTaskOnBoardInput } from "@/lib/services/task-board-service";
 import { createClient } from "@/lib/supabase/server";
 
 export type TaskInboxItemFormState = {
@@ -57,41 +57,49 @@ export async function restoreTaskInboxItemAction(
   return { error: null, success: "Idea restored." };
 }
 
-export type ConvertTaskInboxItemFormState = {
-  error: string | null;
-};
+export type MoveIdeaOnBoardResult =
+  | { ok: true; /** The task exists, but could not reach the requested place. */ warning: string | null }
+  | { ok: false; message: string };
 
-export async function convertTaskInboxItemAction(
-  _previous: ConvertTaskInboxItemFormState,
-  formData: FormData,
-): Promise<ConvertTaskInboxItemFormState> {
-  const inboxItemId = String(formData.get("id") ?? "").trim();
-  const projectId = String(formData.get("projectId") ?? "").trim();
-
-  if (!inboxItemId) {
-    return { error: "Idea is required." };
-  }
-
-  if (!projectId) {
-    return { error: "Choose a project before turning this into a task." };
+/**
+ * Turn a Backlog idea into a task at a board position. Conversion always
+ * creates a To do task; the board move then applies the normal status rules.
+ */
+export async function moveIdeaOnBoardAction(
+  input: Omit<MoveTaskOnBoardInput, "taskId" | "expectedUpdatedAt" | "blockedReason"> & {
+    ideaId: string;
+    projectId: string;
+  },
+): Promise<MoveIdeaOnBoardResult> {
+  const { ideaId, projectId, ...position } = input;
+  const inboxItemId = String(ideaId ?? "").trim();
+  const normalizedProjectId = String(projectId ?? "").trim();
+  if (!inboxItemId) return { ok: false, message: "Idea is required." };
+  if (!normalizedProjectId) {
+    return { ok: false, message: "Choose a project before turning this into a task." };
   }
 
   const supabase = await createClient();
   const user = await requireAuthenticatedUser({ supabase });
-  const actor = createAuthenticatedActor(user.id);
-  const result = await convertInboxItemToTask(
-    actor,
+  const converted = await convertInboxItemToTask(
+    createAuthenticatedActor(user.id),
     new SupabaseInboxRepository(supabase),
     new SupabaseTasksRepository(supabase),
-    { inboxItemId, projectId },
+    { inboxItemId, projectId: normalizedProjectId },
   );
+  if (!converted.ok) return { ok: false, message: converted.errorMessage };
 
-  if (!result.ok) {
-    return { error: result.errorMessage };
+  let warning: string | null = null;
+  if (position.toStatus !== "todo" || position.beforeTaskId || position.afterTaskId) {
+    const moved = await moveTaskOnBoardForOwner(
+      { ...position, taskId: converted.data.task.id },
+      { supabase },
+    );
+    if (!moved.ok) warning = `Added to To do, but it could not be placed: ${moved.message}`;
   }
 
   revalidateTaskSurfaces();
-  redirect(`/tasks#task-${result.data.task.id}`);
+  return { ok: true, warning };
 }
 
 export async function captureTaskInboxAction(title: string) {

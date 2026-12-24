@@ -88,7 +88,7 @@ export type TasksSearchParams = {
   /** `?taskMode=full` renders the detail full page instead of a side panel. */
   taskMode?: string;
   /**
-   * Workbench tab: `active` (default), `inbox`, or `archived`.
+   * Workbench tab: `active` (default, the board), `completed`, or `archived`.
    * A legacy saved-view id in this or `savedView` is ignored rather than
    * failing the page; the list falls back to the default Active tab.
    */
@@ -100,7 +100,11 @@ export type TasksSearchParams = {
   tlZoom?: string;
 };
 
-export type TasksWorkbenchTab = "active" | "inbox" | "completed" | "archived";
+/** `active` is the board, which includes the Backlog column. */
+export type TasksWorkbenchTab = "active" | "completed" | "archived";
+
+/** How far back the board's Done column reaches; older work is in Completed. */
+const BOARD_DONE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 function normalizeTasksWorkbenchTab(
   rawTab: string | null | undefined,
@@ -108,9 +112,8 @@ function normalizeTasksWorkbenchTab(
   legacyCompleted: boolean,
 ): TasksWorkbenchTab {
   const normalized = String(rawTab ?? "").trim().toLowerCase();
-  // `backlog` is the user-facing name for the Inbox/triage workspace. Both
-  // spellings resolve to the same model so old and new links stay valid.
-  if (normalized === "inbox" || normalized === "backlog") return "inbox";
+  // Backlog is a board column now; its old links still land on the board.
+  if (normalized === "inbox" || normalized === "backlog") return "active";
   if (normalized === "completed") return "completed";
   if (normalized === "archived") return "archived";
   if (normalized === "active") return "active";
@@ -222,6 +225,20 @@ export function parseTasksSearchParams(
   };
 }
 
+/**
+ * Ideas only have a title and an optional project, so a filter on anything
+ * else (status, due date, priority, goal…) matches none of them.
+ */
+export function filterBoardIdeas(ideas: IdeaNote[], parsed: Pick<ParsedTasksFilters, "view" | "projectParam" | "goalParam">) {
+  const { filters, search, activeOnly } = parsed.view;
+  if (parsed.goalParam || activeOnly || filters.some((filter) => filter.field !== "project")) return [];
+  const query = search.trim().toLowerCase();
+  return ideas.filter((idea) =>
+    (!parsed.projectParam || idea.project_id === parsed.projectParam) &&
+    (!query || idea.title.toLowerCase().includes(query)),
+  );
+}
+
 export async function getTasksPageModel(
   searchParams: TasksSearchParams,
   defaults: TaskPageDefaults = {},
@@ -230,11 +247,8 @@ export async function getTasksPageModel(
   const pageParam = Number(searchParams.page);
   const page = Number.isSafeInteger(pageParam) && pageParam > 0 && pageParam <= 10000 ? pageParam : 1;
 
-  // Start independent reads immediately. Inbox data is preloaded alongside
-  // Active so Tasks ↔ Backlog can render optimistically without a waterfall.
-  const timeContextPromise = parsed.activeTab === "inbox"
-    ? Promise.resolve(null)
-    : getWebTimeContext().catch(() => null);
+  // Start independent reads immediately so the board has no waterfall.
+  const timeContextPromise = getWebTimeContext().catch(() => null);
   const inboxCountPromise = getActiveIdeaNoteCount();
   const ideasPromise = Promise.allSettled([getIdeaInboxNotes({ view: "active" })]);
   const ideaProjectsPromise = Promise.allSettled([getIdeaNoteProjectOptions()]);
@@ -244,6 +258,9 @@ export async function getTasksPageModel(
   const workspacePromise = ownerTodayPromise.then((ownerToday) =>
     getLeanTasksWorkspace({
       scope: parsed.activeTab,
+      ...(parsed.activeTab === "active"
+        ? { doneSince: new Date(Date.now() - BOARD_DONE_WINDOW_MS).toISOString() }
+        : {}),
       view: parsed.view,
       projectId: parsed.projectParam,
       goalId: parsed.goalParam,
@@ -263,7 +280,8 @@ export async function getTasksPageModel(
     ]);
   const [ideasResult] = ideasSettled;
   const [ideaProjectsResult] = ideaProjectsSettled;
-  const inboxIdeas: IdeaNote[] = ideasResult?.status === "fulfilled" ? ideasResult.value : [];
+  const allIdeas: IdeaNote[] = ideasResult?.status === "fulfilled" ? ideasResult.value : [];
+  const inboxIdeas = filterBoardIdeas(allIdeas, parsed);
   const inboxIdeasError = ideasResult?.status === "rejected" ? "Unable to load captured ideas right now." : null;
   const inboxProjects: IdeaNoteProjectOption[] = ideaProjectsResult?.status === "fulfilled" ? ideaProjectsResult.value : [];
   const accountLocalDate = timeContext?.localDate;
@@ -299,7 +317,8 @@ export async function getTasksPageModel(
   // unavailable state. All independent drawer reads share one Promise.all.
   const selectedTaskId = searchParams.task?.trim() || null;
   const selectedTaskMode = searchParams.taskMode === "full" ? "full" : "panel";
-  const loadedTaskIds = tasks.map((task) => task.id);
+  const recentDone = rows?.recentDone ?? [];
+  const loadedTaskIds = [...tasks, ...recentDone].map((task) => task.id);
   const commentCountsPromise = loadedTaskIds.length
     ? getTaskCommentCountsForTasks(loadedTaskIds)
     : Promise.resolve({});
@@ -370,6 +389,7 @@ export async function getTasksPageModel(
     projects,
     areas: rows?.areas ?? [],
     tasks,
+    recentDone,
     summary,
     returnPath,
     taskUrlFilters,

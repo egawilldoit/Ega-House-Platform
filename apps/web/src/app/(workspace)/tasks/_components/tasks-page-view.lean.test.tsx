@@ -46,6 +46,8 @@ vi.mock("@/app/(workspace)/tasks/actions", () => ({
   undoTaskCompletionAction: vi.fn(),
   planTaskForTodayAction: vi.fn(),
   quickRescheduleTaskAction: vi.fn(),
+  createTaskAction: vi.fn(),
+  moveTaskOnBoardAction: vi.fn(),
 }));
 
 vi.mock("@/app/(workspace)/timer/actions", () => ({
@@ -71,19 +73,10 @@ vi.mock("@/components/tasks/drawer/task-drawer-host", () => ({
   TaskDrawerHost: () => <div data-testid="task-drawer-host" />,
 }));
 
-vi.mock("./task-inbox-panel", () => ({
-  TaskInboxPanel: ({
-    ideas,
-  }: {
-    ideas: Array<{ id: string; title: string }>;
-  }) => (
-    <div data-testid="task-inbox-panel">
-      <input id="qa" data-testid="task-inbox-capture" />
-      {ideas.map((idea) => (
-        <span key={idea.id}>{idea.title}</span>
-      ))}
-    </div>
-  ),
+vi.mock("@/app/(workspace)/tasks/inbox-actions", () => ({
+  archiveTaskInboxItemAction: vi.fn(),
+  captureTaskInboxAction: vi.fn(),
+  moveIdeaOnBoardAction: vi.fn(),
 }));
 
 import type { TaskRecord } from "@/lib/services/task-service";
@@ -223,12 +216,20 @@ function buildModel(overrides: Partial<TasksPageModel> = {}): TasksPageModel {
     selectedTaskIsFavourite: false,
     selectedTaskPlanning: null,
     subtaskCounts: {},
+    recentDone: [],
+    commentCounts: {},
     inboxIdeas: [],
     inboxIdeasError: null,
     inboxProjects: [],
     ...overrides,
   } as unknown as TasksPageModel;
 }
+
+const IDEA = {
+  id: "idea-1", title: "Explore onboarding insight", body: null, status: "inbox", type: "idea",
+  project_id: null, priority: null, tags: [], projects: null,
+  created_at: "2026-05-01T09:00:00.000Z", updated_at: "2026-05-01T09:00:00.000Z",
+} as TasksPageModel["inboxIdeas"][number];
 
 const COMMENT_ACTIONS = {
   createAction: vi.fn(),
@@ -291,14 +292,23 @@ describe("TasksPageView lean tabs", () => {
     expect(container.querySelector('[data-testid="tasks-mode-switch"]')).toBeNull();
   });
 
-  it("keeps Active focused on execution and moves review/capture into their homes", async () => {
-    await render(buildModel({ inProgressCount: 4 }));
-    expect(container.textContent).toContain("4 tasks are in progress");
-    expect(link("Review work in progress")?.getAttribute("href")).toBe("/tasks?status=in_progress");
-    // Capture belongs to Backlog; Active renders the list immediately.
-    expect(container.querySelector("#qa")).toBeNull();
-    expect(link("Google Calendar settings")?.getAttribute("href")).toBe("/settings?tab=integrations");
-    expect(container.querySelector('[data-testid="task-filter-bar"]')).not.toBeNull();
+  it("shows ideas, open work and recent done on one board", async () => {
+    await render(buildModel({
+      tasks: [
+        buildTask(),
+        buildTask({ id: "task-2", title: "Waiting on access", status: "blocked", blocked_reason: "No key" }),
+      ],
+      recentDone: [buildTask({ id: "task-3", title: "Shipped", status: "done", completed_at: "2026-05-01T09:00:00Z" })],
+      inboxIdeas: [IDEA],
+    }));
+    const column = (id: string) => container.querySelector(`[data-testid="board-column-${id}"]`)!;
+    expect(column("backlog").textContent).toContain("Explore onboarding insight");
+    expect(column("todo").textContent).toContain("Draft weekly execution review");
+    expect(column("in_progress").textContent).toContain("Waiting on access");
+    expect(column("in_progress").textContent).toContain("Blocked");
+    expect(column("done").textContent).toContain("Shipped");
+    expect(link("Last 7 days · See all")?.getAttribute("href")).toBe("/tasks?tab=completed");
+    expect(container.querySelector('[data-testid="task-details-open-task-1"]')?.getAttribute("href")).toBe("/tasks?task=task-1");
   });
 
   it("shows inline Restore on the Archived tab only", async () => {
@@ -349,36 +359,5 @@ describe("TasksPageView lean tabs", () => {
     );
 
     expect(statusControl()?.value).toBe("in_progress");
-  });
-
-  it("shows pre-task capture and no filter bar in Backlog", async () => {
-    await render(
-      buildModel({
-        parsed: { ...buildModel().parsed, activeTab: "inbox" },
-        inboxIdeas: [
-          {
-            id: "idea-1",
-            title: "Explore onboarding insight",
-            body: null,
-            status: "inbox",
-            type: "idea",
-            project_id: null,
-            priority: null,
-            tags: [],
-            created_at: "2026-05-01T09:00:00.000Z",
-            updated_at: "2026-05-01T09:00:00.000Z",
-            projects: null,
-          },
-        ],
-        inboxProjects: [{ id: "project-1", name: "EGA House" }],
-      }),
-    );
-
-    expect(
-      container.querySelector('[data-testid="task-inbox-capture"]'),
-    ).not.toBeNull();
-    expect(container.querySelector('[data-testid="task-filter-bar"]')).toBeNull();
-    expect(container.textContent).toContain("Explore onboarding insight");
-    expect(container.querySelector("#qa")).not.toBeNull();
   });
 });

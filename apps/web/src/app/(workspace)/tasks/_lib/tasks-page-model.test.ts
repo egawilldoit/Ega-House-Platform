@@ -82,7 +82,7 @@ const getWebTimeContext = vi.hoisted(() =>
 
 vi.mock("@/lib/services/time-context-service", () => ({ getWebTimeContext }));
 
-import { getTasksPageModel } from "./tasks-page-model";
+import { filterBoardIdeas, getTasksPageModel, parseTasksSearchParams } from "./tasks-page-model";
 
 describe("getTasksPageModel", () => {
   it("loads only the requested task scope and exposes bounded results", async () => {
@@ -101,18 +101,25 @@ describe("getTasksPageModel", () => {
     }
   });
 
-  it("loads capture options and counts without loading task rows or hydration on Inbox", async () => {
-    getWebTimeContext.mockClear();
-    getTaskCommentCountsForTasks.mockClear();
-    getIdeaInboxNotes.mockClear();
-    getIdeaNoteProjectOptions.mockClear();
-    const model = await getTasksPageModel({ tab: "inbox" });
-    expect(getLeanTasksWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "inbox" }));
-    expect(getIdeaInboxNotes).toHaveBeenCalledExactlyOnceWith({ view: "active" });
-    expect(getIdeaNoteProjectOptions).toHaveBeenCalledTimes(1);
-    expect(getWebTimeContext).not.toHaveBeenCalled();
-    expect(getTaskCommentCountsForTasks).not.toHaveBeenCalled();
-    expect(model.tasks).toEqual([]);
+  it("loads the last week of done work for the board only", async () => {
+    await getTasksPageModel({});
+    const { doneSince } = getLeanTasksWorkspace.mock.lastCall![0] as unknown as { doneSince: string };
+    expect(Math.round((Date.now() - Date.parse(doneSince)) / 86_400_000)).toBe(7);
+    await getTasksPageModel({ tab: "completed" });
+    expect(getLeanTasksWorkspace.mock.lastCall![0]).not.toHaveProperty("doneSince");
+  });
+
+  it("matches ideas by title and project, and hides them for task-only filters", () => {
+    const ideas = [
+      { id: "1", title: "Budget app", project_id: "p" }, { id: "2", title: "Logo", project_id: null },
+    ] as Parameters<typeof filterBoardIdeas>[0];
+    const match = (query: Parameters<typeof parseTasksSearchParams>[0]) =>
+      filterBoardIdeas(ideas, parseTasksSearchParams(query)).map(({ id }) => id);
+    expect(match({})).toEqual(["1", "2"]);
+    expect(match({ q: "budget" })).toEqual(["1"]);
+    expect(match({ project: "p" })).toEqual(["1"]);
+    expect(match({ status: "blocked" })).toEqual([]);
+    expect(match({ due: "overdue" })).toEqual([]);
   });
 
   it.each([
@@ -120,7 +127,8 @@ describe("getTasksPageModel", () => {
     [{ status: "done" }, "completed"],
     [{ view: "archived" }, "archived"],
     [{ tab: "completed" }, "completed"],
-    [{ tab: "backlog" }, "inbox"],
+    [{ tab: "backlog" }, "active"],
+    [{ tab: "inbox" }, "active"],
     [{ tab: "active", status: "done" }, "active"],
   ])("normalizes %o to %s", async (query, scope) => {
     const model = await getTasksPageModel(query);

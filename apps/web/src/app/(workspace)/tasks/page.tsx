@@ -5,13 +5,13 @@ import { getCurrentUser } from "@/lib/services/auth-service";
 import { toggleFavoriteAction } from "@/app/(workspace)/favorites/actions";
 import { TASK_COMMENT_ACTIONS } from "@/lib/task-comment-actions";
 import { TASK_SUBTASK_ACTIONS } from "@/lib/task-subtask-actions";
-import { buildTaskListUrl } from "@/lib/task-list";
 import { getTasksPageModel, type TasksSearchParams } from "./_lib/tasks-page-model";
-import { TasksWorkbench } from "./_components/TasksWorkbench";
+import { TasksNewTaskButton } from "@/components/tasks/tasks-new-task-button";
+import { TasksPageView } from "./_components/TasksPageView";
 
 export const metadata: Metadata = {
   title: "Tasks",
-  description: "Organize, prioritize, and move work forward from one clear execution queue.",
+  description: "Organize, prioritize, and move work forward on one board.",
 };
 
 type TasksPageProps = {
@@ -24,7 +24,7 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
   const [user, model, dailySchedule] = await Promise.all([
     getCurrentUser(),
     tasksPromise,
-    // The schedule is only useful on Active; skip it for Backlog/Completed/Archived.
+    // The schedule is only useful on the board; skip it for Completed/Archived.
     tasksPromise.then((model) =>
       model.parsed.activeTab === "active"
         ? getTodayScheduleForWeb().catch(() => null)
@@ -40,35 +40,25 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
         }
       : null;
 
-  const taskUrlFilters = model.taskUrlFilters;
-  const modeFilters = taskUrlFilters.filters.filter((filter) => filter.field !== "status");
-  const backlogActive = model.parsed.activeTab === "inbox";
-  const tasksModeTab = backlogActive ? "active" : model.parsed.activeTab;
-  const tasksHref = buildTaskListUrl("/tasks", {
-    ...taskUrlFilters,
-    tab: tasksModeTab,
-    filters: modeFilters,
-  });
-  const backlogHref = buildTaskListUrl("/tasks", {
-    ...taskUrlFilters,
-    tab: "inbox",
-    filters: modeFilters,
-  });
-
   return (
-    <TasksWorkbench
-      model={model}
-      dailySchedule={dailySchedule}
-      ownerId={user?.id ?? null}
-      shortcutOwnerId={user?.id}
-      favouriteAction={toggleFavoriteAction}
-      calendarOAuthNotice={calendarOAuthNotice}
-      tasksHref={tasksHref}
-      backlogHref={backlogHref}
-      tasksModeTab={tasksModeTab}
-      backlogActive={backlogActive}
-      subtaskActions={TASK_SUBTASK_ACTIONS}
-      commentActions={TASK_COMMENT_ACTIONS}
-    />
+    <>
+      <header className="app-page-header flex items-center justify-between gap-4">
+        <h1 tabIndex={-1} data-shell-page-title className="app-page-title focus:outline-none">
+          Tasks
+        </h1>
+        <div className="app-page-actions">
+          <TasksNewTaskButton testId="tasks-new-task" shortcutOwnerId={user?.id} />
+        </div>
+      </header>
+      <TasksPageView
+        model={model}
+        dailySchedule={dailySchedule}
+        ownerId={user?.id ?? null}
+        favouriteAction={toggleFavoriteAction}
+        calendarOAuthNotice={calendarOAuthNotice}
+        subtaskActions={TASK_SUBTASK_ACTIONS}
+        commentActions={TASK_COMMENT_ACTIONS}
+      />
+    </>
   );
 }

@@ -1128,6 +1128,23 @@ export async function undoTaskOperationAction(
 }
 
 // ---------------------------------------------------------------------------
+// Board moves (EGA-785)
+//
+// A move returns state instead of redirecting so the board can put the card
+// back and say what the server decided. Status, timers, completion and
+// recurrence still flow through `updateTaskInline`.
+// ---------------------------------------------------------------------------
+
+export async function moveTaskOnBoardAction(
+  input: import("@/lib/services/task-board-service").MoveTaskOnBoardInput,
+): Promise<import("@/lib/services/task-board-service").BoardMoveResult> {
+  const { moveTaskOnBoardForOwner } = await import("@/lib/services/task-board-service");
+  const result = await moveTaskOnBoardForOwner(input);
+  if (result.ok) revalidateWorkspaceFor("task", { returnTo: "/tasks" });
+  return result;
+}
+
+// ---------------------------------------------------------------------------
 // Subtasks / checklist (EGA-782)
 // ---------------------------------------------------------------------------
 

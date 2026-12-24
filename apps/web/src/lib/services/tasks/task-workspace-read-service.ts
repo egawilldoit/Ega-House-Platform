@@ -131,7 +131,9 @@ function applyTaskListFilters(
 }
 
 export async function getLeanTasksWorkspace(input: {
-  scope: TaskWorkspaceScope | "inbox";
+  scope: TaskWorkspaceScope;
+  /** Active board only: also load tasks completed at or after this instant. */
+  doneSince?: string;
   view: TaskViewDefinition;
   projectId: string | null;
   goalId: string | null;
@@ -164,7 +166,6 @@ export async function getLeanTasksWorkspace(input: {
   ]).then(([active, completed, archived]) => ({ active, completed, archived }));
 
   const rowsPromise = (async () => {
-    if (input.scope === "inbox") return null;
     const scope = input.scope;
     const [projects, goals, areas] = await Promise.all([
       supabase.from("projects").select("id, name, slug, area_id").eq("owner_user_id", userId).order("name"),
@@ -182,7 +183,8 @@ export async function getLeanTasksWorkspace(input: {
     const applyQuery = (query: TaskReadQuery) =>
       applyTaskListFilters(query, view, input.today, activeProjectId, activeGoalId, scope);
     const offset = (input.page - 1) * TASK_READ_MAX_ROWS;
-    const [rows, filteredTotal, inProgressCount] = await Promise.all([
+    const doneSince = scope === "active" ? input.doneSince : undefined;
+    const [rows, filteredTotal, inProgressCount, recentDone] = await Promise.all([
       getActiveTasksForOwner({
         supabase,
         workspace: { scope, ancestry: ancestry.value },
@@ -191,8 +193,20 @@ export async function getLeanTasksWorkspace(input: {
       }),
       countScope(scope, applyQuery),
       scope === "active" ? countScope("active", (query) => query.eq("status", "in_progress")) : 0,
+      doneSince
+        ? getActiveTasksForOwner({
+            supabase,
+            workspace: { scope: "completed", ancestry: ancestry.value },
+            applyQuery: (query) =>
+              applyTaskListFilters(
+                query.eq("owner_user_id", userId).gte("completed_at", doneSince),
+                view, input.today, activeProjectId, activeGoalId, "completed",
+              ),
+          })
+        : { data: [], errorMessage: null },
     ]);
     if (rows.errorMessage) throw new Error(rows.errorMessage);
+    if (recentDone.errorMessage) throw new Error(recentDone.errorMessage);
 
     const archivedProjects = new Set(ancestry.value.projectIds);
     const archivedGoals = new Set(ancestry.value.goalIds);
@@ -209,7 +223,7 @@ export async function getLeanTasksWorkspace(input: {
       return { ...task, inheritedArchive };
     });
     return {
-      tasks, projects: projects.data, goals: visibleGoals, areas: areas.data,
+      tasks, recentDone: recentDone.data, projects: projects.data, goals: visibleGoals, areas: areas.data,
       activeProjectId, activeGoalId, view, filteredTotal, inProgressCount,
       page: input.page, pageSize: TASK_READ_MAX_ROWS, loadedCount: tasks.length,
       truncated: filteredTotal > tasks.length,
