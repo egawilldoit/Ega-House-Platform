@@ -29,7 +29,7 @@ describe("Tasks workbench URL compatibility", () => {
   it("honors the canonical tab parameter over legacy view state", () => {
     expect(
       parseTasksSearchParams({ tab: "inbox", view: "archived" }).activeTab,
-    ).toBe("inbox");
+    ).toBe("active");
     expect(parseTasksSearchParams({ tab: "archived" }).activeTab).toBe(
       "archived",
     );

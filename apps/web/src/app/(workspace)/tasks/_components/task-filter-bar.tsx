@@ -37,6 +37,8 @@ type TaskFilterBarProps = {
   returnTo: string;
   /** Clear only makes sense when something is actually filtered. */
   hasActiveFilters?: boolean;
+  /** Placement only; defaults to a row inside a list card. */
+  className?: string;
   /** Preserve the `tasks=active` chip through a form submit. */
   activeTasksOnly?: boolean;
   ownerId?: string | null;
@@ -54,6 +56,7 @@ export function TaskFilterBar({
   projects,
   returnTo,
   hasActiveFilters = false,
+  className = "border-b border-[var(--ega-divider)] px-5 py-2.5",
   activeTasksOnly = false,
   ownerId = null,
   goal,
@@ -88,7 +91,7 @@ export function TaskFilterBar({
       role="search"
       aria-label="Filter tasks"
       data-testid="task-filter-bar"
-      className="flex items-center gap-2 border-b border-[var(--ega-divider)] px-5 py-2.5"
+      className={`flex items-center gap-2 ${className}`}
     >
       <input type="hidden" name="tab" value={view} />
       <input type="hidden" name="status" value={selectedStatus} />
